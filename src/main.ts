@@ -1,21 +1,30 @@
 /// <reference types="vite/client" />
 import Phaser from 'phaser'
 import {MineMap,type Mode} from './map.ts'
-import {addOrder,columns,rows,createWorld,hire,orderAllowed,prices,resources,roleOf,stockLimit,tick,type World} from './world.ts'
+import {addOrder,columns,rows,createWorld,hire,orderAllowed,prices,resources,roleOf,stockLimit,tick,xAt,yAt,surface,type World} from './world.ts'
 import {options,rarities,recommendation,resolveTraining,train,trainingCost} from './recruit.ts'
+import {buildAltar,craft,currentDay,dayLength,equip,equipmentOptions,hasRelic,ingotNames,legacyKey,materials,nextTribute,payTribute,relics,resurrect,setRelic,smelt,snapshot,timeRemaining,type Legacy,type Pickaxe} from './expedition.ts'
 import './style.css'
 
 const el=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T
-const key='underground-fortress-v1'
+const key='underground-fortress-v2'
+const oldKey='underground-fortress-v1'
+const bestKey='underground-fortress-best-v2'
+function stored<T>(id:string):T|null{
+  try{return JSON.parse(localStorage.getItem(id)??'null') as T|null}
+  catch{return null}
+}
 function read():World|null {
-  try{
-    const raw=localStorage.getItem(key)
-    if(!raw)return null
-    const data=JSON.parse(raw)
-    return data.version===1&&data.cells?.length===columns*rows&&Array.isArray(data.workers)?data:null
-  }catch{return null}
+  const data=stored<World>(key)
+  return data?.version===2&&data.cells?.length===columns*rows&&Array.isArray(data.workers)?data:null
 }
 let world=read()??createWorld()
+let legacy=stored<Legacy>(legacyKey)
+let best=stored<number>(bestKey)??0
+function remember(entry:Legacy){
+  try{localStorage.setItem(legacyKey,JSON.stringify(entry));legacy=entry;return true}
+  catch{return false}
+}
 let speed=1, paused=false, notice=0
 let selected:number|undefined=world.workers[0]?.id
 const panel=el<HTMLDialogElement>('panel')
@@ -26,7 +35,12 @@ const message=(text:string)=>{
   notice=window.setTimeout(()=>{el('message').textContent=''},4400)
 }
 function persist(show=false){
-  try{localStorage.setItem(key,JSON.stringify(world));if(show)message('이 브라우저에 저장했습니다.')}
+  best=Math.max(best,Math.floor(world.time))
+  try{
+    localStorage.setItem(key,JSON.stringify(world))
+    localStorage.setItem(bestKey,JSON.stringify(best))
+    if(show)message('이 브라우저에 저장했습니다.')
+  }
   catch{if(show)message('브라우저 저장 공간을 사용할 수 없습니다.')}
 }
 const scene=new MineMap(()=>world,()=>{
@@ -50,7 +64,7 @@ el('minus').onclick=()=>scene.zoom(-.2)
 el('cancel').onclick=()=>scene.clearDraft()
 el('apply').onclick=()=>{
   if(!orderAllowed(world,scene.draft)){message('열린 통로와 맞닿은 곳에서 시작하세요.');return}
-  if(!addOrder(world,scene.draft,el<HTMLSelectElement>('target').value)){message('새로 굴착할 땅을 포함하세요.');return}
+  if(!addOrder(world,scene.draft,el<HTMLSelectElement>('target').value)){message('굴착할 땅이나 노출된 광맥을 포함하세요.');return}
   scene.clearDraft()
   persist()
   message('굴착 명령을 등록했습니다.')
@@ -77,10 +91,19 @@ function button(text:string,action:()=>void,kind?:string) {
 }
 function show(title:string){
   el('panel-title').textContent=title
+  el('close').hidden=world.over
   body.replaceChildren()
   if(!panel.open)panel.showModal()
 }
 function commit(render:()=>void){persist();hud();render()}
+function feedback(text:string){
+  let status=body.querySelector('[role=status]')
+  if(!status){status=make('p');status.setAttribute('role','status');body.prepend(status)}
+  status.textContent=text
+}
+function pickTitle(p:Pickaxe){return materials[p.material].name+' 곡괭이 · '+rarities[p.rarity].name}
+function pickDetail(p:Pickaxe){return p.perks.map(perk=>equipmentOptions[perk.id]+' +'+perk.value+'%').join(' · ')}
+
 function rename(current:string){
   return window.prompt('이름을 입력하세요.',current)?.trim().slice(0,24)
 }
@@ -122,7 +145,7 @@ function org(){
     tree.append(block)
   }
   const canHire=button('인부 모집 · 35 G + 석재 2',()=>{
-    if(!hire(world)){message('모집에 35 G와 석재 2개가 필요합니다.');return}
+    if(!hire(world)){feedback('모집에 35 G와 석재 2개가 필요합니다.');return}
     selected=world.workers.at(-1)?.id;commit(org)
   },'primary')
   tree.append(canHire)
@@ -155,6 +178,17 @@ function org(){
     button(team.leader===w.id?'팀장 해제':'팀장 임명',()=>{team.leader=team.leader===w.id?null:w.id;commit(org)}),
     button(part.leader===w.id?'파트장 해제':'파트장 임명',()=>{part.leader=part.leader===w.id?null:w.id;commit(org)}))
   detail.append(appointments)
+  const toolsList=make('select')
+  toolsList.setAttribute('aria-label','곡괭이 장착')
+  toolsList.add(new Option('기본 곡괭이',''))
+  for(const pick of world.pickaxes.filter(p=>!world.workers.some(other=>other!==w&&other.pickaxe===p.id))){
+    toolsList.add(new Option(pickTitle(pick)+' · #'+pick.id,String(pick.id)))
+  }
+  toolsList.value=w.pickaxe===null?'':String(w.pickaxe)
+  toolsList.onchange=()=>{if(equip(world,w,toolsList.value?Number(toolsList.value):null))commit(org)}
+  detail.append(toolsList)
+  const equipped=world.pickaxes.find(p=>p.id===w.pickaxe)
+  if(equipped)detail.append(make('small',pickDetail(equipped)))
   for(const trait of profile.traits)detail.append(make('div',trait,'trait'))
   profile.perks.forEach((perk,index)=>{
     const row=make('div',undefined,'perk')
@@ -162,7 +196,16 @@ function org(){
     if(profile.slot===null||profile.slot===index){
       const action=button('재훈련 '+trainingCost(profile)+' G',()=>{
         if(profile.slot===null&&!confirm('이 옵션을 유일한 재훈련 슬롯으로 지정할까요?'))return
-        if(!train(profile,index,world)){message('재훈련 결과를 처리하거나 자금을 확보하세요.');return}
+        const previous={slot:profile.slot,attempts:profile.attempts,coins:world.coins}
+        if(!train(profile,index,world)){feedback('재훈련 결과를 처리하거나 자금을 확보하세요.');return}
+        if(w.legacy&&!remember(snapshot(w))){
+          profile.pending=null
+          profile.slot=previous.slot
+          profile.attempts=previous.attempts
+          world.coins=previous.coins
+          feedback('계승 명부를 저장할 수 없어 재훈련 비용을 돌려드렸습니다.')
+          return
+        }
         commit(org)
       })
       action.disabled=!!profile.pending
@@ -175,7 +218,16 @@ function org(){
     pending.append(make('p','새 옵션 · '+options[profile.pending.id]+' +'+profile.pending.value+'%'))
     const actions=make('div',undefined,'row')
     for(const [label,accept] of [['기존 유지',false],['새 옵션 수락',true]] as const)
-      actions.append(button(label,()=>{resolveTraining(profile,accept);commit(org)},accept?'primary':undefined))
+      actions.append(button(label,()=>{
+        const previous=structuredClone(profile)
+        resolveTraining(profile,accept)
+        if(w.legacy&&!remember(snapshot(w))){
+          Object.assign(profile,previous)
+          feedback('계승 명부를 저장할 수 없습니다. 다시 시도하세요.')
+          return
+        }
+        commit(org)
+      },accept?'primary':undefined))
     pending.append(actions);detail.append(pending)
   }
 }
@@ -195,23 +247,165 @@ function market(){
   for(let i=0;i<resources.length;i++){
     const row=make('div',undefined,'perk')
     const sell=(count:number)=>{world.stock[i]-=count;world.coins+=count*prices[i];commit(market)}
+    if(!prices[i]){row.append(make('span',resources[i]+' '+world.stock[i]));body.append(row);continue}
     const one=button('1개 판매 · '+prices[i]+' G',()=>sell(1))
     const all=button('전량 판매',()=>sell(world.stock[i]))
     one.disabled=all.disabled=world.stock[i]<=0
     row.append(make('span',resources[i]+' '+world.stock[i]),one,all);body.append(row)
   }
 }
-el('org').onclick=org;el('market').onclick=market
+function forge(){
+  show('제련소와 대장간')
+  body.append(make('p','기본 제련소 · 광석 1개 + 석탄 1개 → 주괴 1개'))
+  body.append(make('small','보유 석탄 '+world.stock[3]+'개'))
+  for(const [i,name] of ingotNames.entries()){
+    const row=make('div',undefined,'perk')
+    const process=(count:number)=>{
+      if(!smelt(world,i,count)){feedback('창고에 광석과 석탄이 충분해야 합니다.');return}
+      commit(forge)
+    }
+    row.append(make('span',name+' '+world.ingots[i]+' · 광석 '+world.stock[i]),
+      button('1개 제련',()=>process(1)),button('5개 제련',()=>process(5)))
+    body.append(row)
+  }
+  body.append(make('h3','곡괭이 제작'))
+  for(const [index,material] of materials.entries()){
+    const label=material.ore<3?ingotNames[material.ore]:resources[material.ore]
+    const row=make('div',undefined,'perk')
+    row.append(make('span',material.name+' · 굴착·채굴 기본 '+Math.round((material.power-1)*100)+'%'),
+      button(label+' '+material.cost+' + '+material.coins+' G',()=>{
+        if(!craft(world,index)){feedback('제작 재료와 자금이 부족합니다.');return}
+        commit(forge)
+      }))
+    body.append(row)
+  }
+  for(const pick of world.pickaxes){
+    const worker=world.workers.find(w=>w.pickaxe===pick.id)
+    body.append(make('small',pickTitle(pick)+' · '+pickDetail(pick)+' · '+(worker?.name??'미장착')))
+  }
+}
+const formatTime=(seconds:number)=>Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')
+function legacyCard(entry:Legacy){
+  const card=make('div',undefined,'group')
+  card.append(make('strong',entry.name+' · '+rarities[entry.profile.rarity].name))
+  card.append(make('small',entry.profile.perks.map(perk=>options[perk.id]+' +'+perk.value+'%').join(' · ')))
+  if(entry.profile.traits.length)card.append(make('small',entry.profile.traits.join(' · ')))
+  card.append(make('small','재훈련 '+entry.profile.attempts+'회'+(entry.profile.slot===null?'':' · 슬롯 '+(entry.profile.slot+1))))
+  return card
+}
+function expedition(){
+  show('드래곤 공물과 탐사')
+  const due=nextTribute(world)
+  const row=make('div',undefined,'row')
+  if(due){
+    body.append(make('p',due.day+'일 차 공물 · '+due.ingots.flatMap((count,i)=>count?[ingotNames[i]+' '+count+'개']:[]).join(' + ')))
+    body.append(make('small','보유 · '+ingotNames.map((name,i)=>name+' '+world.ingots[i]).join(' · ')))
+    row.append(button('공물 납부',()=>{
+      if(!payTribute(world)){feedback('제련한 주괴가 부족합니다.');return}
+      commit(expedition);feedback('공물을 납부했습니다.')
+    },'primary'))
+  }else body.append(make('p','모든 공물을 납부했습니다. 탐사를 계속할 수 있습니다.'))
+  row.append(button('새로고침',expedition))
+  body.append(row,make('small','1배속에서 하루는 60초입니다. 기한이 되기 전에 공물을 납부하세요.'))
+  body.append(make('h3','탐사 기록'))
+  body.append(make('small','입구 기준 초기 탐사 · 철은 오른쪽 가까이, 석탄은 왼쪽, 구리는 철보다 오른쪽, 금은 오른쪽 깊은 곳에 있습니다.'))
+  if(hasRelic(world,2)){
+    for(const vein of world.veins.filter(v=>!v.discovered&&v.ore!==5&&yAt(v.anchor)>=17)){
+      const horizontal=xAt(vein.anchor)-19
+      body.append(make('small','나침반 · '+resources[vein.ore]+' · 입구 '+(horizontal<0?'왼쪽':'오른쪽')+' 약 '+Math.max(5,Math.round(Math.abs(horizontal)/5)*5)+'칸 · 깊은 지층'))
+    }
+  }
+  for(const vein of world.veins.filter(v=>v.discovered)){
+    const horizontal=xAt(vein.anchor)-19
+    body.append(make('div',resources[vein.ore]+' #'+(vein.id+1)+' · '+Math.abs(horizontal)+'칸 '+(horizontal<0?'왼쪽':'오른쪽')+' / 깊이 '+(yAt(vein.anchor)-surface)+'칸 · '+vein.size+'구획 · 매장 '+vein.remaining+' / '+vein.initial))
+  }
+  if(world.orders.length){
+    body.append(make('h3','현장 명령'))
+    for(const order of world.orders){
+      const row=make('div',undefined,'perk')
+      const [first]=order.cells
+      const offset=xAt(first)-19
+      row.append(make('span','명령 #'+order.id+' · 입구 '+(offset<0?'왼쪽':'오른쪽')+' '+Math.abs(offset)+'칸 · '+order.cells.length+'구획'),
+        button('중지',()=>{world.orders=world.orders.filter(o=>o.id!==order.id);commit(expedition)}))
+      body.append(row)
+    }
+  }
+  body.append(make('h3','부활 제단'))
+  body.append(legacy?legacyCard(legacy):make('small','계승 명부는 회차가 끝날 때 한 명을 등록할 수 있습니다.'))
+  const altar=button('제단 건설 · 석재 6 + 철괴 2',()=>{
+    if(buildAltar(world)){commit(expedition);return}
+    feedback('제단 건설 자재가 부족합니다.')
+  })
+  const revive=button('부활 · 구리괴 1 + 20 G',()=>{
+    if(resurrect(world,legacy)){commit(expedition);return}
+    feedback('계승 인부와 제단, 구리괴 1개, 20 G가 필요합니다.')
+  })
+  altar.disabled=world.altar
+  revive.disabled=!legacy||!world.altar||world.revived
+  const actions=make('div',undefined,'row')
+  actions.append(altar,revive)
+  if(world.revived)actions.append(make('small','이번 회차 부활 완료'))
+  body.append(actions)
+  if(world.relics.length)body.append(make('h3','유물 · '+world.activeRelics.length+' / 3 활성'))
+  for(const id of world.relics){
+    const relic=relics[id]
+    const active=hasRelic(world,id)
+    const row=make('div',undefined,'perk')
+    row.append(make('span',relic.name+' · '+relic.description),
+      button(active?'비활성화':'활성화',()=>{
+        if(setRelic(world,id,!active))commit(expedition)
+        else feedback('유물은 최대 3개까지 활성화할 수 있습니다.')
+      }))
+    body.append(row)
+  }
+}
+function gameOver(candidate?:number){
+  show('게임오버 · 드래곤 공물 미납')
+  body.append(make('p',currentDay(world)+'일 차에 마감되었습니다. · 최고 생존 '+formatTime(best)))
+  body.append(make('h3','영구 계승 명부'))
+  body.append(legacy?legacyCard(legacy):make('small','등록된 인부가 없습니다.'))
+  const candidates=make('select')
+  candidates.setAttribute('aria-label','계승 후보')
+  candidates.add(new Option('후보를 선택하세요',''))
+  for(const w of world.workers)candidates.add(new Option(w.name+' · '+rarities[w.profile.rarity].name,String(w.id)))
+  candidates.value=candidate===undefined?'':String(candidate)
+  candidates.onchange=()=>gameOver(candidates.value?Number(candidates.value):undefined)
+  body.append(candidates)
+  const worker=world.workers.find(w=>w.id===candidate)
+  if(worker){
+    const entry=snapshot(worker)
+    body.append(legacyCard(entry),button(legacy?'기존 인부를 교체':'이 인부를 계승',()=>{
+      if(legacy&&!confirm('기존 명부 인부 '+legacy.name+'의 기록이 영구 소멸합니다. 교체할까요?'))return
+      if(!remember(entry)){feedback('계승 명부를 저장할 수 없습니다.');return}
+      gameOver();feedback('계승 인부를 저장했습니다.')
+    }))
+  }
+  body.append(button(legacy?'등록 인부를 유지하고 새 회차 시작':'새 회차 시작',()=>{
+    world=createWorld()
+    selected=world.workers[0]?.id
+    paused=false;speed=1;accumulator=0
+    el('pause').textContent='Ⅱ'
+    el('pause').setAttribute('aria-label','일시정지')
+    el('speed').textContent='1×'
+    el('pan').click()
+    scene.resetView()
+    persist();hud();panel.close()
+  },'primary'))
+}
+el('org').onclick=org;el('market').onclick=market;el('forge').onclick=forge
+el('expedition').onclick=expedition
+panel.addEventListener('cancel',event=>{if(world.over)event.preventDefault()})
 el('close').onclick=()=>panel.close()
 el('saveMenu').onclick=()=>{
   show('저장')
   const actions=make('div',undefined,'row')
   actions.append(button('지금 저장',()=>{persist(true);panel.close()},'primary'),button('불러오기',()=>{
     const saved=read()
-    if(!saved){message('불러올 저장 데이터가 없습니다.');return}
-    world=saved;selected=world.workers[0]?.id;scene.clearDraft();hud();panel.close();message('저장 데이터를 불러왔습니다.')
+    if(!saved){feedback('불러올 저장 데이터가 없습니다.');return}
+    world=saved;selected=world.workers[0]?.id;scene.clearDraft();hud();if(world.over)gameOver();else panel.close();message('저장 데이터를 불러왔습니다.')
   }))
-  body.append(make('p','진행 상황은 이 Chrome 브라우저에 자동 저장됩니다.'),actions)
+  body.append(make('p','진행 상황은 이 Chrome 브라우저에 자동 저장됩니다. 최고 생존 '+formatTime(best)),actions)
+  if(stored(oldKey))body.append(make('small','이 브라우저의 v0.1 저장은 그대로 남아 있습니다. v0.2는 별도의 회차를 사용합니다.'))
 }
 const badges=[...resources,'자금'].map((name,i)=>{
   const item=make('div',undefined,'badge')
@@ -221,6 +415,10 @@ const badges=[...resources,'자금'].map((name,i)=>{
 })
 function hud(){
   for(const [i,value] of [...world.stock,world.coins].entries())badges[i].textContent=String(value)
+  const remaining=timeRemaining(world)
+  el('day').textContent=currentDay(world)+'일 차 · 최고 '+formatTime(Math.max(best,Math.floor(world.time)))
+  el('deadline').textContent=world.over?'공물 미납':remaining===null?'공물 완료':nextTribute(world).day+'일 차 공물 · '+formatTime(Math.ceil(remaining))
+  el('expedition').classList.toggle('danger',remaining!==null&&remaining<=30)
   const activity=el('activity')
   activity.replaceChildren(make('strong','현장 작업'),make('small','명령 '+world.orders.length+'건 · 인부 '+world.workers.length+'명'))
   for(const w of world.workers.slice(0,4)) activity.append(make('div',w.name+' · '+w.status))
@@ -231,14 +429,17 @@ let previous=performance.now(), accumulator=0
 function frame(now:number){
   const elapsed=Math.min((now-previous)/1000,.12)
   previous=now
-  if(!paused){
+  if(!paused&&!world.over){
     accumulator+=elapsed*speed
-    while(accumulator>=.05){tick(world,.05);accumulator-=.05}
+    while(accumulator>=.05&&!world.over){tick(world,.05);accumulator-=.05}
+    if(world.over){persist();hud();gameOver()}
   }
   requestAnimationFrame(frame)
 }
 requestAnimationFrame(frame)
-window.setInterval(hud,450)
+if(world.over)gameOver()
+else if(stored(oldKey))message('v0.1 저장은 보존됩니다. v0.2는 별도 회차로 시작합니다.')
+window.setInterval(hud,250)
 window.setInterval(()=>persist(),5000)
 document.addEventListener('visibilitychange',()=>{if(document.hidden)persist()})
 window.addEventListener('pagehide',()=>persist())

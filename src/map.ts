@@ -1,5 +1,5 @@
 import Phaser from 'phaser'
-import {cellSize as size,columns,rows,surface,origin,depot,idAt,xAt,yAt,oreColors,segment,type World} from './world.ts'
+import {cellSize as size,columns,rows,surface,origin,depot,idAt,xAt,yAt,oreColors,segment,veinAt,workDuration,type World} from './world.ts'
 export type Mode='pan'|'dig'|'room'
 type Point={x:number;y:number}
 const strata=[0x8a5744,0x754837,0x624051,0x53364b,0x433446,0x342e40]
@@ -15,14 +15,13 @@ export class MineMap extends Phaser.Scene {
   private actors!:Phaser.GameObjects.Graphics
   private plans!:Phaser.GameObjects.Graphics
   private terrainKey=''
-  private renderedZoom=0
   constructor(private world:()=>World,private changed:()=>void){super('mine')}
   create(){
     this.terrain=this.add.graphics()
     this.plans=this.add.graphics()
     this.actors=this.add.graphics()
     this.cameras.main.setBackgroundColor(0x9bb5bd)
-    const center=()=>{this.cameras.main.centerOn(22*size,8.4*size);this.zoom(0)}
+    const center=()=>this.resetView()
     this.scale.on('resize',()=>{this.terrainKey='';this.zoom(0)})
     center()
     this.input.addPointer(2)
@@ -65,6 +64,7 @@ export class MineMap extends Phaser.Scene {
     this.input.on('pointerupoutside',up)
     this.input.on('wheel',(p:Phaser.Input.Pointer,_items:unknown,_dx:number,dy:number)=>this.zoom(dy>0?-.13:.15,p.x,p.y))
   }
+  resetView(){this.cameras.main.centerOn(22*size,8.4*size);this.zoom(0)}
   clearDraft(){this.draft=[];this.anchor=null;this.last=null;this.changed()}
   private constrain(){
     const c=this.cameras.main
@@ -92,8 +92,8 @@ export class MineMap extends Phaser.Scene {
   update(){
     const world=this.world()
     const key=world.cells.map(c=>c.open?'1':'0').join('')
-    if(key!==this.terrainKey||this.renderedZoom!==this.cameras.main.zoom){
-      this.drawTerrain(world);this.terrainKey=key;this.renderedZoom=this.cameras.main.zoom
+    if(key!==this.terrainKey){
+      this.drawTerrain(world);this.terrainKey=key
     }
     this.drawPlans(world)
     this.drawWorkers(world)
@@ -113,22 +113,35 @@ export class MineMap extends Phaser.Scene {
       const color=strata[Math.min(strata.length-1,Math.floor((y-surface-1)/4))]
       g.fillStyle(color).fillRect(0,y*size,width,size)
       for(let x=0;x<columns;x++){
-        const cell=world.cells[idAt(x,y)], left=x*size, top=y*size
-        if(cell.open){
-          g.fillStyle(0x271f2b).fillRect(left,top,size,size)
-          g.fillStyle(0x3d2d37).fillRoundedRect(left+2,top+size-8,size-4,6,3)
-          if(world.cells[idAt(x,y-1)].open){
-            g.lineStyle(2,0xc39467,.83).lineBetween(left+13,top,left+13,top+size).lineBetween(left+23,top,left+23,top+size)
-            for(const n of [5,14,23,32])g.lineBetween(left+13,top+n,left+23,top+n)
-          }
-          continue
-        }
+        const left=x*size,top=y*size
         const seed=noise(x,y)
         g.fillStyle(seed>.5?0xffbea1:0x211923,.07+seed*.09).fillEllipse(left+12+seed*10,top+8+seed*19,9+seed*21,4+seed*8)
         g.lineStyle(1,0xe0a087,.13).lineBetween(left+2,top+25-seed*9,left+15,top+29-seed*9)
       }
     }
     g.fillStyle(0xa48159).fillRect(0,ground-4,width,4)
+    const center=(v:number)=>(v+.5)*size
+    const tunnel=(radius:number,color:number)=>{
+      g.fillStyle(color).lineStyle(radius*2,color)
+      for(let y=surface+1;y<rows;y++)for(let x=0;x<columns;x++){
+        if(!world.cells[idAt(x,y)].open)continue
+        const cx=center(x),cy=center(y)
+        g.fillCircle(cx,cy,radius)
+        if(world.cells[idAt(x,y-1)].open)g.lineBetween(cx,y===surface+1?ground-4:cy-size,cx,cy)
+        if(x>0&&world.cells[idAt(x-1,y)].open)g.lineBetween(cx-size,cy,cx,cy)
+        if(x>0&&world.cells[idAt(x-1,y)].open&&world.cells[idAt(x-1,y-1)].open&&world.cells[idAt(x,y-1)].open){
+          g.fillRect(cx-size,cy-size,size,size)
+        }
+      }
+    }
+    tunnel(21,0x9a6954)
+    tunnel(18,0x28212b)
+    for(let y=surface+1;y<rows;y++)for(let x=0;x<columns;x++){
+      if(!world.cells[idAt(x,y)].open||!world.cells[idAt(x,y-1)].open)continue
+      const cx=center(x), top=y*size
+      g.lineStyle(1.8,0xc39467,.83).lineBetween(cx-5,top,cx-5,top+size).lineBetween(cx+5,top,cx+5,top+size)
+      for(const n of [5,14,23,32])g.lineBetween(cx-5,top+n,cx+5,top+n)
+    }
     const bx=xAt(depot)*size+size/2, by=ground
     g.fillStyle(0x443831).fillRoundedRect(bx-49,by-58,98,58,7)
     g.fillStyle(0xb68758).fillRoundedRect(bx-45,by-50,90,45,5)
@@ -146,21 +159,30 @@ export class MineMap extends Phaser.Scene {
     const g=this.plans.clear()
     for(const order of world.orders)for(const id of order.cells){
       const c=world.cells[id]
-      if(c.open&&!c.reserve)continue
+      if(c.open&&!veinAt(world,id)?.remaining)continue
       const x=xAt(id)*size,y=yAt(id)*size
-      g.lineStyle(1,0xffce82,.7).strokeRoundedRect(x+3,y+3,size-6,size-6,7)
-      if(c.progress>0)g.fillStyle(0xffca7a,.9).fillRect(x+4,y+size-6,(size-8)*Math.min(1,c.progress/(c.open?.27:.75)),3)
+      g.lineStyle(1,0xffce82,.7).strokeCircle(x+size/2,y+size/2,7)
+      if(c.progress>0)g.fillStyle(0xffca7a,.9).fillRect(x+4,y+size-6,(size-8)*Math.min(1,c.progress/workDuration(id,!c.open)),3)
     }
-    for(const id of new Set(this.draft)){
+    if(this.mode==='dig'){
+      g.fillStyle(0x9ff6df,.8).lineStyle(6,0x9ff6df,.8)
+      this.draft.forEach((id,index)=>{
+        const x=(xAt(id)+.5)*size,y=(yAt(id)+.5)*size
+        g.fillCircle(x,y,3)
+        const prev=this.draft[index-1]
+        if(prev!==undefined)g.lineBetween((xAt(prev)+.5)*size,(yAt(prev)+.5)*size,x,y)
+      })
+    }else for(const id of new Set(this.draft)){
       const x=xAt(id)*size,y=yAt(id)*size
-      g.fillStyle(0x79dcca,.32).fillRoundedRect(x+2,y+2,size-4,size-4,7)
-      g.lineStyle(1.5,0x9ff6df).strokeRoundedRect(x+2,y+2,size-4,size-4,7)
+      g.fillStyle(0x79dcca,.25).fillRoundedRect(x+2,y+2,size-4,size-4,8)
     }
     world.cells.forEach((cell,id)=>{
-      if(!cell.open||(!cell.reserve&&!cell.pile.some(n=>n)))return
+      if(!cell.open)return
+      const vein=veinAt(world,id)
+      if(!vein?.remaining&&!cell.pile.some(n=>n))return
       const x=xAt(id)*size,y=yAt(id)*size
-      if(cell.reserve){
-        g.fillStyle(oreColors[cell.ore],.85)
+      if(vein?.remaining){
+        g.fillStyle(oreColors[vein.ore],.85)
         for(const [dx,dy] of [[8,11],[24,7],[19,17]])g.fillRoundedRect(x+dx,y+dy,6,5,2)
       }
       const type=cell.pile.findIndex(n=>n)

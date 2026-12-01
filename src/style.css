@@ -22,3 +22,12 @@ dialog{width:min(730px,92vw);max-height:91dvh;padding:0;border:1px solid #806953
 #portrait{display:none}
 @media(max-height:410px){#app{grid-template-rows:44px minmax(0,1fr) 46px}#activity{padding:6px 8px}.location strong{font-size:18px}header,nav{padding:0 9px}}
 @media(orientation:portrait){#portrait{position:fixed;inset:0;z-index:4;display:grid;place-content:center;text-align:center;gap:12px;background:#222936;color:var(--gold)}#portrait strong{font-size:32px}#portrait span{color:#f5ead8}}
+
+.location{pointer-events:auto;text-align:left;background:#282633ee;border:1px solid #a68255;padding:6px 10px;text-shadow:none}
+.location strong{font-size:13px;letter-spacing:0;color:var(--gold)}
+.location small{font-size:11px;letter-spacing:0;color:#f6eddf}
+.location.danger{border-color:#ee967e}.location.danger strong{color:#ffb39a}
+#message{top:auto;bottom:12px;z-index:1}main:has(#confirm:not([hidden])) #message{bottom:60px}
+.ore-5{color:#94f4dd}.ore-6{color:var(--gold)}
+@media(max-width:730px){header,nav{gap:4px;padding-inline:6px}.badge{padding:4px;gap:2px}.badge span{font-size:10px}nav button{padding-inline:8px}}
+@media(max-width:620px){.badge i{display:none}.brand{font-size:15px}.speed{gap:2px}.speed button{padding-inline:6px}nav button{padding-inline:6px;font-size:12px}nav i{margin-inline:0}}
