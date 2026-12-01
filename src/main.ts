@@ -1,14 +1,14 @@
 /// <reference types="vite/client" />
 import Phaser from 'phaser'
 import {MineMap,type Mode} from './map.ts'
-import {addOrder,columns,rows,createWorld,hire,orderAllowed,prices,resources,roleOf,stockLimit,tick,xAt,yAt,surface,type World} from './world.ts'
+import {addRoom,addTunnel,columns,rows,createWorld,hire,roomAllowed,tunnelAllowed,prices,resources,roleOf,stockLimit,tick,xAt,yAt,surface,type World} from './world.ts'
 import {options,rarities,recommendation,resolveTraining,train,trainingCost} from './recruit.ts'
 import {buildAltar,craft,currentDay,dayLength,equip,equipmentOptions,hasRelic,ingotNames,legacyKey,materials,nextTribute,payTribute,relics,resurrect,setRelic,smelt,snapshot,timeRemaining,type Legacy,type Pickaxe} from './expedition.ts'
 import './style.css'
 
 const el=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T
-const key='underground-fortress-v2'
-const oldKey='underground-fortress-v1'
+const key='underground-fortress-v3'
+const hasOldSave=()=>Boolean(stored('underground-fortress-v2')||stored('underground-fortress-v1'))
 const bestKey='underground-fortress-best-v2'
 function stored<T>(id:string):T|null{
   try{return JSON.parse(localStorage.getItem(id)??'null') as T|null}
@@ -16,7 +16,7 @@ function stored<T>(id:string):T|null{
 }
 function read():World|null {
   const data=stored<World>(key)
-  return data?.version===2&&data.cells?.length===columns*rows&&Array.isArray(data.workers)?data:null
+  return data?.version===3&&Array.isArray(data.tunnels)&&data.cells?.length===columns*rows&&Array.isArray(data.workers)?data:null
 }
 let world=read()??createWorld()
 let legacy=stored<Legacy>(legacyKey)
@@ -44,7 +44,7 @@ function persist(show=false){
   catch{if(show)message('브라우저 저장 공간을 사용할 수 없습니다.')}
 }
 const scene=new MineMap(()=>world,()=>{
-  const show=scene.draft.length>0
+  const show=scene.hasDraft
   if(show&&el('confirm').hidden){
     const select=el<HTMLSelectElement>('target')
     select.replaceChildren(new Option('모든 광산팀','all'))
@@ -63,8 +63,14 @@ el('plus').onclick=()=>scene.zoom(.24)
 el('minus').onclick=()=>scene.zoom(-.2)
 el('cancel').onclick=()=>scene.clearDraft()
 el('apply').onclick=()=>{
-  if(!orderAllowed(world,scene.draft)){message('열린 통로와 맞닿은 곳에서 시작하세요.');return}
-  if(!addOrder(world,scene.draft,el<HTMLSelectElement>('target').value)){message('굴착할 땅이나 노출된 광맥을 포함하세요.');return}
+  const target=el<HTMLSelectElement>('target').value
+  if(scene.mode==='room'){
+    if(!roomAllowed(world,scene.roomDraft)){message('열린 통로에 맞닿게 방을 그리세요.');return}
+    if(!addRoom(world,scene.roomDraft,target)){message('굴착할 공간을 포함하세요.');return}
+  }else{
+    if(!tunnelAllowed(world,scene.draft)){message('지표면이나 열린 터널에서 선을 시작하세요.');return}
+    if(!addTunnel(world,scene.draft,target)){message('손가락으로 터널 경로를 조금 더 길게 그리세요.');return}
+  }
   scene.clearDraft()
   persist()
   message('굴착 명령을 등록했습니다.')
@@ -323,9 +329,9 @@ function expedition(){
     body.append(make('h3','현장 명령'))
     for(const order of world.orders){
       const row=make('div',undefined,'perk')
-      const [first]=order.cells
-      const offset=xAt(first)-19
-      row.append(make('span','명령 #'+order.id+' · 입구 '+(offset<0?'왼쪽':'오른쪽')+' '+Math.abs(offset)+'칸 · '+order.cells.length+'구획'),
+      const tunnel=world.tunnels.find(t=>t.id===order.id)
+      const label=tunnel?'터널 '+Math.floor(100*tunnel.opened/tunnel.path.at(-1)!.distance)+'%':'방 '+order.cells.length+'구획'
+      row.append(make('span','명령 #'+order.id+' · '+label),
         button('중지',()=>{world.orders=world.orders.filter(o=>o.id!==order.id);commit(expedition)}))
       body.append(row)
     }
@@ -405,7 +411,7 @@ el('saveMenu').onclick=()=>{
     world=saved;selected=world.workers[0]?.id;scene.clearDraft();hud();if(world.over)gameOver();else panel.close();message('저장 데이터를 불러왔습니다.')
   }))
   body.append(make('p','진행 상황은 이 Chrome 브라우저에 자동 저장됩니다. 최고 생존 '+formatTime(best)),actions)
-  if(stored(oldKey))body.append(make('small','이 브라우저의 v0.1 저장은 그대로 남아 있습니다. v0.2는 별도의 회차를 사용합니다.'))
+  if(hasOldSave())body.append(make('small','v0.1·v0.2 회차는 이전 버전에서 계속할 수 있습니다. v0.3은 새 회차를 사용합니다.'))
 }
 const badges=[...resources,'자금'].map((name,i)=>{
   const item=make('div',undefined,'badge')
@@ -438,7 +444,7 @@ function frame(now:number){
 }
 requestAnimationFrame(frame)
 if(world.over)gameOver()
-else if(stored(oldKey))message('v0.1 저장은 보존됩니다. v0.2는 별도 회차로 시작합니다.')
+else if(hasOldSave())message('이전 회차를 보존하고 v0.3 새 회차를 시작했습니다.')
 window.setInterval(hud,250)
 window.setInterval(()=>persist(),5000)
 document.addEventListener('visibilitychange',()=>{if(document.hidden)persist()})

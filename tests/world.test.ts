@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {addOrder,createWorld,hire,idAt,neighbors,origin,segment,tick,veinAt,xAt,yAt,workDuration} from '../src/world.ts'
+import {addRoom,addTunnel,cellCenter,createWorld,digRate,hire,idAt,neighbors,terrainFor,tick,veinAt,xAt,yAt} from '../src/world.ts'
+import {distance,pointOn,supportFactor,trace} from '../src/tunnel.ts'
 import {buildAltar,craft,currentDay,dayLength,discoverRelic,equip,hasRelic,payTribute,pickaxeBonus,resurrect,rollPickaxe,setRelic,smelt,snapshot,timeRemaining,tributeSchedule} from '../src/expedition.ts'
 
 function seeded(seed:number) {
@@ -13,8 +14,7 @@ function advance(world:ReturnType<typeof createWorld>,seconds:number){
   for(let i=0;i<Math.round(seconds/.05);i++)tick(world,.05)
 }
 function path(...points:number[][]){
-  const ids=points.map(([x,y])=>idAt(x,y))
-  return [ids[0],...ids.slice(1).flatMap((id,i)=>segment(ids[i],id))]
+  return points.map(([x,y])=>cellCenter(idAt(x,y)))
 }
 // The survey describes this entire belt. The player does not need to read the seed.
 const ironSurvey=path([19,5],[19,7],[20,8],[23,8],[23,9],[20,9])
@@ -41,55 +41,108 @@ test('repeatable starter payroll and tribute, randomized connected finite veins 
   }
   assert.ok(a.veins.filter(v=>v.ore===0).length<a.veins.filter(v=>v.ore===1).length)
   const gold=a.veins.find(v=>v.ore===0)!
-  assert.ok(addOrder(a,path([xAt(gold.anchor),5],[xAt(gold.anchor),yAt(gold.anchor)]),'all'))
+  assert.ok(addTunnel(a,path([xAt(gold.anchor),5],[xAt(gold.anchor),yAt(gold.anchor)]),'all'))
   advance(a,115)
   assert.ok(gold.discovered)
   assert.ok(gold.remaining<gold.initial&&gold.remaining>0)
 })
 
-test('single narrow face receives one worker and takes more than two seconds',()=>{
-  const world=createWorld(seeded(3))
-  const target=idAt(19,7)
-  assert.equal(addOrder(world,[idAt(63,25)],'all'),false)
-  for(const w of world.workers.slice(0,2))w.at=idAt(19,6)
-  assert.ok(addOrder(world,[target],'t3'))
-  assert.ok(addOrder(world,[target],'t3'))
-  advance(world,1)
-  assert.ok(world.cells[target].progress>=1&&world.cells[target].progress<1.5)
-  advance(world,1)
-  assert.equal(world.cells[target].open,false)
-  advance(world,1)
-  assert.equal(world.cells[target].open,true)
-  assert.ok(workDuration(idAt(40,22),true)>workDuration(target,true))
+test('the trace keeps off-grid coordinates and rounds tight turns without moving its endpoints',()=>{
+  const start={x:701.25,y:233.8},bend={x:709.6,y:260.2},end={x:753.1,y:261.45}
+  const curve=trace([start,bend,end])
+  assert.deepEqual(pointOn(curve,0),{...start,distance:0})
+  assert.deepEqual(pointOn(curve,999),curve.at(-1))
+  assert.equal(curve.at(-1)?.x,end.x)
+  assert.equal(curve.at(-1)?.y,end.y)
+  assert.ok(!curve.some(p=>p.x===bend.x&&p.y===bend.y))
+  assert.ok(curve.every((p,i)=>i===0||distance(p,curve[i-1])<=6.001))
+  assert.ok(curve.at(-1)!.distance<distance(start,bend)+distance(bend,end))
 })
 
-test('two connected fronts can be worked in parallel while movement stays in open space',()=>{
-  const world=createWorld(seeded(5))
-  const entrance=idAt(19,6), left=idAt(18,6), right=idAt(20,6)
-  for(const w of world.workers.slice(0,2))w.at=entrance
-  assert.ok(addOrder(world,[left],'t3'))
-  assert.ok(addOrder(world,[right],'t3'))
+test('a face advances gradually, needs a worker nearby and stops when cancelled',()=>{
+  const world=createWorld(seeded(3)), terrain=terrainFor(world)
+  const start=cellCenter(idAt(19,6))
+  const end={x:start.x+22.5,y:start.y+70}
+  assert.equal(addTunnel(world,[{x:800,y:330},end],'all'),false)
+  assert.ok(addTunnel(world,[start,{x:start.x+9,y:start.y+28},end],'t3'))
+  const [tunnel]=world.tunnels
   advance(world,1)
-  assert.ok(world.cells[left].progress>0&&world.cells[right].progress>0)
-  for(let i=0;i<240;i++){
+  assert.equal(tunnel.opened,0)
+  assert.equal(terrain.has(end),false)
+  advance(world,4)
+  assert.ok(tunnel.opened>0&&tunnel.opened<40)
+  const tip=pointOn(tunnel.path,tunnel.opened)
+  assert.equal(terrain.has(tip),true)
+  assert.equal(terrain.has(end),false)
+  assert.ok(world.workers.some(w=>w.status.includes('선두')&&distance(terrain.point(w.at),tip)<17))
+  const opened=tunnel.opened
+  world.orders=[]
+  advance(world,4)
+  assert.equal(tunnel.opened,opened)
+  assert.equal(terrain.has(tip),true)
+  assert.ok(digRate(23)<digRate(7)&&digRate(7)<36/2.8)
+})
+
+test('helpers speed up the same front with diminishing returns, and a second path can advance',()=>{
+  const rate=(workers:number)=>{
+    const world=createWorld(seeded(5)), terrain=terrainFor(world)
+    const coords=path([19,6],[19,8],[20,9])
+    while(world.workers.length<5){world.stock[4]=2;assert.ok(hire(world))}
+    const miners=world.workers.filter(w=>w.team!==4)
+    miners.forEach((w,i)=>{w.team=i<workers?3:null;w.at=terrain.id(coords[0])})
+    assert.ok(addTunnel(world,coords,'t3'))
+    advance(world,1)
+    return world.tunnels[0].opened
+  }
+  const solo=rate(1),pair=rate(2),trio=rate(3)
+  assert.ok(pair>solo&&trio>pair)
+  assert.ok(trio-pair<pair-solo)
+  assert.ok(supportFactor(50)<1.61)
+  const world=createWorld(seeded(5)),terrain=terrainFor(world)
+  assert.ok(addTunnel(world,path([19,6],[18,8]),'t3'))
+  assert.ok(addTunnel(world,path([19,6],[20,8]),'t3'))
+  for(let i=0;i<260;i++){
     tick(world,.05)
     for(const worker of world.workers){
-      assert.ok(world.cells[worker.at].open)
+      assert.equal(terrain.open[worker.at],1)
       if(worker.next!==null){
-        assert.ok(world.cells[worker.next].open)
-        assert.ok(neighbors(worker.at).includes(worker.next))
+        assert.equal(terrain.open[worker.next],1)
+        assert.ok(distance(terrain.point(worker.at),terrain.point(worker.next))<9)
       }
     }
+  }
+  assert.ok(world.tunnels.every(t=>t.opened>18))
+})
+
+test('rooms keep rectangular corners and a saved tunnel restores its accessible prefix only',()=>{
+  const world=createWorld(seeded(6))
+  const coords=path([19,6],[20,7],[21,9])
+  const room=[idAt(18,6),idAt(18,7),idAt(19,6),idAt(19,7)]
+  assert.ok(addRoom(world,room,'w5'))
+  assert.ok(addTunnel(world,coords,'w6'))
+  advance(world,9)
+  const saved=JSON.parse(JSON.stringify(world))
+  assert.equal(saved.version,3)
+  assert.ok(saved.tunnels[0].opened>0&&saved.tunnels[0].opened<saved.tunnels[0].path.at(-1).distance)
+  const terrain=terrainFor(saved)
+  assert.ok(terrain.has(pointOn(saved.tunnels[0].path,saved.tunnels[0].opened)))
+  assert.ok(!terrain.has(coords.at(-1)!))
+  assert.deepEqual(terrain.open,terrainFor(world).open)
+  advance(saved,32)
+  for(const id of room)assert.equal(saved.cells[id].room,true)
+  for(const id of room){
+    const {x,y}=cellCenter(id)
+    assert.ok(terrain.has({x:x-15,y:y-15})&&terrain.has({x:x+15,y:y+15}))
   }
 })
 
 test('four starters make the first tribute with the 1x simulation, actual haulage and smelting',()=>{
   for(let seed=1;seed<=24;seed++){
     const world=createWorld(seeded(seed))
-    assert.ok(addOrder(world,ironSurvey,'t3'))
+    assert.ok(addTunnel(world,ironSurvey,'t3'))
     const hauler=world.workers[2]
     hauler.team=null
-    advance(world,45)
+    advance(world,75)
     assert.ok(world.veins[0].discovered)
     assert.ok(world.veins[0].remaining<world.veins[0].initial)
     assert.ok(world.cells.some(c=>c.pile[1]>0))
@@ -185,14 +238,14 @@ test('per-worker equipment, three unique perks, optional dream mineral and cappe
 
 test('personal orders stay restricted and a worker can still be hired normally',()=>{
   const world=createWorld(seeded(42))
-  const ore=idAt(19,7), worker=world.workers[1]
-  assert.ok(addOrder(world,[origin,...segment(origin,ore)],'w'+worker.id))
+  const worker=world.workers[1]
+  assert.ok(addTunnel(world,path([19,6],[19,7]),'w'+worker.id))
   worker.team=null
   advance(world,15)
-  assert.equal(world.cells[ore].open,false)
+  assert.equal(world.tunnels[0].opened,0)
   worker.team=3
   advance(world,15)
-  assert.equal(world.cells[ore].open,true)
+  assert.equal(world.tunnels[0].opened,36)
   world.stock[4]=2
   assert.ok(hire(world))
   assert.equal(world.workers.length,5)
@@ -200,17 +253,17 @@ test('personal orders stay restricted and a worker can still be hired normally',
 
 test('opening fuel can be replenished by hauling coal for the second tribute',()=>{
   const world=createWorld(seeded(37))
-  assert.ok(addOrder(world,ironSurvey,'all'))
-  advance(world,65)
+  assert.ok(addTunnel(world,ironSurvey,'all'))
+  advance(world,90)
   assert.ok(smelt(world,1,5))
   assert.ok(payTribute(world))
   world.orders=[]
   const coal=path([15,5],[15,9],[12,9],[12,10],[15,10],[15,11],[12,11])
   const copper=path([27,5],[27,10],[31,10],[31,11],[27,11],[27,12],[31,12])
-  assert.ok(addOrder(world,coal,'w5'))
-  assert.ok(addOrder(world,copper,'w6'))
+  assert.ok(addTunnel(world,coal,'w5'))
+  assert.ok(addTunnel(world,copper,'w6'))
   world.workers[3].team=4
-  advance(world,200)
+  advance(world,220)
   assert.ok(world.stock[3]>=10)
   assert.ok(smelt(world,1,5))
   assert.ok(smelt(world,2,5))
@@ -222,7 +275,7 @@ test('a generated dream seam can be excavated, carried and crafted into a mythic
   const world=createWorld(()=>0)
   const dream=world.veins.find(v=>v.ore===5)!
   const x=xAt(dream.anchor),y=yAt(dream.anchor)
-  assert.ok(addOrder(world,path([x,5],[x,y]),'all'))
+  assert.ok(addTunnel(world,path([x,5],[x,y]),'all'))
   advance(world,225)
   assert.equal(dream.discovered,true)
   assert.equal(world.stock[5],3)
