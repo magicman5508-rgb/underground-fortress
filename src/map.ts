@@ -1,36 +1,48 @@
 import Phaser from 'phaser'
-import {cellSize as size,columns,rows,surface,origin,depot,idAt,xAt,yAt,oreColors,segment,veinAt,workDuration,type World} from './world.ts'
+import {cellSize as size,columns,rows,surface,origin,depot,idAt,xAt,yAt,oreColors,veinAt,terrainFor,ground,starterPassage,soilAt,type World} from './world.ts'
+import {distance,pointOn,portion,trace,tunnelRadius,type Point} from './tunnel.ts'
 export type Mode='pan'|'dig'|'room'
-type Point={x:number;y:number}
 const strata=[0x8a5744,0x754837,0x624051,0x53364b,0x433446,0x342e40]
 const noise=(x:number,y:number)=>((Math.imul(x+19,374761393)^Math.imul(y+29,668265263))>>>0)%100/100
 
 export class MineMap extends Phaser.Scene {
   mode:Mode='pan'
-  draft:number[]=[]
-  private anchor:number|null=null
-  private last:number|null=null
+  draft:Point[]=[]
+  roomDraft:number[]=[]
+  private planned:Point[]=[]
+  private anchor:Point|null=null
+  private drawingPointer:number|null=null
+  get hasDraft(){return this.drawingPointer===null&&(this.draft.length>1||this.roomDraft.length>0)}
   private fingers=new Map<number,Point>()
   private terrain!:Phaser.GameObjects.Graphics
+  private excavation!:Phaser.GameObjects.Graphics
+  private surfaceArt!:Phaser.GameObjects.Graphics
   private actors!:Phaser.GameObjects.Graphics
   private plans!:Phaser.GameObjects.Graphics
   private terrainKey=''
+  private lastWorld?:World
   constructor(private world:()=>World,private changed:()=>void){super('mine')}
   create(){
     this.terrain=this.add.graphics()
+    this.excavation=this.add.graphics()
+    this.surfaceArt=this.add.graphics()
     this.plans=this.add.graphics()
     this.actors=this.add.graphics()
     this.cameras.main.setBackgroundColor(0x9bb5bd)
     const center=()=>this.resetView()
     this.scale.on('resize',()=>{this.terrainKey='';this.zoom(0)})
+    this.drawLandscape()
     center()
     this.input.addPointer(2)
     this.input.on('pointerdown',(p:Phaser.Input.Pointer)=>{
       this.fingers.set(p.id,{x:p.x,y:p.y})
       if(this.mode==='pan')return
       if(this.fingers.size>1){this.clearDraft();return}
-      const id=this.cell(p)
-      this.draft=[id];this.anchor=id;this.last=id
+      this.clearDraft()
+      const point=this.worldPoint(p)
+      this.anchor=point
+      this.drawingPointer=p.id
+      this.extendDraft(point)
       this.changed()
     })
     this.input.on('pointermove',(p:Phaser.Input.Pointer)=>{
@@ -46,26 +58,42 @@ export class MineMap extends Phaser.Scene {
         return
       }
       if(this.mode==='pan'){cam.scrollX+=(previous.x-p.x)/cam.zoom;cam.scrollY+=(previous.y-p.y)/cam.zoom;this.constrain();return}
-      if(this.anchor===null||this.last===null)return
-      const id=this.cell(p)
-      if(id===this.last)return
-      if(this.mode==='dig')this.draft.push(...segment(this.last,id))
-      else {
-        const x0=Math.min(xAt(this.anchor),xAt(id)),x1=Math.max(xAt(this.anchor),xAt(id))
-        const y0=Math.min(yAt(this.anchor),yAt(id)),y1=Math.max(yAt(this.anchor),yAt(id))
-        this.draft=[this.anchor]
-        for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++)this.draft.push(idAt(x,y))
-        this.draft.sort((a,b)=>Math.abs(xAt(a)-xAt(this.anchor!))+Math.abs(yAt(a)-yAt(this.anchor!))-Math.abs(xAt(b)-xAt(this.anchor!))-Math.abs(yAt(b)-yAt(this.anchor!)))
-      }
-      this.last=id
+      if(this.drawingPointer===p.id)this.extendDraft(this.worldPoint(p))
     })
-    const up=(p:Phaser.Input.Pointer)=>{this.fingers.delete(p.id);this.anchor=null;this.last=null;this.changed()}
+    const up=(p:Phaser.Input.Pointer)=>{
+      if(this.drawingPointer===p.id){
+        this.extendDraft(this.worldPoint(p),true)
+        this.anchor=null
+        this.drawingPointer=null
+      }
+      this.fingers.delete(p.id)
+      this.changed()
+    }
     this.input.on('pointerup',up)
     this.input.on('pointerupoutside',up)
     this.input.on('wheel',(p:Phaser.Input.Pointer,_items:unknown,_dx:number,dy:number)=>this.zoom(dy>0?-.13:.15,p.x,p.y))
   }
   resetView(){this.cameras.main.centerOn(22*size,8.4*size);this.zoom(0)}
-  clearDraft(){this.draft=[];this.anchor=null;this.last=null;this.changed()}
+  clearDraft(){
+    this.draft=[];this.roomDraft=[];this.planned=[];this.anchor=null;this.drawingPointer=null
+    this.changed()
+  }
+  private extendDraft(point:Point,final=false){
+    if(this.mode==='dig'){
+      const previous=this.draft.at(-1)
+      if(!previous||distance(previous,point)>=(final?.25:2)){
+        this.draft.push(point)
+        this.planned=trace(this.draft)
+      }
+      return
+    }
+    if(!this.anchor)return
+    const a=soilAt(this.anchor),b=soilAt(point)
+    const x0=Math.min(xAt(a),xAt(b)),x1=Math.max(xAt(a),xAt(b))
+    const y0=Math.max(surface+1,Math.min(yAt(a),yAt(b))),y1=Math.max(surface+1,yAt(a),yAt(b))
+    this.roomDraft=[]
+    for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++)this.roomDraft.push(idAt(x,y))
+  }
   private constrain(){
     const c=this.cameras.main
     const halfW=c.width/(2*c.zoom),halfH=c.height/(2*c.zoom)
@@ -83,129 +111,166 @@ export class MineMap extends Phaser.Scene {
     c.setZoom(next)
     this.constrain()
   }
-  private cell(p:Point){
+  private worldPoint(p:Point):Point{
     const c=this.cameras.main
     const x=c.scrollX+c.width/2+(p.x-c.width/2)/c.zoom
     const y=c.scrollY+c.height/2+(p.y-c.height/2)/c.zoom
-    return idAt(Phaser.Math.Clamp(Math.floor(x/size),0,columns-1),Phaser.Math.Clamp(Math.floor(y/size),surface,rows-1))
+    return {x:Phaser.Math.Clamp(x,0,columns*size-.01),y:Phaser.Math.Clamp(y,starterPassage[0].y,rows*size-.01)}
   }
   update(){
     const world=this.world()
-    const key=world.cells.map(c=>c.open?'1':'0').join('')
-    if(key!==this.terrainKey){
-      this.drawTerrain(world);this.terrainKey=key
+    const key=terrainFor(world).revision+'|'+world.tunnels.map(t=>t.opened).join(',')+'|'+world.veins.map(v=>v.remaining>0?'1':'0').join('')
+    if(world!==this.lastWorld||key!==this.terrainKey){
+      this.drawExcavation(world);this.terrainKey=key;this.lastWorld=world
     }
     this.drawPlans(world)
     this.drawWorkers(world)
   }
-  private drawTerrain(world:World){
-    const g=this.terrain.clear()
-    const ground=(surface+1)*size
+  private drawLandscape(){
     const width=columns*size
-    g.fillStyle(0x9bb5bd).fillRect(0,0,width,ground)
-    g.fillStyle(0xf9d6a0).fillCircle(26*size,62,29)
-    for(let layer=0;layer<3;layer++){
-      g.fillStyle([0x9aa8a2,0x798f8a,0x576f6a][layer]).beginPath().moveTo(0,ground)
-      for(let x=0;x<=width+60;x+=60)g.lineTo(x,ground-21-layer*9-(Math.sin(x/(95+layer*23)+layer)+1)*(20-layer*3)-noise(x,layer)*20)
-      g.lineTo(width,ground).closePath().fillPath()
-    }
+    const g=this.terrain.clear()
     for(let y=surface+1;y<rows;y++){
       const color=strata[Math.min(strata.length-1,Math.floor((y-surface-1)/4))]
       g.fillStyle(color).fillRect(0,y*size,width,size)
       for(let x=0;x<columns;x++){
         const left=x*size,top=y*size
         const seed=noise(x,y)
-        g.fillStyle(seed>.5?0xffbea1:0x211923,.07+seed*.09).fillEllipse(left+12+seed*10,top+8+seed*19,9+seed*21,4+seed*8)
-        g.lineStyle(1,0xe0a087,.13).lineBetween(left+2,top+25-seed*9,left+15,top+29-seed*9)
+        const offset=noise(y+13,x+7)
+        const px=left+5+seed*26,py=top+offset*size
+        g.fillStyle(seed>.5?0xffbea1:0x211923,.045+seed*.065).fillEllipse(px,py,6+seed*23,3+seed*7)
+        if(offset>.45)g.lineStyle(1,0xe0a087,.12).lineBetween(px-6,py+4,px+8,py+1+offset*6)
       }
     }
     g.fillStyle(0xa48159).fillRect(0,ground-4,width,4)
-    const center=(v:number)=>(v+.5)*size
-    const tunnel=(radius:number,color:number)=>{
-      g.fillStyle(color).lineStyle(radius*2,color)
-      for(let y=surface+1;y<rows;y++)for(let x=0;x<columns;x++){
-        if(!world.cells[idAt(x,y)].open)continue
-        const cx=center(x),cy=center(y)
-        g.fillCircle(cx,cy,radius)
-        if(world.cells[idAt(x,y-1)].open)g.lineBetween(cx,y===surface+1?ground-4:cy-size,cx,cy)
-        if(x>0&&world.cells[idAt(x-1,y)].open)g.lineBetween(cx-size,cy,cx,cy)
-        if(x>0&&world.cells[idAt(x-1,y)].open&&world.cells[idAt(x-1,y-1)].open&&world.cells[idAt(x,y-1)].open){
-          g.fillRect(cx-size,cy-size,size,size)
-        }
-      }
-    }
-    tunnel(21,0x9a6954)
-    tunnel(18,0x28212b)
-    for(let y=surface+1;y<rows;y++)for(let x=0;x<columns;x++){
-      if(!world.cells[idAt(x,y)].open||!world.cells[idAt(x,y-1)].open)continue
-      const cx=center(x), top=y*size
-      g.lineStyle(1.8,0xc39467,.83).lineBetween(cx-5,top,cx-5,top+size).lineBetween(cx+5,top,cx+5,top+size)
-      for(const n of [5,14,23,32])g.lineBetween(cx-5,top+n,cx+5,top+n)
+    const sky=this.surfaceArt.clear()
+    sky.fillStyle(0x9bb5bd).fillRect(0,0,width,ground)
+    sky.fillStyle(0xf9d6a0).fillCircle(26*size,62,29)
+    for(let layer=0;layer<3;layer++){
+      sky.fillStyle([0x9aa8a2,0x798f8a,0x576f6a][layer]).beginPath().moveTo(0,ground)
+      for(let x=0;x<=width+60;x+=60)sky.lineTo(x,ground-21-layer*9-(Math.sin(x/(95+layer*23)+layer)+1)*(20-layer*3)-noise(x,layer)*20)
+      sky.lineTo(width,ground).closePath().fillPath()
     }
     const bx=xAt(depot)*size+size/2, by=ground
-    g.fillStyle(0x443831).fillRoundedRect(bx-49,by-58,98,58,7)
-    g.fillStyle(0xb68758).fillRoundedRect(bx-45,by-50,90,45,5)
-    g.fillStyle(0x344755).fillTriangle(bx-58,by-49,bx,by-80,bx+58,by-49)
-    g.fillStyle(0x263443).fillRoundedRect(bx-13,by-32,26,32,3)
+    sky.fillStyle(0x443831).fillRoundedRect(bx-49,by-58,98,58,7)
+    sky.fillStyle(0xb68758).fillRoundedRect(bx-45,by-50,90,45,5)
+    sky.fillStyle(0x344755).fillTriangle(bx-58,by-49,bx,by-80,bx+58,by-49)
+    sky.fillStyle(0x263443).fillRoundedRect(bx-13,by-32,26,32,3)
     for(const side of [-1,1]){
-      g.fillStyle(0xf8d38b).fillRoundedRect(bx+side*31-7,by-37,14,13,3)
-      g.lineStyle(2,0x7b563c).lineBetween(bx+side*31,by-37,bx+side*31,by-24)
+      sky.fillStyle(0xf8d38b).fillRoundedRect(bx+side*31-7,by-37,14,13,3)
+      sky.lineStyle(2,0x7b563c).lineBetween(bx+side*31,by-37,bx+side*31,by-24)
     }
     const entrance=xAt(origin)*size
-    g.lineStyle(5,0x4f3d36).beginPath().moveTo(entrance-3,ground).lineTo(entrance-3,ground-20).lineTo(entrance+size+3,ground-20).lineTo(entrance+size+3,ground).strokePath()
-    g.fillStyle(0xffcb7a).fillCircle(entrance+size/2,ground-19,4)
+    sky.lineStyle(5,0x4f3d36).beginPath().moveTo(entrance-3,ground).lineTo(entrance-3,ground-20).lineTo(entrance+size+3,ground-20).lineTo(entrance+size+3,ground).strokePath()
+    sky.fillStyle(0xffcb7a).fillCircle(entrance+size/2,ground-19,4)
+  }
+  private stroke(g:Phaser.GameObjects.Graphics,points:readonly Point[],radius:number,color:number,opacity=1){
+    if(!points.length)return
+    g.lineStyle(radius*2,color,opacity).fillStyle(color,opacity)
+    // Circles keep the cap and every joint round even on tight turns.
+    if(points.length>1)g.strokePoints([...points])
+    g.fillCircle(points[0].x,points[0].y,radius)
+    for(let i=1;i<points.length;i++)g.fillCircle(points[i].x,points[i].y,radius)
+  }
+  private drawExcavation(world:World){
+    const g=this.excavation.clear()
+    const passages=[starterPassage,...world.tunnels.filter(t=>t.opened>0).map(t=>portion(t.path,0,t.opened))]
+    const rooms=world.cells.flatMap((cell,id)=>cell.room?[id]:[])
+    for(const [radius,color] of [[tunnelRadius+3,0x9a6954],[tunnelRadius,0x28212b]]){
+      for(const path of passages)this.stroke(g,path,radius,color)
+      const margin=radius-tunnelRadius
+      g.fillStyle(color)
+      for(const id of rooms){
+        g.fillRect(xAt(id)*size-margin,yAt(id)*size-margin,size+2*margin,size+2*margin)
+      }
+    }
+    // Draw the exposed material along the inside of the wall. Hidden
+    // portions of the contiguous deposit still blend into the rock.
+    for(const path of passages)for(const inset of [-10,10]){
+      let run:Point[]=[]
+      let ore=-1
+      const finish=()=>{
+        if(ore<0||!run.length)return
+        this.stroke(g,run,4,0x50404a)
+        this.stroke(g,run,2.25,oreColors[ore])
+      }
+      path.forEach((point,i)=>{
+        const first=path[Math.max(0,i-1)],last=path[Math.min(path.length-1,i+1)]
+        const span=distance(first,last)||1
+        const wall={x:point.x-(last.y-first.y)*inset/span,y:point.y+(last.x-first.x)*inset/span}
+        const id=wall.x>=0&&wall.x<columns*size&&wall.y>=ground&&wall.y<rows*size?soilAt(wall):-1
+        const vein=id>=0?veinAt(world,id):undefined
+        const next=vein?.discovered&&vein.remaining?vein.ore:-1
+        if(next!==ore){finish();run=[];ore=next}
+        if(next>=0)run.push(wall)
+      })
+      finish()
+    }
+    for(const id of rooms){
+      const vein=veinAt(world,id)
+      if(vein?.remaining)g.fillStyle(oreColors[vein.ore],.7).fillRect(xAt(id)*size,yAt(id)*size+size-8,size,8)
+    }
   }
   private drawPlans(world:World){
     const g=this.plans.clear()
-    for(const order of world.orders)for(const id of order.cells){
-      const c=world.cells[id]
-      if(c.open&&!veinAt(world,id)?.remaining)continue
-      const x=xAt(id)*size,y=yAt(id)*size
-      g.lineStyle(1,0xffce82,.7).strokeCircle(x+size/2,y+size/2,7)
-      if(c.progress>0)g.fillStyle(0xffca7a,.9).fillRect(x+4,y+size-6,(size-8)*Math.min(1,c.progress/workDuration(id,!c.open)),3)
-    }
-    if(this.mode==='dig'){
-      g.fillStyle(0x9ff6df,.8).lineStyle(6,0x9ff6df,.8)
-      this.draft.forEach((id,index)=>{
-        const x=(xAt(id)+.5)*size,y=(yAt(id)+.5)*size
-        g.fillCircle(x,y,3)
-        const prev=this.draft[index-1]
-        if(prev!==undefined)g.lineBetween((xAt(prev)+.5)*size,(yAt(prev)+.5)*size,x,y)
-      })
-    }else for(const id of new Set(this.draft)){
-      const x=xAt(id)*size,y=yAt(id)*size
-      g.fillStyle(0x79dcca,.25).fillRoundedRect(x+2,y+2,size-4,size-4,8)
-    }
-    world.cells.forEach((cell,id)=>{
-      if(!cell.open)return
-      const vein=veinAt(world,id)
-      if(!vein?.remaining&&!cell.pile.some(n=>n))return
-      const x=xAt(id)*size,y=yAt(id)*size
-      if(vein?.remaining){
-        g.fillStyle(oreColors[vein.ore],.85)
-        for(const [dx,dy] of [[8,11],[24,7],[19,17]])g.fillRoundedRect(x+dx,y+dy,6,5,2)
+    for(const order of world.orders){
+      if(order.kind==='room'){
+        g.fillStyle(0xffce82,.18)
+        for(const id of order.cells)if(!world.cells[id].room)g.fillRect(xAt(id)*size,yAt(id)*size,size,size)
+        continue
       }
+      const tunnel=world.tunnels.find(t=>t.id===order.id)!
+      const end=tunnel.path.at(-1)!.distance
+      if(tunnel.opened>=end)continue
+      const length=end-tunnel.opened
+      const tip=pointOn(tunnel.path,tunnel.opened)
+      g.fillStyle(0xf7c486,.8).fillCircle(tip.x,tip.y,4)
+      g.fillStyle(0xffcb83,.52)
+      for(let offset=12;offset<length;offset+=12){
+        const p=pointOn(tunnel.path,tunnel.opened+offset)
+        g.fillCircle(p.x,p.y,1.8)
+      }
+    }
+    if(this.mode==='dig'&&this.planned.length){
+      const points=this.planned
+      const end=points.at(-1)!
+      g.fillStyle(0x9affdf,.16).fillCircle(end.x,end.y,tunnelRadius)
+      this.stroke(g,points,2,0x9ff6df)
+    }else if(this.roomDraft.length){
+      const first=this.roomDraft[0],last=this.roomDraft.at(-1)!
+      const x=xAt(first)*size,y=yAt(first)*size
+      const width=(xAt(last)-xAt(first)+1)*size,height=(yAt(last)-yAt(first)+1)*size
+      g.fillStyle(0x79dcca,.25).fillRect(x,y,width,height)
+      g.lineStyle(1,0x9ff6df).strokeRect(x,y,width,height)
+    }
+    const terrain=terrainFor(world)
+    for(const cell of world.cells){
+      if(cell.site===null)continue
       const type=cell.pile.findIndex(n=>n)
-      if(type>=0) g.fillStyle(oreColors[type],.95).fillCircle(x+11,y+29,4).fillCircle(x+17,y+28,5).fillCircle(x+23,y+30,4)
-    })
+      if(type<0)continue
+      const {x,y}=terrain.point(cell.site)
+      g.fillStyle(oreColors[type]).fillCircle(x-4,y+4,3).fillCircle(x,y+3,4).fillCircle(x+4,y+6,3)
+    }
   }
   private drawWorkers(world:World){
     const g=this.actors.clear()
     for(const worker of world.workers){
-      const to=worker.next??worker.at
-      const x=(Phaser.Math.Linear(xAt(worker.at),xAt(to),worker.step)+.5)*size+(worker.id%3-1)*5
-      const y=(Phaser.Math.Linear(yAt(worker.at),yAt(to),worker.step)+.9)*size
+      const terrain=terrainFor(world)
+      const at=terrain.point(worker.at),to=terrain.point(worker.next??worker.at)
+      const x=Phaser.Math.Linear(at.x,to.x,worker.step)+(worker.id%3-1)*3
+      const y=Phaser.Math.Linear(at.y,to.y,worker.step)+10
       const stride=worker.next===null?0:Math.sin(world.time*14+worker.id)*4
       const haul=world.parts.find(p=>p.id===world.teams.find(t=>t.id===worker.team)?.part)?.role==='haul'
-      g.fillStyle(0x171821,.35).fillEllipse(x,y+1,24,5)
-      g.lineStyle(3,0x282732).lineBetween(x-3,y-8,x-4-stride,y).lineBetween(x+3,y-8,x+4+stride,y)
-      g.fillStyle(haul?0x60b7ae:0xe59c55).fillRoundedRect(x-7,y-22,14,15,5)
-      g.fillStyle(0xdbae83).fillCircle(x,y-24,5)
-      g.fillStyle(haul?0xc1eee1:0xffd57d).fillRoundedRect(x-7,y-32,14,7,4)
-      if(worker.load)g.fillStyle(oreColors[worker.load.type]).fillRoundedRect(x-13,y-20,8,10,2)
+      g.fillStyle(0x171821,.35).fillEllipse(x,y+1,17,4)
+      g.lineStyle(3,0x282732).lineBetween(x-2,y-6,x-3-stride,y).lineBetween(x+2,y-6,x+3+stride,y)
+      g.fillStyle(haul?0x60b7ae:0xe59c55).fillRoundedRect(x-5,y-16,10,11,4)
+      g.fillStyle(0xdbae83).fillCircle(x,y-18,4)
+      g.fillStyle(haul?0xc1eee1:0xffd57d).fillRoundedRect(x-6,y-24,12,6,3)
+      if(worker.load)g.fillStyle(oreColors[worker.load.type]).fillRoundedRect(x-9,y-14,7,8,2)
       if(worker.status.includes('굴착 중')||worker.status.includes('채굴')||worker.status.includes('지휘')){
-        const angle=Math.sin(world.time*12)*.9
-        const tx=x+Math.cos(angle)*19,ty=y-16+Math.sin(angle)*17
+        const heading=worker.status.includes('선두')?world.tunnels.filter(t=>world.orders.some(o=>o.id===t.id)&&t.opened<t.path.at(-1)!.distance)
+          .map(t=>({tip:pointOn(t.path,t.opened+8),span:distance(at,pointOn(t.path,t.opened))})).sort((a,b)=>a.span-b.span)[0]?.tip:undefined
+        const angle=(heading?Math.atan2(heading.y-at.y,heading.x-at.x):0)+Math.sin(world.time*12)*.65
+        const tx=x+Math.cos(angle)*13,ty=y-12+Math.sin(angle)*13
         g.lineStyle(2,0xcba080).lineBetween(x+3,y-14,tx,ty)
         g.lineStyle(3,0xcedad9).lineBetween(tx-3,ty-4,tx+3,ty+4)
       }
