@@ -1,0 +1,133 @@
+import type {Profile, Perk} from './recruit.ts'
+import {rarities} from './recruit.ts'
+import {addWorker,type World,type Worker} from './world.ts'
+
+export const dayLength=60
+export const tributeSchedule=[
+  {day:5, ingots:[0,5,0]},
+  {day:8, ingots:[0,5,5]},
+  {day:11, ingots:[0,10,10]},
+  {day:14, ingots:[3,15,15]},
+]
+export const ingotNames=['금괴','철괴','구리괴']
+export const nextTribute=(world:World)=>tributeSchedule[world.tribute]
+export const currentDay=(world:World)=>Math.floor(world.time/dayLength)+1
+export const timeRemaining=(world:World)=>{
+  const next=nextTribute(world)
+  return next?Math.max(0,(next.day-1)*dayLength-world.time):null
+}
+export function advanceClock(world:World,dt:number){
+  if(world.over)return false
+  const remaining=timeRemaining(world)
+  if(remaining!==null&&dt+1e-8>=remaining){
+    world.time=(nextTribute(world).day-1)*dayLength
+    world.over=true
+    return false
+  }
+  world.time+=dt
+  return true
+}
+export function payTribute(world:World){
+  const next=nextTribute(world)
+  if(world.over||!next||!next.ingots.every((count,i)=>world.ingots[i]>=count))return false
+  next.ingots.forEach((count,i)=>world.ingots[i]-=count)
+  world.tribute++
+  if(world.tribute===1)discoverRelic(world,0)
+  if(world.tribute===2)discoverRelic(world,1)
+  return true
+}
+export function smelt(world:World,type:number,count:number){
+  if(world.over||!Number.isInteger(type)||type<0||type>2||!Number.isSafeInteger(count)||count<1||world.stock[type]<count||world.stock[3]<count)return false
+  world.stock[type]-=count
+  world.stock[3]-=count
+  world.ingots[type]+=count
+  return true
+}
+
+export type Legacy={name:string;profile:Profile}
+export const legacyKey='underground-fortress-legacy-v2'
+export function snapshot(worker:Worker):Legacy {
+  const profile=structuredClone(worker.profile)
+  profile.pending=null
+  return {name:worker.name,profile}
+}
+export function buildAltar(world:World){
+  if(world.over||world.altar||world.stock[4]<6||world.ingots[1]<2)return false
+  world.stock[4]-=6
+  world.ingots[1]-=2
+  world.altar=true
+  return true
+}
+export function resurrect(world:World,legacy:Legacy|null){
+  if(world.over||!world.altar||world.revived||!legacy||world.ingots[2]<1||world.coins<20)return false
+  world.ingots[2]--
+  world.coins-=20
+  const worker=addWorker(world,null,structuredClone(legacy.profile),legacy.name)
+  worker.legacy=true
+  world.revived=true
+  return true
+}
+
+export const equipmentOptions=['굴착 속도','표토 굴착','암반 굴착','금 채굴','철 채굴','구리 채굴','석탄 채굴','심층 채굴']
+const ranges=[[1,8],[5,15],[10,25],[20,40],[35,60]]
+export const materials=[
+  {name:'석재',power:1.05,ore:4,cost:4,coins:10},
+  {name:'철',power:1.18,ore:1,cost:2,coins:18},
+  {name:'구리',power:1.28,ore:2,cost:2,coins:24},
+  {name:'금',power:1.4,ore:0,cost:2,coins:32},
+  {name:'꿈의 광물',power:1.65,ore:5,cost:1,coins:45},
+]
+export type Pickaxe={id:number;material:number;rarity:number;perks:Perk[]}
+export function rollPickaxe(id:number,material:number,random=Math.random):Pickaxe{
+  let roll=Math.floor(random()*10000)
+  const rolled=rarities.findIndex(level=>(roll-=level.weight)<0)
+  const rarity=material===4?4:rolled
+  const [min,max]=ranges[rarity]
+  const pool=equipmentOptions.map((_,index)=>index)
+  const perks=Array.from({length:3},()=>{
+    const [id]=pool.splice(Math.floor(random()*pool.length),1)
+    return {id,value:min+Math.floor(random()*(max-min+1))}
+  })
+  return {id,material,rarity,perks}
+}
+export function craft(world:World,material:number,random=Math.random){
+  const recipe=materials[material]
+  if(world.over||!recipe)return false
+  const stock=recipe.ore<3?world.ingots:world.stock
+  if(world.coins<recipe.coins||stock[recipe.ore]<recipe.cost)return false
+  stock[recipe.ore]-=recipe.cost
+  world.coins-=recipe.coins
+  world.pickaxes.push(rollPickaxe(world.serial++,material,random))
+  return true
+}
+export function equip(world:World,worker:Worker,id:number|null){
+  if(world.over||!world.workers.includes(worker))return false
+  if(id!==null&&(!world.pickaxes.some(p=>p.id===id)||world.workers.some(w=>w!==worker&&w.pickaxe===id)))return false
+  worker.pickaxe=id
+  return true
+}
+export function pickaxeBonus(world:World,worker:Worker,digging:boolean,ore:number,hard:boolean,deep:boolean){
+  const pickaxe=world.pickaxes.find(p=>p.id===worker.pickaxe)
+  if(!pickaxe)return 1
+  return materials[pickaxe.material].power*(1+pickaxe.perks.reduce((sum,perk)=>{
+    const applies=digging?(perk.id===0||perk.id===(hard?2:1)):(perk.id===ore+3||perk.id===7&&deep)
+    return sum+(applies?perk.value/100:0)
+  },0))
+}
+
+export const relics=[
+  {name:'운반자의 인장',description:'운반 용량 +50%'},
+  {name:'돌심장',description:'굴착 속도 +20%'},
+  {name:'광부의 나침반',description:'심층 광맥의 대략적인 방향 표시'},
+  {name:'수정 망치',description:'채굴 속도 +25%'},
+]
+export const hasRelic=(world:World,id:number)=>world.activeRelics.includes(id)
+export function discoverRelic(world:World,id:number){
+  if(!world.relics.includes(id))world.relics.push(id)
+}
+export function setRelic(world:World,id:number,active:boolean){
+  if(world.over||!world.relics.includes(id))return false
+  if(!active){world.activeRelics=world.activeRelics.filter(value=>value!==id);return true}
+  if(!hasRelic(world,id)&&world.activeRelics.length<3){world.activeRelics.push(id);return true}
+  return false
+}
