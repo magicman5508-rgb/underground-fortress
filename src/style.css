@@ -181,16 +181,21 @@ details>*+*{margin-top:6px}
 .workforce-pages{font-size:12px;color:#e3d7c7}
 .workforce-pages:empty{display:none}
 .workforce-pages button{padding-inline:9px}
-.workforce-workers{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
-.workforce-worker,.workforce-detail,.workforce-training-head,.workforce-result-option{
+.workforce-detail,.workforce-training-head,.workforce-result-option{
   background:#282f3e;border:1px solid #586278;border-radius:8px;padding:8px;min-width:0
 }
-.workforce-worker{display:grid;align-content:start;gap:4px;border-top:2px solid #89c7b8;overflow-wrap:anywhere}
-.workforce-worker h3{font-size:15px;line-height:1.1}
-.workforce-team{font-size:12px;color:#ded4c6}
-.workforce-status{font-size:12px;font-weight:750;color:#b8f4df}
-.workforce-unassigned{border-top-color:#d9a965}
-.workforce-unassigned .workforce-status{color:#ffdda4}
+.worker-groups{display:grid;gap:4px}
+.worker-group{background:#282f3e;border:1px solid #586278;border-radius:7px;overflow:hidden}
+.worker-group summary{min-height:42px;display:flex;align-items:center;gap:8px;padding:5px 9px;cursor:pointer}
+.worker-group summary::-webkit-details-marker{display:none}
+.worker-group summary::before{content:'›';font-size:19px;color:var(--mint)}
+.worker-group[open] summary::before{transform:rotate(90deg)}
+.worker-group summary:focus-visible{outline:2px solid var(--gold);outline-offset:-2px}
+.worker-group-title{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 9px;flex:1;min-width:0;overflow-wrap:anywhere}
+.worker-group-count{color:var(--mint);white-space:nowrap}
+.worker-list{list-style:none;margin:0;padding:0 9px}
+.worker-list li{border-top:1px solid #586278;display:flex;justify-content:space-between;gap:8px;padding:5px 3px;overflow-wrap:anywhere}
+.worker-status{color:#c5e8de;text-align:right;font-size:12px}
 .workforce-split{display:grid;grid-template-columns:minmax(155px,.8fr) minmax(0,2fr);align-items:start;gap:8px}
 .workforce-officer-list{display:grid;gap:5px;align-content:start}
 .workforce-officer{display:grid;gap:3px;text-align:left;min-width:0;padding:6px 8px;background:#293342}
@@ -219,7 +224,6 @@ details>*+*{margin-top:6px}
 .workforce-training-actions button{min-height:42px}
 @media(max-width:560px){
   .org-nav{grid-template-columns:repeat(4,minmax(0,1fr))}
-  .workforce-workers{grid-template-columns:repeat(2,minmax(0,1fr))}
   .workforce-split{grid-template-columns:minmax(116px,.7fr) minmax(0,1.5fr)}
   .workforce-detail .option-list{grid-template-columns:1fr}
 }

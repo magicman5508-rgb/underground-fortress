@@ -66,7 +66,7 @@ export function management(api:{
   let orgTransferOpen=false,orgPartAddOpen=false
   let transferFrom='',transferTo='',transferCount='1'
   let officerId:number|undefined,cardId:number|undefined
-  let rarity='all',duty='all',workerTeam='all',workerPage=0,officerPage=0
+  let rarity='all',duty='all',workerTeam='all',officerPage=0
   let trainingSlot:number|null=null
   const markedCards=new Set<number>()
   let roomAnchor:number|undefined
@@ -273,39 +273,59 @@ export function management(api:{
   function workers(){
     const board=workforcePage('인부 명부','workers')
     const w=world()
-    const teamMap=new Map(w.teams.map(t=>[t.id,t]))
-    const partMap=new Map(w.parts.map(p=>[p.id,p.name]))
+    const teamMap=new Map(w.teams.map(team=>[team.id,team]))
+    const partMap=new Map(w.parts.map(part=>[part.id,part.name]))
+    const teamLabel=(team:typeof w.teams[number])=>[partMap.get(team.part),team.name].filter(Boolean).join(' / ')
     if(workerTeam!=='all'&&workerTeam!==''&&!teamMap.has(Number(workerTeam)))workerTeam='all'
-    const filtered=w.workers.filter(worker=>workerTeam==='all'||String(worker.team??'')===workerTeam)
-    workerPage=Math.max(0,Math.min(workerPage,Math.ceil(filtered.length/workforcePageSize)-1))
-    const tools=node('div',undefined,'workforce-tools')
-    const team=select('소속 팀',[['all','전체 팀'],['','미배치'],...w.teams.map(t=>[String(t.id),(partMap.get(t.part)??'')+' / '+t.name] as [string,string])],workerTeam)
-    team.onchange=()=>{workerTeam=team.value;workerPage=0;workers()}
-    const go=(page:number)=>{workerPage=page;workers()}
-    tools.append(node('p','일반 인부 '+w.workers.length+'명 · 표시 '+filtered.length+'명'),team,pagination(filtered.length,workerPage,go))
-    board.append(tools)
-    const grid=node('div',undefined,'workforce-workers')
-    const updates:Array<()=>void>=[]
-    for(const worker of filtered.slice(workerPage*workforcePageSize,(workerPage+1)*workforcePageSize)){
-      const team=worker.team===null?undefined:teamMap.get(worker.team)
-      const card=node('article',undefined,'workforce-worker')
-      const status=node('p',undefined,'workforce-status')
-      const updateStatus=()=>{
-        const value=!team&&!worker.load?'배치 대기':worker.status==='미배치'&&team?'작업 명령 대기':worker.status||'대기'
-        if(status.textContent!==value)status.textContent=value
-      }
-      updateStatus()
-      updates.push(updateStatus)
-      card.append(node('h3',worker.name),node('small',team?(partMap.get(team.part)?partMap.get(team.part)+' / ':'')+team.name:'미배치','workforce-team'),status)
-      if(!team)card.classList.add('workforce-unassigned')
-      grid.append(card)
+    const members=new Map<string,typeof w.workers>()
+    for(const worker of w.workers){
+      const key=worker.team!==null&&teamMap.has(worker.team)?String(worker.team):''
+      const group=members.get(key)??[]
+      group.push(worker)
+      members.set(key,group)
     }
-    if(!filtered.length)board.append(node('p','이 목록에는 인부가 없습니다.','workforce-empty'))
-    board.append(grid)
+    const tools=node('div',undefined,'workforce-tools')
+    const options:[string,string][]=[['','미배치'],...w.teams.map(team=>[String(team.id),teamLabel(team)] as [string,string])]
+    const filter=select('소속 팀',[['all','전체 팀'],...options],workerTeam)
+    filter.onchange=()=>{workerTeam=filter.value;workers()}
+    tools.append(node('p','일반 인부 '+w.workers.length+'명 · 미배치 '+(members.get('')?.length??0)+'명'),filter)
+    board.append(tools)
+    const groups=node('div',undefined,'worker-groups')
+    const updates:Array<()=>void>=[]
+    for(const [key,label] of options){
+      if(workerTeam!=='all'&&workerTeam!==key)continue
+      const people=members.get(key)??[]
+      const detail=node('details',undefined,'worker-group')
+      detail.open=workerTeam===key
+      const summary=node('summary')
+      const info=node('span',undefined,'worker-group-title')
+      const job=teamJob(w,teamMap.get(Number(key)))
+      info.append(node('strong',label))
+      if(job)info.append(node('small',jobNames[job]))
+      summary.append(info,node('strong',people.length+'명','worker-group-count'))
+      detail.append(summary)
+      const list=node('ul',undefined,'worker-list')
+      for(const worker of people){
+        const row=node('li')
+        const status=node('span',undefined,'worker-status')
+        const updateStatus=()=>{
+          const value=!key&&!worker.load?'배치 대기':worker.status==='미배치'&&key?'작업 명령 대기':worker.status||'대기'
+          if(status.textContent!==value)status.textContent=value
+        }
+        updateStatus()
+        updates.push(()=>{if(detail.open)updateStatus()})
+        row.append(node('span',worker.name),status)
+        list.append(row)
+      }
+      detail.ontoggle=()=>{if(detail.open)for(const update of updates)update()}
+      detail.append(people.length?list:node('p','소속 인부가 없습니다.','workforce-empty'))
+      groups.append(detail)
+    }
+    board.append(groups)
     if(updates.length){
       const dialog=body.closest('dialog')
       const statusTimer=window.setInterval(()=>{
-        if(!grid.isConnected||!dialog?.open){window.clearInterval(statusTimer);return}
+        if(!groups.isConnected||!dialog?.open){window.clearInterval(statusTimer);return}
         for(const update of updates)update()
       },500)
     }
@@ -579,7 +599,7 @@ export function management(api:{
   }
   function reset(){
     officerId=undefined;cardId=undefined;roomAnchor=undefined;rarity='all';duty='all';markedCards.clear()
-    workerTeam='all';workerPage=0;officerPage=0;trainingSlot=null
+    workerTeam='all';officerPage=0;trainingSlot=null
     openedTeams.clear();openedPartMenus.clear();orgTransferOpen=false;orgPartAddOpen=false;transferFrom='';transferTo='';transferCount='1'
   }
   return {org,workers,officers,retraining,recruitment,housing,reset}
