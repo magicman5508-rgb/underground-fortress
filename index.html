@@ -14,6 +14,12 @@
 <div id="canvas" aria-label="지하 요새 광산"></div>
 <button class="location" id="expedition" aria-label="드래곤 공물과 탐사"><small id="day"></small><strong id="deadline"></strong></button>
 <aside id="activity" aria-live="off"></aside>
+<aside id="deposit-card" aria-label="선택한 광맥" hidden>
+  <div><strong id="deposit-name"></strong><button id="close-deposit" aria-label="광맥 정보 닫기">×</button></div>
+  <p id="deposit-remaining"></p>
+  <meter id="deposit-meter" aria-label="광맥 남은 비율" min="0" max="1"></meter>
+  <small id="deposit-status"></small>
+</aside>
 <div class="zoom"><button id="plus" aria-label="확대">+</button><button id="minus" aria-label="축소">−</button></div>
 <div id="message" role="status"></div>
 <div id="confirm" hidden><select id="target" aria-label="작업 대상"></select><button id="cancel">취소</button><button id="apply" class="primary">명령 확인</button></div>

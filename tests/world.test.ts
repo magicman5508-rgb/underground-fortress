@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {addRoom,addTunnel,cellCenter,createWorld,digRate,hire,idAt,neighbors,terrainFor,tick,veinAt,xAt,yAt} from '../src/world.ts'
+import {addRoom,addTunnel,cellCenter,createWorld,digRate,hire,idAt,miningSite,neighbors,terrainFor,tick,veinAt,xAt,yAt} from '../src/world.ts'
+import {depositHit,depositLayout,patchScale} from '../src/deposits.ts'
+import {depletionStage} from '../src/geology.ts'
 import {distance,pointOn,supportFactor,trace} from '../src/tunnel.ts'
 import {buildAltar,craft,currentDay,dayLength,discoverRelic,equip,hasRelic,payTribute,pickaxeBonus,resurrect,rollPickaxe,setRelic,smelt,snapshot,timeRemaining,tributeSchedule} from '../src/expedition.ts'
 
@@ -282,4 +284,60 @@ test('a generated dream seam can be excavated, carried and crafted into a mythic
   assert.equal(craft(world,4,()=>0),true)
   assert.equal(world.stock[5],2)
   assert.equal(world.pickaxes[0].rarity,4)
+})
+
+
+test('nearby rock shows clues before excavation reveals the deposit body',()=>{
+  const world=createWorld(seeded(12))
+  const iron=world.veins[0]
+  const x=xAt(iron.anchor),y=yAt(iron.anchor)
+  assert.ok(addTunnel(world,path([x,5],[x,y]),'t3'))
+  let hinted=false
+  for(let i=0;i<560&&!iron.discovered;i++){
+    const clues=depositLayout(world).patches.filter(p=>p.vein===iron)
+    assert.ok(clues.every(p=>p.kind==='hint'))
+    hinted ||= clues.length>0
+    tick(world,.05)
+  }
+  assert.ok(hinted&&iron.discovered)
+  const layout=depositLayout(world)
+  const body=layout.patches.filter(p=>p.vein===iron&&p.kind==='body')
+  assert.ok(body.length>=2)
+  assert.equal(depositHit(layout,body[0].at,3)?.id,iron.id)
+  assert.ok(layout.faces.size>0)
+})
+
+test('separate mining faces share the reserve and depletion changes survive a v0.3 reload',()=>{
+  const world=createWorld(seeded(37))
+  assert.ok(addTunnel(world,ironSurvey,'t3'))
+  const iron=world.veins[0]
+  const simultaneous=new Set<number>()
+  for(let i=0;i<1900&&simultaneous.size<2;i++){
+    tick(world,.05)
+    simultaneous.clear()
+    for(const worker of world.workers){
+      const site=miningSite(worker)
+      if(site!==undefined&&veinAt(world,site)===iron)simultaneous.add(site)
+    }
+  }
+  assert.equal(simultaneous.size,2)
+  assert.equal(depletionStage(iron),4)
+  assert.ok(iron.initial-iron.remaining<iron.initial*.25)
+  const saved=JSON.parse(JSON.stringify(world)) as typeof world
+  assert.equal(saved.version,3)
+  assert.deepEqual(depositLayout(saved).patches,depositLayout(world).patches)
+  const reserve=saved.veins[0]
+  for(const [fraction,stage] of [[1,4],[.75,4],[.74,3],[.5,3],[.49,2],[.25,2],[.24,1],[.01,1],[0,0]]){
+    assert.equal(depletionStage({...reserve,initial:100,remaining:fraction*100}),stage)
+  }
+  assert.ok(patchScale.every((scale,i)=>i===0||patchScale[i-1]<scale))
+  saved.workers[2].team=null
+  saved.workers[2].load=null
+  for(const id of simultaneous)saved.cells[id].pile[1]=0
+  reserve.remaining=7
+  const piledBefore=saved.cells.reduce((sum,cell)=>sum+cell.pile[1],0)
+  advance(saved,24)
+  assert.equal(reserve.remaining,0)
+  assert.equal(saved.cells.reduce((sum,cell)=>sum+cell.pile[1],0)-piledBefore,7)
+  assert.equal(depletionStage(JSON.parse(JSON.stringify(saved)).veins[0]),0)
 })

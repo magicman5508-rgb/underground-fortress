@@ -31,3 +31,12 @@ dialog{width:min(730px,92vw);max-height:91dvh;padding:0;border:1px solid #806953
 .ore-5{color:#94f4dd}.ore-6{color:var(--gold)}
 @media(max-width:730px){header,nav{gap:4px;padding-inline:6px}.badge{padding:4px;gap:2px}.badge span{font-size:10px}nav button{padding-inline:8px}}
 @media(max-width:620px){.badge i{display:none}.brand{font-size:15px}.speed{gap:2px}.speed button{padding-inline:6px}nav button{padding-inline:6px;font-size:12px}nav i{margin-inline:0}}
+
+#deposit-card{position:absolute;left:12px;bottom:12px;width:min(190px,38vw);padding:8px 10px;background:#222531f5;border:1px solid #887762;border-radius:9px;box-shadow:0 4px 14px #16151b55}
+#deposit-card>div{display:flex;justify-content:space-between;gap:6px;align-items:center}
+#deposit-name{font-size:14px}
+#deposit-card button{min-width:36px;min-height:36px;padding:0;font-size:18px}
+#deposit-remaining{font-size:12px;font-variant-numeric:tabular-nums}
+#deposit-meter{display:block;width:100%;height:9px;margin:5px 0}
+#deposit-meter::-webkit-meter-bar{background:#3c3d49;border:0}
+#deposit-meter::-webkit-meter-optimum-value{background:#9ce1cf}
