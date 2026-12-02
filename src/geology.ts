@@ -4,10 +4,10 @@ export type Vein={id:number;ore:number;size:number;initial:number;remaining:numb
 export const dreamChance=.005
 
 const depositTypes=[
-  {size:[11,18]}, // Gold
-  {size:[17,26]},  // Iron
-  {size:[13,22]},  // Copper
-  {size:[20,32]},  // Coal
+  {size:[2,4]}, // Gold
+  {size:[3,5]},  // Iron
+  {size:[3,4]},  // Copper
+  {size:[4,6]},  // Coal
 ]
 export function depletionStage(vein:Vein){
   if(vein.remaining<=0)return 0
@@ -22,6 +22,11 @@ export function distanceFromEntrance(tile:number){
   return Math.hypot(dx,dy)
 }
 
+// Keep two full coarse cells free of ore for each guaranteed vertical route.
+// A tunnel footprint is 38px wide, leaving room to draw inside a 72px strip.
+export const bypassColumns=[23,33,42,52,61,72] as const
+const bypasses=new Set<number>(bypassColumns.flatMap(x=>[x,x+1]))
+
 export function generateVeins(random:()=>number){
   const membership=new Map<number,number>()
   const veins:Vein[]=[]
@@ -32,20 +37,24 @@ export function generateVeins(random:()=>number){
     {ore:2,from:28,to:32,depth:14},
     {ore:0,from:36,to:40,depth:20},
   ]
-  const allows=(ore:number,id:number)=>!approaches.some(belt=>belt.ore!==ore&&xAt(id)>=belt.from&&xAt(id)<=belt.to&&yAt(id)<=belt.depth)
+  const allows=(ore:number,id:number)=>!bypasses.has(xAt(id))&&!approaches.some(belt=>belt.ore!==ore&&xAt(id)>=belt.from&&xAt(id)<=belt.to&&yAt(id)<=belt.depth)
   const edges=(id:number)=>neighbors(id).filter(near=>xAt(near)===xAt(id)||yAt(near)===yAt(id))
   const add=(ore:number,x0:number,x1:number,y0:number,y1:number)=>{
     const minimum=ore===0||ore===5?600:ore===2?300:entranceClearance
+    const id=veins.length
+    const clear=(cell:number)=>!membership.has(cell)&&!neighbors(cell).some(near=>{
+      const vein=membership.get(near)
+      return vein!==undefined&&vein!==id
+    })
     const candidates:number[]=[]
     for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
-      const id=idAt(x,y)
-      if(!membership.has(id)&&distanceFromEntrance(id)>=minimum&&allows(ore,id))candidates.push(id)
+      const cell=idAt(x,y)
+      if(clear(cell)&&distanceFromEntrance(cell)>=minimum&&allows(ore,cell))candidates.push(cell)
     }
     if(!candidates.length)return
     const anchor=candidates[integer(0,candidates.length-1)]
     const type=depositTypes[ore]
     const target=type?integer(type.size[0],type.size[1]):2
-    const id=veins.length
     const frontier=new Set<number>()
     let size=0
     const grow=(cell:number)=>{
@@ -54,7 +63,7 @@ export function generateVeins(random:()=>number){
       for(const near of edges(cell)){
         const width=Math.abs(xAt(near)-xAt(anchor))
         const depth=Math.abs(yAt(near)-yAt(anchor))
-        if(membership.has(near)||yAt(near)<=surface+1||distanceFromEntrance(near)<minimum||!allows(ore,near)||Math.hypot(width,depth*1.2)>Math.ceil(Math.sqrt(target)))continue
+        if(!clear(near)||yAt(near)<=surface+1||distanceFromEntrance(near)<minimum||!allows(ore,near)||Math.hypot(width,depth*1.2)>Math.ceil(Math.sqrt(target)))continue
         frontier.add(near)
       }
     }
@@ -79,5 +88,20 @@ export function generateVeins(random:()=>number){
     add(ore,x-2,x+2,y-1,y+1)
   }
   if(random()<dreamChance)add(5,40,columns-5,26,rows-2)
+  // Redistribute the bulk of the old deposits into separate clumps. Keep the
+  // four starting survey sites above these so early progression still has nearby ore.
+  const fields=[
+    {ore:3,left:2,right:21,top:10,count:22},
+    {ore:1,left:15,right:46,top:15,count:17},
+    {ore:2,left:35,right:columns-3,top:14,count:16},
+    {ore:0,left:41,right:columns-3,top:21,count:8},
+  ]
+  for(const {ore,left,right,top,count} of fields){
+    for(let i=0;i<count;i++){
+      const size=veins.length
+      add(ore,left,right,top,rows-2)
+      if(veins.length===size)break
+    }
+  }
   return {veins,membership}
 }

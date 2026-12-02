@@ -1,9 +1,9 @@
 /// <reference types="vite/client" />
 import Phaser from 'phaser'
 import {MineMap,type Mode} from './map.ts'
-import {addBoreOrder,addMineOrder,addRoom,addTunnel,cancelOrder,isDigOrder,setOrderPaused,setOrderTarget,columns,rows,createWorld,miningSite,roomAllowed,tunnelAllowed,prices,resources,sellResource,soilResource,storageCaps,stockLimit,tick,xAt,yAt,surface,type World} from './world.ts'
+import {addBoreOrder,addMineOrder,addRoom,addTunnel,cancelOrder,isDigOrder,setOrderPaused,setOrderTarget,columns,rows,createWorld,miningSite,roomAllowed,tunnelAllowed,prices,resources,sellResource,storageCaps,stockLimit,tick,xAt,yAt,surface,type World} from './world.ts'
 import {options,rarities} from './recruit.ts'
-import {buildAltar,craft,currentDay,dayLength,hasRelic,ingotNames,legacyKey,materials,nextTribute,payTribute,relics,resurrect,setRelic,smelt,snapshot,timeRemaining,type Legacy} from './expedition.ts'
+import {buildAltar,craft,currentDay,hasRelic,ingotNames,legacyKey,materials,nextTribute,payTribute,relics,resurrect,setRelic,smelt,snapshot,timeRemaining,tributeReport,type Legacy,type TributeReport} from './expedition.ts'
 import {backupKey,readBackup,readGame,writeRound} from './save.ts'
 import {management,pickDetail,pickTitle} from './management.ts'
 import './style.css'
@@ -169,22 +169,32 @@ function legacyCard(entry:Legacy){
   card.append(make('small','재훈련 '+entry.profile.attempts+'회'+(entry.profile.slot===null?'':' · 슬롯 '+(entry.profile.slot+1))))
   return card
 }
-function tributeText(due:ReturnType<typeof nextTribute>){
-  return [due.soil?'흙 '+due.soil+'개':'',...due.ingots.map((count,i)=>count?ingotNames[i]+' '+count+'개':'')].filter(Boolean).join(' + ')
+function tributeDetails(report:TributeReport){
+  const details=make('div',undefined,'group')
+  for(const item of report.resources){
+    const row=make('div',undefined,'perk')
+    row.append(make('span',item.name+' · 필요 '+item.required+'개 · 창고 '+item.available+'개'))
+    row.append(item.missing?make('strong','부족 '+item.missing+'개'):make('small','충족'))
+    details.append(row)
+  }
+  return details
 }
 function expedition(){
   show('드래곤 공물과 탐사')
-  const due=nextTribute(world)
+  const report=tributeReport(world)
   const row=make('div',undefined,'row')
-  const required=tributeText(due)
-  body.append(make('p',due.day+'일 차 공물 · '+required))
-  body.append(make('small','보유 · 흙 '+world.stock[soilResource]+' · '+ingotNames.map((name,i)=>name+' '+world.ingots[i]).join(' · ')))
-  row.append(button('공물 납부',()=>{
-    if(!payTribute(world)){feedback('창고의 흙 또는 제련한 주괴가 부족합니다.');return}
+  body.append(make('p',report.day+'일 차 공물'),tributeDetails(report))
+  row.append(button('지금 공물 납부',()=>{
+    const missing=tributeReport(world).resources.filter(item=>item.missing>0)
+    if(!payTribute(world)){
+      expedition()
+      feedback(missing.length?'창고 부족 · '+missing.map(item=>item.name+' '+item.missing+'개').join(' · '):'종료된 회차에서는 공물을 납부할 수 없습니다.')
+      return
+    }
     commit(expedition);feedback('공물을 납부했습니다.')
   },'primary'))
   row.append(button('새로고침',expedition))
-  body.append(row,make('small','1배속에서 하루는 60초입니다. 기한이 되기 전에 공물을 납부하세요.'))
+  body.append(row,make('small','마감에 창고 재고를 확인해 자동 납부합니다. 현장 적치나 운반 중인 자원은 제외됩니다. 1배속에서 하루는 60초입니다.'))
   body.append(make('h3','탐사 기록'))
   body.append(make('small','입구 주변 150px는 흙 지대입니다. 철은 입구 아래, 석탄은 왼쪽 아래, 구리와 금은 더 오른쪽 깊은 지층을 탐사하세요.'))
   if(hasRelic(world,2)){
@@ -273,7 +283,15 @@ function workOrders(){
 
 function gameOver(candidate?:number){
   show('게임오버 · 드래곤 공물 미납')
-  body.append(make('p',currentDay(world)+'일 차에 마감되었습니다. · 최고 생존 '+formatTime(best)))
+  const failure=world.tributeFailure
+  const report=failure??tributeReport(world)
+  body.append(make('p',report.day+'일 차에 마감되었습니다. · 최고 생존 '+formatTime(best)))
+  if(!failure){
+    body.append(make('small',report.resources.some(item=>item.missing>0)
+      ?'이전 버전의 종료 기록입니다. 아래는 저장된 창고 재고를 기준으로 계산한 값입니다.'
+      :'이전 버전의 종료 기록입니다. 저장된 재고는 충분했지만 당시에는 공물 납부 버튼을 눌러야 했습니다.'))
+  }
+  body.append(tributeDetails(report))
   body.append(make('h3','영구 계승 명부'))
   body.append(legacy?legacyCard(legacy):make('small','등록된 직책자가 없습니다.'))
   const candidates=make('select')
@@ -421,9 +439,16 @@ function frame(now:number){
   const elapsed=Math.min((now-previous)/1000,.12)
   previous=now
   if(!paused&&!world.over){
+    const previousTribute=world.tribute
     accumulator+=elapsed*speed
     while(accumulator>=.05&&!world.over){tick(world,.05);accumulator-=.05}
     if(world.over){persist();hud();gameOver()}
+    else if(world.tribute!==previousTribute){
+      const wasExpedition=panel.open&&el('panel-title').textContent==='드래곤 공물과 탐사'
+      persist();hud()
+      if(wasExpedition){expedition();feedback('마감에 공물을 자동으로 납부했습니다.')}
+      else message('마감에 공물을 자동으로 납부했습니다.')
+    }
   }
   requestAnimationFrame(frame)
 }

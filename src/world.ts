@@ -3,7 +3,7 @@ import {generateVeins,type Vein} from './geology.ts'
 import {balanceOreReserves,oreAhead,oreGround,oreUnits,solidOre} from './ore-ground.ts'
 import {Terrain,gridStep} from './terrain.ts'
 import {distance,pointOn,portion,supportFactor,trace,type Point,type Tunnel} from './tunnel.ts'
-import {advanceClock,discoverRelic,hasRelic,nextTribute,type Pickaxe} from './expedition.ts'
+import {advanceClock,discoverRelic,hasRelic,nextTribute,type Pickaxe,type TributeReport} from './expedition.ts'
 
 export const columns=86, rows=33, cellSize=36, surface=5
 export const idAt=(x:number,y:number)=>y*columns+x
@@ -40,7 +40,7 @@ export const oreProductionSeconds=25
 export const orePileCapacity=8
 export type World={
   version:7;officers:Officer[];cards:Candidate[];housing:Housing[];oreMined:Record<number,number>;oreExcluded:number[];oreBaseline?:number[];soilRemainder:number;stoneRemainder:number;cells:Cell[];veins:Vein[];workers:Worker[];parts:Part[];teams:Team[];orders:Order[];tunnels:Tunnel[]
-  stock:number[];ingots:number[];coins:number;serial:number;time:number;tribute:number;over:boolean
+  stock:number[];ingots:number[];coins:number;serial:number;time:number;tribute:number;over:boolean;tributeFailure?:TributeReport
   altar:boolean;revived:boolean;pickaxes:Pickaxe[];relics:number[];activeRelics:number[]
 }
 const emptyPile=()=>resources.map(()=>0)
@@ -454,7 +454,9 @@ function produceOre(world:World,terrain:Terrain,actions:MiningAction[],dt:number
 const eligibleFor=(order:Order,w:Worker)=>order.target==='all'||order.target==='w'+w.id||order.target==='t'+w.team
 
 export function tick(world:World,dt:number){
-  if(!advanceClock(world,dt))return
+  advanceClock(world,dt,elapsed=>simulateWork(world,elapsed))
+}
+function simulateWork(world:World,dt:number){
   const terrain=terrainFor(world),ore=oreGround(world,terrain)
   workEffects.set(world,new Map())
   const actions:MiningAction[]=[]
