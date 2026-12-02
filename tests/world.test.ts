@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {addRoom,addTunnel,cellCenter,createWorld,digRate,hire,idAt,miningSite,neighbors,terrainFor,tick,veinAt,xAt,yAt} from '../src/world.ts'
-import {depositHit,depositLayout,patchScale} from '../src/deposits.ts'
-import {depletionStage} from '../src/geology.ts'
+import {addRoom,addTunnel,cellCenter,createWorld,digRate,hire,idAt,neighbors,soilResource,terrainFor,tick,veinAt,xAt,yAt} from '../src/world.ts'
+import {depositHit,depositLayout} from '../src/deposits.ts'
+import {depletionStage,distanceFromEntrance,entranceClearance} from '../src/geology.ts'
 import {distance,pointOn,supportFactor,trace} from '../src/tunnel.ts'
 import {buildAltar,craft,currentDay,dayLength,discoverRelic,equip,hasRelic,payTribute,pickaxeBonus,resurrect,rollPickaxe,setRelic,smelt,snapshot,timeRemaining,tributeSchedule} from '../src/expedition.ts'
 
@@ -19,7 +19,14 @@ function path(...points:number[][]){
   return points.map(([x,y])=>cellCenter(idAt(x,y)))
 }
 // The survey describes this entire belt. The player does not need to read the seed.
-const ironSurvey=path([19,5],[19,7],[20,8],[23,8],[23,9],[20,9])
+const openingSoil=[[0,0],[-6,62],[-13,87],[16,108],[55,105],[84,103],[102,85]].map(([x,y])=>{
+  const start=cellCenter(idAt(19,5))
+  return {x:start.x+x,y:start.y+y}
+})
+function ironSurvey(world:ReturnType<typeof createWorld>){
+  const start=cellCenter(idAt(19,5)), ore=cellCenter(world.veins[0].anchor)
+  return [start,{x:start.x,y:start.y+94},{x:ore.x,y:ore.y-40},ore,{x:ore.x,y:ore.y+42}]
+}
 
 test('repeatable starter payroll and tribute, randomized connected finite veins with greater gold reserves',()=>{
   const a=createWorld(seeded(1)), b=createWorld(seeded(2))
@@ -28,7 +35,7 @@ test('repeatable starter payroll and tribute, randomized connected finite veins 
   assert.deepEqual(a.workers,b.workers)
   assert.deepEqual(a.workers.map(w=>w.team),[3,3,4,null])
   assert.deepEqual(a.stock,b.stock)
-  assert.deepEqual(a.stock,[0,0,0,5,0,0])
+  assert.deepEqual(a.stock,[0,0,0,5,0,0,0])
   assert.equal(a.tribute,b.tribute)
   assert.notDeepEqual(a.cells.map(c=>c.vein),b.cells.map(c=>c.vein))
   for(const vein of a.veins){
@@ -42,11 +49,9 @@ test('repeatable starter payroll and tribute, randomized connected finite veins 
     assert.ok(vein.initial>=(vein.ore===0?1200:360))
   }
   assert.ok(a.veins.filter(v=>v.ore===0).length<a.veins.filter(v=>v.ore===1).length)
-  const gold=a.veins.find(v=>v.ore===0)!
-  assert.ok(addTunnel(a,path([xAt(gold.anchor),5],[xAt(gold.anchor),yAt(gold.anchor)]),'all'))
-  advance(a,115)
-  assert.ok(gold.discovered)
-  assert.ok(gold.remaining<gold.initial&&gold.remaining>0)
+  for(const world of [a,b])world.cells.forEach((cell,id)=>{
+    if(cell.vein!==null)assert.ok(distanceFromEntrance(id)>=entranceClearance)
+  })
 })
 
 test('the trace keeps off-grid coordinates and rounds tight turns without moving its endpoints',()=>{
@@ -82,7 +87,7 @@ test('a face advances gradually, needs a worker nearby and stops when cancelled'
   advance(world,4)
   assert.equal(tunnel.opened,opened)
   assert.equal(terrain.has(tip),true)
-  assert.ok(digRate(23)<digRate(7)&&digRate(7)<36/2.8)
+  assert.ok(digRate(23)<digRate(7)&&digRate(7)===36/24)
 })
 
 test('helpers speed up the same front with diminishing returns, and a second path can advance',()=>{
@@ -103,7 +108,7 @@ test('helpers speed up the same front with diminishing returns, and a second pat
   const world=createWorld(seeded(5)),terrain=terrainFor(world)
   assert.ok(addTunnel(world,path([19,6],[18,8]),'t3'))
   assert.ok(addTunnel(world,path([19,6],[20,8]),'t3'))
-  for(let i=0;i<260;i++){
+  for(let i=0;i<660;i++){
     tick(world,.05)
     for(const worker of world.workers){
       assert.equal(terrain.open[worker.at],1)
@@ -124,13 +129,13 @@ test('rooms keep rectangular corners and a saved tunnel restores its accessible 
   assert.ok(addTunnel(world,coords,'w6'))
   advance(world,9)
   const saved=JSON.parse(JSON.stringify(world))
-  assert.equal(saved.version,3)
+  assert.equal(saved.version,5)
   assert.ok(saved.tunnels[0].opened>0&&saved.tunnels[0].opened<saved.tunnels[0].path.at(-1).distance)
   const terrain=terrainFor(saved)
   assert.ok(terrain.has(pointOn(saved.tunnels[0].path,saved.tunnels[0].opened)))
   assert.ok(!terrain.has(coords.at(-1)!))
   assert.deepEqual(terrain.open,terrainFor(world).open)
-  advance(saved,32)
+  advance(saved,145)
   for(const id of room)assert.equal(saved.cells[id].room,true)
   for(const id of room){
     const {x,y}=cellCenter(id)
@@ -138,30 +143,31 @@ test('rooms keep rectangular corners and a saved tunnel restores its accessible 
   }
 })
 
-test('four starters make the first tribute with the 1x simulation, actual haulage and smelting',()=>{
+test('four starters make the first tribute from soil in 24 randomized maps at 1x',()=>{
+  let earliest=Infinity,latest=0
   for(let seed=1;seed<=24;seed++){
-    const world=createWorld(seeded(seed))
-    assert.ok(addTunnel(world,ironSurvey,'t3'))
+    const world=createWorld(seeded(Math.imul(seed,2654435761)>>>0))
+    assert.equal(world.workers.length,4)
+    assert.ok(addTunnel(world,openingSoil,'t3'))
     const hauler=world.workers[2]
     hauler.team=null
-    advance(world,75)
-    assert.ok(world.veins[0].discovered)
-    assert.ok(world.veins[0].remaining<world.veins[0].initial)
-    assert.ok(world.cells.some(c=>c.pile[1]>0))
-    assert.equal(world.stock[1],0)
-    assert.equal(smelt(world,1,5),false)
+    advance(world,28)
+    assert.equal(world.stock[soilResource],0)
+    assert.ok(world.cells.some(cell=>cell.pile[soilResource]>0))
+    assert.equal(payTribute(world),false)
     hauler.team=4
-    for(let i=0;world.stock[1]<5&&i<1900;i++)tick(world,.05)
-    assert.ok(world.stock[1]>=5,'seed '+seed)
-    assert.ok(world.time<140)
-    assert.deepEqual(world.ingots,[0,0,0])
-    assert.ok(smelt(world,1,5))
-    assert.equal(world.stock[3],0)
+    while(!world.over&&world.stock[soilResource]<30)tick(world,.05)
+    assert.ok(!world.over,'seed '+seed)
+    assert.ok(world.time<175)
+    earliest=Math.min(earliest,world.time)
+    latest=Math.max(latest,world.time)
+    const stocked=world.stock[soilResource]
     assert.ok(payTribute(world))
     assert.equal(world.tribute,1)
-    assert.deepEqual(world.ingots,[0,0,0])
-    assert.deepEqual(tributeSchedule[world.tribute],{day:8,ingots:[0,5,5]})
+    assert.equal(world.stock[soilResource],stocked-30)
+    assert.deepEqual(tributeSchedule[1],{day:8,soil:50,ingots:[0,5,0]})
   }
+  console.log('First tribute soil stock ready across 24 seeds at game seconds',earliest.toFixed(2),'to',latest.toFixed(2))
 })
 
 test('unpaid tribute stops simulation at day five, with simultaneous ticks and restart isolated',()=>{
@@ -246,98 +252,76 @@ test('personal orders stay restricted and a worker can still be hired normally',
   advance(world,15)
   assert.equal(world.tunnels[0].opened,0)
   worker.team=3
-  advance(world,15)
+  advance(world,38)
   assert.equal(world.tunnels[0].opened,36)
   world.stock[4]=2
   assert.ok(hire(world))
   assert.equal(world.workers.length,5)
 })
 
-test('opening fuel can be replenished by hauling coal for the second tribute',()=>{
+test('a second earth tunnel and a separate iron face can meet the mixed day-eight tribute',()=>{
   const world=createWorld(seeded(37))
-  assert.ok(addTunnel(world,ironSurvey,'all'))
-  advance(world,90)
-  assert.ok(smelt(world,1,5))
+  assert.ok(addTunnel(world,ironSurvey(world),'t3'))
+  while(!world.over&&world.stock[soilResource]<30)tick(world,.05)
   assert.ok(payTribute(world))
-  world.orders=[]
-  const coal=path([15,5],[15,9],[12,9],[12,10],[15,10],[15,11],[12,11])
-  const copper=path([27,5],[27,10],[31,10],[31,11],[27,11],[27,12],[31,12])
-  assert.ok(addTunnel(world,coal,'w5'))
-  assert.ok(addTunnel(world,copper,'w6'))
-  world.workers[3].team=4
-  advance(world,220)
-  assert.ok(world.stock[3]>=10)
+  world.workers[3].team=3
+  const start=cellCenter(idAt(19,5))
+  const dirt=[[-50,0],[-50,105],[-110,107],[-126,83],[-114,48]].map(([x,y])=>({x:start.x+x,y:start.y+y}))
+  assert.ok(addTunnel(world,dirt,'w8'))
+  while(!world.over&&(world.stock[soilResource]<50||world.stock[1]<5))tick(world,.05)
+  assert.ok(!world.over)
   assert.ok(smelt(world,1,5))
-  assert.ok(smelt(world,2,5))
   assert.ok(payTribute(world))
   assert.equal(world.tribute,2)
 })
 
-test('a generated dream seam can be excavated, carried and crafted into a mythic pickaxe',()=>{
-  const world=createWorld(()=>0)
-  const dream=world.veins.find(v=>v.ore===5)!
-  const x=xAt(dream.anchor),y=yAt(dream.anchor)
-  assert.ok(addTunnel(world,path([x,5],[x,y]),'all'))
-  advance(world,225)
-  assert.equal(dream.discovered,true)
-  assert.equal(world.stock[5],3)
-  assert.equal(craft(world,4,()=>0),true)
-  assert.equal(world.stock[5],2)
-  assert.equal(world.pickaxes[0].rarity,4)
-})
-
-
-test('nearby rock shows clues before excavation reveals the deposit body',()=>{
-  const world=createWorld(seeded(12))
-  const iron=world.veins[0]
-  const x=xAt(iron.anchor),y=yAt(iron.anchor)
-  assert.ok(addTunnel(world,path([x,5],[x,y]),'t3'))
+test('nearby rock shows clues before excavation reveals the solid deposit',()=>{
+  const world=createWorld(seeded(12)), iron=world.veins[0]
+  assert.ok(addTunnel(world,ironSurvey(world),'t3'))
   let hinted=false
-  for(let i=0;i<560&&!iron.discovered;i++){
-    const clues=depositLayout(world).patches.filter(p=>p.vein===iron)
-    assert.ok(clues.every(p=>p.kind==='hint'))
-    hinted ||= clues.length>0
+  for(let i=0;i<2900&&!iron.discovered;i++){
+    if(i%10===0){
+      const clues=depositLayout(world).patches.filter(p=>p.vein===iron)
+      assert.ok(clues.every(p=>p.kind==='hint'))
+      hinted ||= clues.length>0
+    }
     tick(world,.05)
   }
   assert.ok(hinted&&iron.discovered)
   const layout=depositLayout(world)
   const body=layout.patches.filter(p=>p.vein===iron&&p.kind==='body')
-  assert.ok(body.length>=2)
+  assert.ok(body.length>=1)
   assert.equal(depositHit(layout,body[0].at,3)?.id,iron.id)
-  assert.ok(layout.faces.size>0)
+  for(const [fraction,stage] of [[1,4],[.75,4],[.74,3],[.5,3],[.49,2],[.25,2],[.24,1],[.01,1],[0,0]]){
+    assert.equal(depletionStage({...iron,initial:100,remaining:fraction*100}),stage)
+  }
 })
 
-test('separate mining faces share the reserve and depletion changes survive a v0.3 reload',()=>{
+test('parallel prospecting, fuel haulage and recruitment make all six fixed tributes schedulable',()=>{
   const world=createWorld(seeded(37))
-  assert.ok(addTunnel(world,ironSurvey,'t3'))
-  const iron=world.veins[0]
-  const simultaneous=new Set<number>()
-  for(let i=0;i<1900&&simultaneous.size<2;i++){
+  const start=cellCenter(idAt(19,5))
+  assert.ok(addTunnel(world,ironSurvey(world),'w5'))
+  const dirt=[[-50,0],[-50,105],[-110,107],[-126,83],[-114,48]].map(([x,y])=>({x:start.x+x,y:start.y+y}))
+  assert.ok(addTunnel(world,dirt,'w6'))
+  world.workers[3].team=4
+  let nextMine=1
+  const paid:number[]=[]
+  for(let i=0;i<24000&&!world.over&&paid.length<6;i++){
     tick(world,.05)
-    simultaneous.clear()
-    for(const worker of world.workers){
-      const site=miningSite(worker)
-      if(site!==undefined&&veinAt(world,site)===iron)simultaneous.add(site)
+    if(nextMine<=3&&world.time>55&&hire(world)){
+      const worker=world.workers.at(-1)!
+      worker.team=3
+      const ore=cellCenter(world.veins[nextMine++].anchor)
+      assert.ok(addTunnel(world,[{x:ore.x,y:start.y},{x:ore.x,y:ore.y+65}],'w'+worker.id))
     }
+    if(i%20!==0)continue
+    const due=tributeSchedule[world.tribute]
+    due.ingots.forEach((needed,type)=>{
+      const count=Math.min(needed-world.ingots[type],world.stock[type],world.stock[3])
+      if(count>0)assert.ok(smelt(world,type,count))
+    })
+    if(payTribute(world))paid.push(due.day)
   }
-  assert.equal(simultaneous.size,2)
-  assert.equal(depletionStage(iron),4)
-  assert.ok(iron.initial-iron.remaining<iron.initial*.25)
-  const saved=JSON.parse(JSON.stringify(world)) as typeof world
-  assert.equal(saved.version,3)
-  assert.deepEqual(depositLayout(saved).patches,depositLayout(world).patches)
-  const reserve=saved.veins[0]
-  for(const [fraction,stage] of [[1,4],[.75,4],[.74,3],[.5,3],[.49,2],[.25,2],[.24,1],[.01,1],[0,0]]){
-    assert.equal(depletionStage({...reserve,initial:100,remaining:fraction*100}),stage)
-  }
-  assert.ok(patchScale.every((scale,i)=>i===0||patchScale[i-1]<scale))
-  saved.workers[2].team=null
-  saved.workers[2].load=null
-  for(const id of simultaneous)saved.cells[id].pile[1]=0
-  reserve.remaining=7
-  const piledBefore=saved.cells.reduce((sum,cell)=>sum+cell.pile[1],0)
-  advance(saved,24)
-  assert.equal(reserve.remaining,0)
-  assert.equal(saved.cells.reduce((sum,cell)=>sum+cell.pile[1],0)-piledBefore,7)
-  assert.equal(depletionStage(JSON.parse(JSON.stringify(saved)).veins[0]),0)
+  assert.deepEqual(paid,[5,8,11,14,17,20])
+  assert.equal(world.over,false)
 })

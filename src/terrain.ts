@@ -23,30 +23,40 @@ export class Terrain {
     return {x:(id%this.columns+.5)*gridStep,y:(Math.floor(id/this.columns)+.5)*gridStep}
   }
   has(p:Point){return this.open[this.id(p)]===1}
-  private paint(x0:number,y0:number,x1:number,y1:number,inside:(x:number,y:number)=>boolean){
-    const opened:number[]=[]
+  private sample(x0:number,y0:number,x1:number,y1:number,inside:(x:number,y:number)=>boolean){
+    const found:number[]=[]
     for(let row=Math.max(Math.floor(this.surfaceY/gridStep),Math.floor(y0/gridStep));row<=Math.min(this.rows-1,Math.floor(y1/gridStep));row++){
       for(let col=Math.max(0,Math.floor(x0/gridStep));col<=Math.min(this.columns-1,Math.floor(x1/gridStep));col++){
-        const id=row*this.columns+col
-        if(this.open[id]||!inside((col+.5)*gridStep,(row+.5)*gridStep))continue
-        this.open[id]=1
-        opened.push(id)
+        if(inside((col+.5)*gridStep,(row+.5)*gridStep))found.push(row*this.columns+col)
       }
     }
-    if(opened.length)this.revision++
-    return opened
+    return found
   }
-  passage(a:Point,b:Point){
-    // Keep walking centers inset from the drawn wall.
-    const radius=tunnelRadius-5
+  footprint(a:Point,b:Point,radius=tunnelRadius-5){
     const dx=b.x-a.x,dy=b.y-a.y,length=dx*dx+dy*dy
-    return this.paint(Math.min(a.x,b.x)-radius,Math.min(a.y,b.y)-radius,Math.max(a.x,b.x)+radius,Math.max(a.y,b.y)+radius,(x,y)=>{
+    return this.sample(Math.min(a.x,b.x)-radius,Math.min(a.y,b.y)-radius,Math.max(a.x,b.x)+radius,Math.max(a.y,b.y)+radius,(x,y)=>{
       const t=length?Math.max(0,Math.min(1,((x-a.x)*dx+(y-a.y)*dy)/length)):0
       return (x-a.x-t*dx)**2+(y-a.y-t*dy)**2<=radius**2
     })
   }
-  room(x:number,y:number,size:number){
-    return this.paint(x,y,x+size,y+size,(px,py)=>px>=x&&px<x+size&&py>=y&&py<y+size)
+  openNodes(nodes:Iterable<number>,allowed:(id:number)=>boolean=()=>true){
+    const opened:number[]=[]
+    for(const node of nodes){
+      if(this.open[node]||!allowed(node))continue
+      this.open[node]=1
+      opened.push(node)
+    }
+    if(opened.length)this.revision++
+    return opened
+  }
+  passage(a:Point,b:Point,allowed?:(id:number)=>boolean){
+    return this.openNodes(this.footprint(a,b),allowed)
+  }
+  roomNodes(x:number,y:number,size:number){
+    return this.sample(x,y,x+size,y+size,(px,py)=>px>=x&&px<x+size&&py>=y&&py<y+size)
+  }
+  room(x:number,y:number,size:number,allowed?:(id:number)=>boolean){
+    return this.openNodes(this.roomNodes(x,y,size),allowed)
   }
   nearest(p:Point,radius:number,reachable?:(id:number)=>boolean){
     let result:number|undefined

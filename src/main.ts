@@ -1,24 +1,20 @@
 /// <reference types="vite/client" />
 import Phaser from 'phaser'
 import {MineMap,type Mode} from './map.ts'
-import {addRoom,addTunnel,columns,rows,createWorld,hire,miningSite,roomAllowed,tunnelAllowed,prices,resources,roleOf,stockLimit,tick,xAt,yAt,surface,type World} from './world.ts'
+import {addRoom,addTunnel,columns,rows,createWorld,hire,miningSite,roomAllowed,tunnelAllowed,prices,resources,roleOf,soilResource,storageCaps,stockLimit,tunnelBlockers,tick,xAt,yAt,surface,type World} from './world.ts'
 import {options,rarities,recommendation,resolveTraining,train,trainingCost} from './recruit.ts'
 import {buildAltar,craft,currentDay,dayLength,equip,equipmentOptions,hasRelic,ingotNames,legacyKey,materials,nextTribute,payTribute,relics,resurrect,setRelic,smelt,snapshot,timeRemaining,type Legacy,type Pickaxe} from './expedition.ts'
+import {previousSaveKey,readGame,saveKey} from './save.ts'
 import './style.css'
 
 const el=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T
-const key='underground-fortress-v3'
-const hasOldSave=()=>Boolean(stored('underground-fortress-v2')||stored('underground-fortress-v1'))
 const bestKey='underground-fortress-best-v2'
 function stored<T>(id:string):T|null{
   try{return JSON.parse(localStorage.getItem(id)??'null') as T|null}
   catch{return null}
 }
-function read():World|null {
-  const data=stored<World>(key)
-  return data?.version===3&&Array.isArray(data.tunnels)&&data.cells?.length===columns*rows&&Array.isArray(data.workers)?data:null
-}
-let world=read()??createWorld()
+const startup=readGame(localStorage)
+let world=startup.world??createWorld()
 let legacy=stored<Legacy>(legacyKey)
 let best=stored<number>(bestKey)??0
 function remember(entry:Legacy){
@@ -36,9 +32,13 @@ const message=(text:string)=>{
   notice=window.setTimeout(()=>{el('message').textContent=''},4400)
 }
 function persist(show=false){
+  if(startup.protect){
+    if(show)message('기존 저장 보호를 위해 이 회차는 저장할 수 없습니다.')
+    return
+  }
   best=Math.max(best,Math.floor(world.time))
   try{
-    localStorage.setItem(key,JSON.stringify(world))
+    localStorage.setItem(saveKey,JSON.stringify(world))
     localStorage.setItem(bestKey,JSON.stringify(best))
     if(show)message('이 브라우저에 저장했습니다.')
   }
@@ -255,11 +255,11 @@ function market(){
   for(let i=0;i<resources.length;i++){
     const row=make('div',undefined,'perk')
     const sell=(count:number)=>{world.stock[i]-=count;world.coins+=count*prices[i];commit(market)}
-    if(!prices[i]){row.append(make('span',resources[i]+' '+world.stock[i]));body.append(row);continue}
+    if(!prices[i]){row.append(make('span',resources[i]+' '+world.stock[i]+' / '+storageCaps[i]));body.append(row);continue}
     const one=button('1개 판매 · '+prices[i]+' G',()=>sell(1))
     const all=button('전량 판매',()=>sell(world.stock[i]))
     one.disabled=all.disabled=world.stock[i]<=0
-    row.append(make('span',resources[i]+' '+world.stock[i]),one,all);body.append(row)
+    row.append(make('span',resources[i]+' '+world.stock[i]+' / '+storageCaps[i]),one,all);body.append(row)
   }
 }
 function forge(){
@@ -301,22 +301,24 @@ function legacyCard(entry:Legacy){
   card.append(make('small','재훈련 '+entry.profile.attempts+'회'+(entry.profile.slot===null?'':' · 슬롯 '+(entry.profile.slot+1))))
   return card
 }
+function tributeText(due:ReturnType<typeof nextTribute>){
+  return [due.soil?'흙 '+due.soil+'개':'',...due.ingots.map((count,i)=>count?ingotNames[i]+' '+count+'개':'')].filter(Boolean).join(' + ')
+}
 function expedition(){
   show('드래곤 공물과 탐사')
   const due=nextTribute(world)
   const row=make('div',undefined,'row')
-  if(due){
-    body.append(make('p',due.day+'일 차 공물 · '+due.ingots.flatMap((count,i)=>count?[ingotNames[i]+' '+count+'개']:[]).join(' + ')))
-    body.append(make('small','보유 · '+ingotNames.map((name,i)=>name+' '+world.ingots[i]).join(' · ')))
-    row.append(button('공물 납부',()=>{
-      if(!payTribute(world)){feedback('제련한 주괴가 부족합니다.');return}
-      commit(expedition);feedback('공물을 납부했습니다.')
-    },'primary'))
-  }else body.append(make('p','모든 공물을 납부했습니다. 탐사를 계속할 수 있습니다.'))
+  const required=tributeText(due)
+  body.append(make('p',due.day+'일 차 공물 · '+required))
+  body.append(make('small','보유 · 흙 '+world.stock[soilResource]+' · '+ingotNames.map((name,i)=>name+' '+world.ingots[i]).join(' · ')))
+  row.append(button('공물 납부',()=>{
+    if(!payTribute(world)){feedback('창고의 흙 또는 제련한 주괴가 부족합니다.');return}
+    commit(expedition);feedback('공물을 납부했습니다.')
+  },'primary'))
   row.append(button('새로고침',expedition))
   body.append(row,make('small','1배속에서 하루는 60초입니다. 기한이 되기 전에 공물을 납부하세요.'))
   body.append(make('h3','탐사 기록'))
-  body.append(make('small','입구 기준 초기 탐사 · 철은 오른쪽 가까이, 석탄은 왼쪽, 구리는 철보다 오른쪽, 금은 오른쪽 깊은 곳에 있습니다.'))
+  body.append(make('small','입구 주변 150px는 흙 지대입니다. 철은 입구 아래, 석탄은 왼쪽 아래, 구리와 금은 더 오른쪽 깊은 지층을 탐사하세요.'))
   if(hasRelic(world,2)){
     for(const vein of world.veins.filter(v=>!v.discovered&&v.ore!==5&&yAt(v.anchor)>=17)){
       const horizontal=xAt(vein.anchor)-19
@@ -332,7 +334,7 @@ function expedition(){
     for(const order of world.orders){
       const row=make('div',undefined,'perk')
       const tunnel=world.tunnels.find(t=>t.id===order.id)
-      const label=tunnel?'터널 '+Math.floor(100*tunnel.opened/tunnel.path.at(-1)!.distance)+'%':'방 '+order.cells.length+'구획'
+      const label=tunnel?'터널 '+Math.floor(100*tunnel.opened/tunnel.path.at(-1)!.distance)+'%'+(tunnelBlockers(world,tunnel).length?' · 광맥으로 굴착 중단':''):'방 '+order.cells.length+'구획'
       row.append(make('span','명령 #'+order.id+' · '+label),
         button('중지',()=>{world.orders=world.orders.filter(o=>o.id!==order.id);commit(expedition)}))
       body.append(row)
@@ -409,12 +411,14 @@ el('saveMenu').onclick=()=>{
   show('저장')
   const actions=make('div',undefined,'row')
   actions.append(button('지금 저장',()=>{persist(true);panel.close()},'primary'),button('불러오기',()=>{
-    const saved=read()
-    if(!saved){feedback('불러올 저장 데이터가 없습니다.');return}
+    const loaded=readGame(localStorage)
+    const saved=loaded.world
+    if(!saved){feedback(loaded.notice??'불러올 저장 데이터가 없습니다.');return}
     world=saved;selectDeposit(null);selected=world.workers[0]?.id;scene.clearDraft();hud();if(world.over)gameOver();else panel.close();message('저장 데이터를 불러왔습니다.')
   }))
   body.append(make('p','진행 상황은 이 Chrome 브라우저에 자동 저장됩니다. 최고 생존 '+formatTime(best)),actions)
-  if(hasOldSave())body.append(make('small','v0.1·v0.2 회차는 이전 버전에서 계속할 수 있습니다. v0.3은 새 회차를 사용합니다.'))
+  if(startup.notice)body.append(make('small',startup.notice))
+  else if(stored(previousSaveKey))body.append(make('small','v0.3 원본 회차는 별도로 보존됩니다.'))
 }
 const badges=[...resources,'자금'].map((name,i)=>{
   const item=make('div',undefined,'badge')
@@ -446,10 +450,11 @@ function depositInfo(){
 function hud(){
   depositInfo()
   for(const [i,value] of [...world.stock,world.coins].entries())badges[i].textContent=String(value)
+  const due=nextTribute(world)
   const remaining=timeRemaining(world)
   el('day').textContent=currentDay(world)+'일 차 · 최고 '+formatTime(Math.max(best,Math.floor(world.time)))
-  el('deadline').textContent=world.over?'공물 미납':remaining===null?'공물 완료':nextTribute(world).day+'일 차 공물 · '+formatTime(Math.ceil(remaining))
-  el('expedition').classList.toggle('danger',remaining!==null&&remaining<=30)
+  el('deadline').textContent=world.over?'공물 미납':due.day+'일 차 · '+(due.soil?'흙 '+due.soil+' · ':'')+formatTime(Math.ceil(remaining))
+  el('expedition').classList.toggle('danger',remaining<=30)
   const activity=el('activity')
   activity.replaceChildren(make('strong','현장 작업'),make('small','명령 '+world.orders.length+'건 · 인부 '+world.workers.length+'명'))
   for(const w of world.workers.slice(0,4)) activity.append(make('div',w.name+' · '+w.status))
@@ -469,7 +474,7 @@ function frame(now:number){
 }
 requestAnimationFrame(frame)
 if(world.over)gameOver()
-else if(hasOldSave())message('이전 회차를 보존하고 v0.3 새 회차를 시작했습니다.')
+else if(startup.notice)message(startup.notice)
 window.setInterval(hud,250)
 window.setInterval(()=>persist(),5000)
 document.addEventListener('visibilitychange',()=>{if(document.hidden)persist()})

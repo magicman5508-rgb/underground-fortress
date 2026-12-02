@@ -1,8 +1,8 @@
 import Phaser from 'phaser'
-import {cellSize as size,columns,rows,surface,origin,depot,idAt,xAt,yAt,oreColors,miningSite,terrainFor,ground,starterPassage,soilAt,type World} from './world.ts'
+import {cellSize as size,columns,rows,surface,origin,depot,idAt,xAt,yAt,oreColors,miningSite,miningTarget,terrainFor,ground,starterPassage,soilAt,type World} from './world.ts'
 import {depositHit,depositLayout} from './deposits.ts'
 import {drawDeposit} from './deposit-art.ts'
-import {depletionStage} from './geology.ts'
+import {oreGround,oreUnits} from './ore-ground.ts'
 import {distance,pointOn,portion,trace,tunnelRadius,type Point} from './tunnel.ts'
 export type Mode='pan'|'dig'|'room'
 const strata=[0x8a5744,0x754837,0x624051,0x53364b,0x433446,0x342e40]
@@ -30,8 +30,8 @@ export class MineMap extends Phaser.Scene {
   constructor(private world:()=>World,private changed:()=>void,private selectDeposit:(id:number|null)=>void){super('mine')}
   create(){
     this.terrain=this.add.graphics()
-    this.deposits=this.add.graphics()
     this.excavation=this.add.graphics()
+    this.deposits=this.add.graphics()
     this.surfaceArt=this.add.graphics()
     this.plans=this.add.graphics()
     this.actors=this.add.graphics()
@@ -145,11 +145,11 @@ export class MineMap extends Phaser.Scene {
   update(){
     const world=this.world()
     const layout=depositLayout(world)
-    const depositKey=layout.revision+'|'+world.veins.map(depletionStage).join('')
-    const key=layout.revision+'|'+world.tunnels.map(t=>t.opened).join(',')
+    const depositKey=layout.key+'|'+world.veins.map(v=>v.remaining).join(',')
+    const key=terrainFor(world).revision+'|'+world.tunnels.map(t=>t.opened).join(',')
     if(world!==this.lastWorld||depositKey!==this.depositKey){
       const g=this.deposits.clear()
-      for(const patch of layout.patches)drawDeposit(g,patch)
+      for(const patch of layout.patches)drawDeposit(g,world,patch)
       this.depositKey=depositKey
     }
     if(world!==this.lastWorld||key!==this.terrainKey){
@@ -216,6 +216,13 @@ export class MineMap extends Phaser.Scene {
         g.fillRect(xAt(id)*size-margin,yAt(id)*size-margin,size+2*margin,size+2*margin)
       }
     }
+    const terrain=terrainFor(world),ore=oreGround(world,terrain)
+    for(const node of Object.keys(world.oreMined)){
+      const nav=Number(node),tile=ore.tiles.get(nav)
+      if(!tile||oreUnits(world,nav,tile)>0)continue
+      const {x,y}=terrain.point(nav)
+      g.fillStyle(0x302630).fillRect(x-3,y-3,6,6)
+    }
   }
   private drawPlans(world:World){
     const g=this.plans.clear()
@@ -261,7 +268,6 @@ export class MineMap extends Phaser.Scene {
   private drawWorkers(world:World){
     const g=this.actors.clear()
     const terrain=terrainFor(world)
-    const {faces}=depositLayout(world)
     for(const worker of world.workers){
       const at=terrain.point(worker.at),to=terrain.point(worker.next??worker.at)
       const x=Phaser.Math.Linear(at.x,to.x,worker.step)+(worker.id%3-1)*3
@@ -275,7 +281,8 @@ export class MineMap extends Phaser.Scene {
       g.fillStyle(haul?0xc1eee1:0xffd57d).fillRoundedRect(x-6,y-24,12,6,3)
       if(worker.load)g.fillStyle(oreColors[worker.load.type]).fillRoundedRect(x-9,y-14,7,8,2)
       const site=miningSite(worker)
-      const face=site===undefined?undefined:faces.get(site)
+      const target=miningTarget(worker)
+      const face=target===undefined?undefined:terrain.point(target)
       if(worker.status.includes('굴착 중')||face||worker.status.includes('지휘')){
         const heading=face??(worker.status.includes('선두')?world.tunnels.filter(t=>world.orders.some(o=>o.id===t.id)&&t.opened<t.path.at(-1)!.distance)
           .map(t=>({tip:pointOn(t.path,t.opened+8),span:distance(at,pointOn(t.path,t.opened))})).sort((a,b)=>a.span-b.span)[0]?.tip:undefined)
