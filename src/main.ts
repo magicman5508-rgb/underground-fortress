@@ -4,7 +4,7 @@ import {MineMap,type Mode} from './map.ts'
 import {addRoom,addTunnel,columns,rows,createWorld,hire,miningSite,roomAllowed,tunnelAllowed,prices,resources,roleOf,soilResource,storageCaps,stockLimit,tunnelBlockers,tick,xAt,yAt,surface,type World} from './world.ts'
 import {options,rarities,recommendation,resolveTraining,train,trainingCost} from './recruit.ts'
 import {buildAltar,craft,currentDay,dayLength,equip,equipmentOptions,hasRelic,ingotNames,legacyKey,materials,nextTribute,payTribute,relics,resurrect,setRelic,smelt,snapshot,timeRemaining,type Legacy,type Pickaxe} from './expedition.ts'
-import {previousSaveKey,readGame,saveKey} from './save.ts'
+import {backupKey,previousSaveKey,readBackup,readGame,writeRound} from './save.ts'
 import './style.css'
 
 const el=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T
@@ -32,18 +32,25 @@ const message=(text:string)=>{
   notice=window.setTimeout(()=>{el('message').textContent=''},4400)
 }
 function persist(show=false){
+  const format=el('save-format')
   if(startup.protect){
+    format.textContent='기존 저장 보호 중'
     if(show)message('기존 저장 보호를 위해 이 회차는 저장할 수 없습니다.')
-    return
+    return false
   }
   best=Math.max(best,Math.floor(world.time))
-  try{
-    localStorage.setItem(saveKey,JSON.stringify(world))
-    localStorage.setItem(bestKey,JSON.stringify(best))
-    if(show)message('이 브라우저에 저장했습니다.')
+  try{writeRound(localStorage,world)}
+  catch{
+    format.textContent='저장 실패'
+    if(show)message('브라우저 저장 공간을 사용할 수 없습니다.')
+    return false
   }
-  catch{if(show)message('브라우저 저장 공간을 사용할 수 없습니다.')}
+  format.textContent='저장 형식 v'+world.version
+  try{localStorage.setItem(bestKey,JSON.stringify(best))}catch{/* The current run is already saved. */}
+  if(show)message('이 브라우저에 저장했습니다.')
+  return true
 }
+window.addEventListener('fortress:before-update',event=>{if(!persist())event.preventDefault()})
 const scene=new MineMap(()=>world,()=>{
   const show=scene.hasDraft
   if(show&&el('confirm').hidden){
@@ -390,18 +397,45 @@ function gameOver(candidate?:number){
       gameOver();feedback('계승 인부를 저장했습니다.')
     }))
   }
-  body.append(button(legacy?'등록 인부를 유지하고 새 회차 시작':'새 회차 시작',()=>{
-    world=createWorld()
-    selectDeposit(null)
-    selected=world.workers[0]?.id
-    paused=false;speed=1;accumulator=0
-    el('pause').textContent='Ⅱ'
-    el('pause').setAttribute('aria-label','일시정지')
-    el('speed').textContent='1×'
-    el('pan').click()
-    scene.resetView()
-    persist();hud();panel.close()
-  },'primary'))
+  body.append(button(legacy?'등록 인부를 유지하고 새 회차 시작':'새 회차 시작',startNewRound,'primary'))
+}
+
+function backupCurrent(){
+  if(startup.protect){feedback('기존 회차 저장을 읽을 수 없어 백업을 중단했습니다.');return false}
+  try{
+    if(localStorage.getItem(backupKey)!==null&&!confirm('이전에 만든 회차 백업을 현재 회차로 바꿀까요?'))return false
+    writeRound(localStorage,world,backupKey)
+    return true
+  }catch{
+    feedback('백업을 저장할 공간이 부족하거나 저장소에 접근할 수 없습니다.')
+    return false
+  }
+}
+
+function loadRound(round:World){
+  world=round
+  selected=world.workers[0]?.id
+  selectDeposit(null)
+  paused=false;speed=1;accumulator=0
+  el('pause').textContent='Ⅱ'
+  el('pause').setAttribute('aria-label','일시정지')
+  el('speed').textContent='1×'
+  el('pan').click()
+  scene.resetView()
+  hud()
+  if(world.over)gameOver()
+  else panel.close()
+}
+
+function startNewRound(){
+  if(!backupCurrent())return
+  const next=createWorld()
+  try{writeRound(localStorage,next)}
+  catch{feedback('새 회차를 저장할 수 없습니다. 현재 회차와 백업을 보존했습니다.');return}
+  best=Math.max(best,Math.floor(world.time))
+  loadRound(next)
+  persist()
+  message('이전 회차를 백업하고 새 회차를 시작했습니다.')
 }
 el('org').onclick=org;el('market').onclick=market;el('forge').onclick=forge
 el('expedition').onclick=expedition
@@ -409,14 +443,32 @@ panel.addEventListener('cancel',event=>{if(world.over)event.preventDefault()})
 el('close').onclick=()=>panel.close()
 el('saveMenu').onclick=()=>{
   show('저장')
-  const actions=make('div',undefined,'row')
-  actions.append(button('지금 저장',()=>{persist(true);panel.close()},'primary'),button('불러오기',()=>{
+  const current=make('div',undefined,'row')
+  current.append(button('지금 저장',()=>{
+    if(persist(true))panel.close()
+    else feedback('현재 회차를 저장할 수 없습니다.')
+  },'primary'),button('불러오기',()=>{
     const loaded=readGame(localStorage)
-    const saved=loaded.world
-    if(!saved){feedback(loaded.notice??'불러올 저장 데이터가 없습니다.');return}
-    world=saved;selectDeposit(null);selected=world.workers[0]?.id;scene.clearDraft();hud();if(world.over)gameOver();else panel.close();message('저장 데이터를 불러왔습니다.')
+    if(!loaded.world){feedback(loaded.notice??'불러올 저장 데이터가 없습니다.');return}
+    loadRound(loaded.world)
+    message('저장 데이터를 불러왔습니다.')
   }))
-  body.append(make('p','진행 상황은 이 Chrome 브라우저에 자동 저장됩니다. 최고 생존 '+formatTime(best)),actions)
+  const backup=make('div',undefined,'row')
+  backup.append(button('회차 백업',()=>{
+    if(backupCurrent())feedback('현재 회차를 별도로 백업했습니다.')
+  }),button('백업 불러오기',()=>{
+    if(startup.protect){feedback('기존 저장을 보호하고 있습니다.');return}
+    const saved=readBackup(localStorage)
+    if(!saved){feedback('불러올 회차 백업이 없습니다.');return}
+    if(!confirm('현재 회차를 백업 회차로 바꿀까요?'))return
+    try{writeRound(localStorage,saved)}
+    catch{feedback('백업 회차를 현재 저장에 쓸 수 없습니다.');return}
+    loadRound(saved)
+    message('백업 회차를 불러왔습니다.')
+  }),button('새 회차 시작',()=>{
+    if(confirm('현재 회차를 백업하고 새 지하 요새를 시작할까요?'))startNewRound()
+  }))
+  body.append(make('p','저장 형식 v'+world.version+' · 최고 생존 '+formatTime(best)),current,backup)
   if(startup.notice)body.append(make('small',startup.notice))
   else if(stored(previousSaveKey))body.append(make('small','v0.3 원본 회차는 별도로 보존됩니다.'))
 }

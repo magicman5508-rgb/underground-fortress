@@ -9,9 +9,11 @@
 </head>
 <body>
 <div id="app">
-<header><div class="brand"><span>◆</span> 지하 요새</div><div id="resources"></div><div class="speed"><button id="pause" aria-label="일시정지">Ⅱ</button><button id="speed">1×</button></div></header>
+<header><div class="brand-block"><div class="brand"><span>◆</span> 지하 요새</div>
+<div class="build-info"><span id="build-label"></span><span id="save-format">저장 확인 중</span></div></div><div id="resources"></div><div class="speed"><button id="pause" aria-label="일시정지">Ⅱ</button><button id="speed">1×</button></div></header>
 <main>
 <div id="canvas" aria-label="지하 요새 광산"></div>
+<div class="update-notice" data-update-notice hidden><button class="primary" type="button">새 버전이 있습니다. 업데이트</button><small role="status"></small></div>
 <button class="location" id="expedition" aria-label="드래곤 공물과 탐사"><small id="day"></small><strong id="deadline"></strong></button>
 <aside id="activity" aria-live="off"></aside>
 <aside id="deposit-card" aria-label="선택한 광맥" hidden>
@@ -26,7 +28,9 @@
 </main>
 <nav aria-label="게임 도구"><button id="pan" class="active">✥ 지도</button><button id="dig">⛏ 터널 굴착</button><button id="room">▤ 방 굴착</button><i></i><button id="org">♙ 조직</button><button id="market">◈ 창고</button><button id="forge">♨ 제련</button><button id="saveMenu">⚙ 저장</button></nav>
 </div>
-<dialog id="panel"><div class="panel-head"><h2 id="panel-title"></h2><button id="close" aria-label="닫기">×</button></div><div id="panel-body"></div></dialog>
+<dialog id="panel"><div class="panel-head"><h2 id="panel-title"></h2><button id="close" aria-label="닫기">×</button></div>
+<div class="update-notice" data-update-notice hidden><button class="primary" type="button">새 버전이 있습니다. 업데이트</button><small role="status"></small></div>
+<div id="panel-body"></div></dialog>
 <div id="portrait"><strong>지하 요새</strong><span>휴대폰을 가로로 돌려 플레이하세요.</span></div>
 <script type="module" src="/src/main.ts"></script>
 </body></html>
