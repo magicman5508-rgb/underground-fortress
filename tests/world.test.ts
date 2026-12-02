@@ -1,3 +1,4 @@
+import {newOfficer} from '../src/organization.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {addRoom,addTunnel,cellCenter,createWorld,digRate,hire,idAt,neighbors,soilResource,terrainFor,tick,veinAt,xAt,yAt} from '../src/world.ts'
@@ -31,7 +32,9 @@ function ironSurvey(world:ReturnType<typeof createWorld>){
 test('repeatable starter payroll and tribute, randomized connected finite veins with greater gold reserves',()=>{
   const a=createWorld(seeded(1)), b=createWorld(seeded(2))
   assert.equal(a.workers.length,4)
-  assert.ok(a.workers.every(w=>w.profile.rarity===0&&w.profile.perks.length===5&&w.pickaxe===null))
+  assert.ok(a.workers.every(w=>!('profile' in w)&&!('pickaxe' in w)))
+  assert.deepEqual(a.officers,b.officers)
+  assert.equal(a.officers[0].profile.rarity,0)
   assert.deepEqual(a.workers,b.workers)
   assert.deepEqual(a.workers.map(w=>w.team),[3,3,4,null])
   assert.deepEqual(a.stock,b.stock)
@@ -94,7 +97,8 @@ test('helpers speed up the same front with diminishing returns, and a second pat
   const rate=(workers:number)=>{
     const world=createWorld(seeded(5)), terrain=terrainFor(world)
     const coords=path([19,6],[19,8],[20,9])
-    while(world.workers.length<5){world.stock[4]=2;assert.ok(hire(world))}
+    world.housing.push({kind:0,id:world.serial++,anchor:idAt(12,6),progress:25})
+    world.stock[4]=2;assert.ok(hire(world))
     const miners=world.workers.filter(w=>w.team!==4)
     miners.forEach((w,i)=>{w.team=i<workers?3:null;w.at=terrain.id(coords[0])})
     assert.ok(addTunnel(world,coords,'t3'))
@@ -129,7 +133,7 @@ test('rooms keep rectangular corners and a saved tunnel restores its accessible 
   assert.ok(addTunnel(world,coords,'w6'))
   advance(world,9)
   const saved=JSON.parse(JSON.stringify(world))
-  assert.equal(saved.version,6)
+  assert.equal(saved.version,7)
   assert.ok(saved.tunnels[0].opened>0&&saved.tunnels[0].opened<saved.tunnels[0].path.at(-1).distance)
   const terrain=terrainFor(saved)
   assert.ok(terrain.has(pointOn(saved.tunnels[0].path,saved.tunnels[0].opened)))
@@ -192,12 +196,12 @@ test('unpaid tribute stops simulation at day five, with simultaneous ticks and r
 
 test('legacy snapshot is independent of the run and only one resurrection is possible',()=>{
   const old=createWorld(seeded(12))
-  old.workers[0].profile.slot=1
-  old.workers[0].profile.attempts=3
-  const legacy=JSON.parse(JSON.stringify(snapshot(old.workers[0])))
-  old.workers[0].profile.perks[0].value=99
+  old.officers[0].profile.slot=1
+  old.officers[0].profile.attempts=3
+  const legacy=JSON.parse(JSON.stringify(snapshot(old.officers[0])))
+  old.officers[0].profile.perks[0].value=99
   const world=createWorld(seeded(13))
-  assert.ok(world.workers.every(w=>!w.legacy))
+  assert.ok(world.officers.every(w=>!w.legacy))
   assert.equal(resurrect(world,legacy),false)
   world.stock[4]=6
   world.ingots[1]=2
@@ -205,7 +209,7 @@ test('legacy snapshot is independent of the run and only one resurrection is pos
   world.ingots[2]=2
   assert.equal(resurrect(world,legacy),true)
   assert.equal(resurrect(world,legacy),false)
-  const revived=world.workers[4]
+  const revived=world.officers[1]
   assert.equal(revived.legacy,true)
   assert.equal(revived.profile.slot,1)
   assert.equal(revived.profile.attempts,3)
@@ -214,7 +218,7 @@ test('legacy snapshot is independent of the run and only one resurrection is pos
   assert.notEqual(legacy.profile.perks[0].value,50)
 })
 
-test('per-worker equipment, three unique perks, optional dream mineral and capped relics',()=>{
+test('officer equipment, three unique perks, optional dream mineral and capped relics',()=>{
   const world=createWorld(()=>0)
   assert.ok(world.veins.some(v=>v.ore===5&&yAt(v.anchor)>=26))
   assert.ok(tributeSchedule.every(t=>t.ingots.length===3))
@@ -229,9 +233,9 @@ test('per-worker equipment, three unique perks, optional dream mineral and cappe
   }
   world.stock[4]=4
   assert.equal(craft(world,0,()=>0),true)
-  const pick=world.pickaxes[0], worker=world.workers[0]
+  const pick=world.pickaxes[0], worker=world.officers[0]
   assert.ok(equip(world,worker,pick.id))
-  assert.equal(equip(world,world.workers[1],pick.id),false)
+  assert.equal(equip(world,newOfficer(world,'후보',structuredClone(worker.profile)),pick.id),false)
   assert.ok(pickaxeBonus(world,worker,true,-1,false,false)>1.05)
   for(let id=0;id<4;id++)discoverRelic(world,id)
   for(let id=0;id<3;id++)assert.ok(setRelic(world,id,true))
@@ -255,6 +259,8 @@ test('personal orders stay restricted and a worker can still be hired normally',
   advance(world,38)
   assert.equal(world.tunnels[0].opened,36)
   world.stock[4]=2
+  assert.equal(hire(world),false)
+  world.housing.push({kind:0,id:world.serial++,anchor:idAt(12,6),progress:25})
   assert.ok(hire(world))
   assert.equal(world.workers.length,5)
 })

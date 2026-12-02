@@ -5,7 +5,7 @@ import {distanceFromEntrance,entranceClearance} from '../src/geology.ts'
 import {balanceOreReserves,oreGround,oreUnits,oreUnitsPerTile,solidOre} from '../src/ore-ground.ts'
 import {dayLength,legacyKey,nextTribute,payTribute,tributeSchedule} from '../src/expedition.ts'
 import {distance} from '../src/tunnel.ts'
-import {readGame,saveKey,previousSaveKey,v5SaveKey} from '../src/save.ts'
+import {readGame,saveKey} from '../src/save.ts'
 
 const entrance=cellCenter(idAt(19,5))
 function fixture(slots=1):World {
@@ -36,8 +36,7 @@ test('a neutral miner takes 25 game seconds per unit and 100 units must be mined
   const world=fixture(),terrain=terrainFor(world),ore=oreGround(world,terrain)
   const nav=ore.veins[0][0]
   const miner=world.workers[0]
-  miner.profile.perks=[];miner.profile.traits=[]
-  world.teams[0].leader=null
+  world.officers=[]
   world.workers[1].team=null
   world.workers[2].team=null
   world.tribute=99 // Leave enough simulated time for a full production campaign.
@@ -247,29 +246,17 @@ test('saved work keeps pause, progress, ore reserves and open geometry, and canc
   assert.equal(data.get(legacyKey),'historic worker')
 })
 
-test('v5 migration preserves cleared nodes and assets while expanding remaining physical tiles',()=>{
-  const world=fixture(2),ore=oreGround(world,terrainFor(world))
-  const [cleared,solid]=ore.veins[0]
-  const old={...world,version:5,oreMined:{[cleared]:1},veins:[{...world.veins[0],initial:2,remaining:1,discovered:true}]}
-  const original=JSON.stringify(old)
-  const data=new Map([[v5SaveKey,original],[legacyKey,'historic worker']])
+test('previous worker saves and legacies remain separate from v7',()=>{
+  const oldKey='underground-fortress-v6'
+  const previous=JSON.stringify({version:6,coins:377,workers:[{rarity:4}]})
+  const oldLegacy='underground-fortress-legacy-v2'
+  const data=new Map([[oldKey,previous],[oldLegacy,'historic officer']])
   const storage={getItem:(id:string)=>data.get(id)??null}
-  const migrated=readGame(storage).world!
-  const terrain=terrainFor(migrated)
-  assert.equal(migrated.version,6)
-  assert.equal(migrated.veins[0].initial,200)
-  assert.equal(migrated.veins[0].remaining,100)
-  assert.equal(terrain.open[cleared],1)
-  assert.equal(terrain.open[solid],0)
-  assert.deepEqual(migrated.stock,old.stock)
-  assert.equal(data.get(v5SaveKey),original)
-  assert.equal(data.get(legacyKey),'historic worker')
-  const v3={...old,version:3,stock:world.stock.slice(0,6)}
-  data.delete(v5SaveKey)
-  data.set(previousSaveKey,JSON.stringify(v3))
-  const moved=readGame(storage).world!
-  assert.equal(moved.version,6)
-  assert.deepEqual(buildTerrain(world,false).open,terrainFor(moved).open)
+  const fresh=readGame(storage)
+  assert.equal(fresh.world,null)
+  assert.match(fresh.notice!,/새 회차/)
+  assert.equal(data.get(oldKey),previous)
+  assert.equal(data.get(oldLegacy),'historic officer')
   data.set(saveKey,'malformed')
-  assert.equal(readGame(storage).protect,true)
+  assert.ok(readGame(storage).protect)
 })
