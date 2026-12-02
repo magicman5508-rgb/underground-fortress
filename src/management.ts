@@ -1,6 +1,6 @@
 import {surfaceChoices} from './facilities.ts'
 import {officerPortrait} from './officer-portrait.ts'
-import {options,rarities,train,trainingCost,resolveTraining,type Profile} from './recruit.ts'
+import {options,rarities,train,trainingCost,trainingResource,resolveTraining,type Profile} from './recruit.ts'
 import {equipmentOptions,equip,ingotNames,materials,nextTribute,snapshot,type Legacy,type Pickaxe} from './expedition.ts'
 import {resources,soilResource,xAt,yAt,type World,type Role} from './world.ts'
 import {addPart,addTeam,changeTeamJob,nextPartName,nextTeamName,partPresets,shownTeamEffects,teamCategories,teamPresets,appoint,batchSizes,bestDuty,buildHousing,cardsMissing,comparisons,discardCards,dismiss,drawCards,hireWorkers,
@@ -425,7 +425,7 @@ export function management(api:{
     const controls=node('div',undefined,'workforce-tools')
     const chooser=select('재훈련할 직책자',w.officers.map(o=>[String(o.id),o.name+' · '+positionName(w,o.position)+(o.profile.pending?' · 결과 대기':'')]),String(officer.id))
     chooser.onchange=()=>{officerId=Number(chooser.value);trainingSlot=null;retraining()}
-    controls.append(chooser,node('p','보유 자금 '+w.coins+' G · 재훈련 '+profile.attempts+'회'))
+    controls.append(chooser,node('p','보유 석재 '+w.stock[trainingResource]+'개 · 재훈련 '+profile.attempts+'회'))
     if(pending.length)controls.append(node('small','미확정 결과 '+pending.length+'명','workforce-pending'))
     board.append(controls)
     const header=node('div',undefined,'workforce-head workforce-training-head')
@@ -468,16 +468,16 @@ export function management(api:{
     board.append(grid)
     const cost=trainingCost(profile)
     const confirmTools=node('div',undefined,'row workforce-training-actions')
-    const reroll=action('재훈련 시작 · '+cost+' G',()=>{
+    const reroll=action('재훈련 시작 · 석재 '+cost+'개',()=>{
       if(currentSlot===null)return
       if(profile.slot===null&&!confirm((currentSlot+1)+'번을 영구 재훈련 슬롯으로 지정할까요?'))return
-      const before=structuredClone(profile),coins=w.coins
-      if(!train(profile,currentSlot,w)){feedback('재훈련 자금과 대기 중인 결과를 확인하세요.');return}
-      if(officer.legacy&&!remember(snapshot(officer))){Object.assign(profile,before);w.coins=coins;feedback('계승 명부를 저장할 수 없습니다.');return}
+      const before=structuredClone(profile),stone=w.stock[trainingResource]
+      if(!train(profile,currentSlot,w)){feedback('재훈련 석재와 대기 중인 결과를 확인하세요.');return}
+      if(officer.legacy&&!remember(snapshot(officer))){Object.assign(profile,before);w.stock[trainingResource]=stone;feedback('계승 명부를 저장할 수 없습니다.');return}
       commit(retraining)
-    },currentSlot===null||w.coins<cost||w.over)
+    },currentSlot===null||w.stock[trainingResource]<cost||w.over)
     reroll.classList.add('primary')
-    confirmTools.append(reroll,node('small',w.coins<cost?'재훈련 자금 '+(cost-w.coins)+' G 부족':currentSlot===null?'위에서 재훈련할 옵션을 선택하세요.':'선택한 옵션만 다시 뽑습니다.'))
+    confirmTools.append(reroll,node('small',w.stock[trainingResource]<cost?'석재 '+(cost-w.stock[trainingResource])+'개 부족':currentSlot===null?'위에서 재훈련할 옵션을 선택하세요.':'선택한 옵션만 다시 뽑습니다.'))
     board.append(confirmTools)
   }
 
@@ -486,11 +486,11 @@ export function management(api:{
     const w=world(),beds=Math.max(0,housingCapacity(w)-w.workers.length)
     const controls=node('div',undefined,'stack')
     controls.append(node('h3','일반 인부'),
-      node('p','빈 숙소 '+beds+'칸 · 자금 '+w.coins+' G · 석재 '+w.stock[4]+'개'))
+      node('p','빈 숙소 '+beds+'칸 · 석재 '+w.stock[4]+'개'))
     const crew=node('div',undefined,'row')
-    for(const count of batchSizes)crew.append(action(count+'명 · '+count*workerCost.coins+' G + 석재 '+count*workerCost.stone,()=>{
+    for(const count of batchSizes)crew.append(action(count+'명 · 석재 '+count*workerCost.stone+'개',()=>{
       if(hireWorkers(w,count))commit(recruitment);else feedback('숙소 정원이나 자원이 부족합니다.')
-    },beds<count||w.coins<workerCost.coins*count||w.stock[4]<workerCost.stone*count))
+    },beds<count||w.stock[4]<workerCost.stone*count))
     controls.append(crew,node('h3','직책자 카드'),node('p','카드 1장당 철괴·구리괴·금괴 각 1개 · 소지 '+ingotNames.map((name,i)=>name+' '+w.ingots[i]).join(' / ')))
     const due=nextTribute(w)
     const tributeIngots=due.ingots.flatMap((count,index)=>count?[ingotNames[index]+' '+count]:[])
@@ -601,11 +601,11 @@ export function management(api:{
       const choices=sites.filter(id=>housingFits(w,id,kind)).map(id=>[String(id),onSurface?'지상 부지 '+(xAt(id)+1)+'번':'방 '+xAt(id)+', '+yAt(id)] as [string,string])
       const line=node('div',undefined,'group')
       line.append(node('strong',type.name+' · +'+type.beds+'명 · '+type.width+'×'+type.height),
-        node('small','흙 '+type.soil+' · 석재 '+type.stone+' · 철괴 '+type.iron+' · '+type.coins+' G'))
+        node('small','흙 '+type.soil+' · 석재 '+type.stone+' · 철괴 '+type.iron))
       const point=select(onSurface?'설치할 지상 부지':'설치할 방',choices.length?choices:[['',onSurface?'빈 지상 부지가 필요합니다':'완성된 방이 필요합니다']],roomAnchor!==undefined&&choices.some(([id])=>id===String(roomAnchor))?String(roomAnchor):undefined)
       line.append(point,action('건설 명령',()=>{
         if(buildHousing(w,Number(point.value),kind))commit(()=>housing());else feedback(onSurface?'빈 지상 부지와 건설 자재를 확인하세요.':'완성된 빈 방과 건설 자재를 확인하세요.')
-      },!choices.length||w.stock[soilResource]<type.soil||w.stock[4]<type.stone||w.ingots[1]<type.iron||w.coins<type.coins))
+      },!choices.length||w.stock[soilResource]<type.soil||w.stock[4]<type.stone||w.ingots[1]<type.iron))
       body.append(line)
     }
   }

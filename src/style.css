@@ -287,4 +287,13 @@ details>*+*{margin-top:6px}
 .forge-place-title,.forge-place-controls{display:flex;align-items:center;justify-content:center;gap:5px 8px;flex-wrap:wrap}
 .forge-place-title>strong,#forge-place-status{color:#ffe0a9;font-size:13px}
 .forge-place-controls button{min-height:40px;padding-inline:8px}
-.placing-forge :is(#activity,#expedition,#ore-discovery){visibility:hidden}
+.placing-forge :is(#activity,#expedition,#field-alerts){visibility:hidden}
+
+.building-menu{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.building-menu .group{align-content:start;grid-template-rows:auto 1fr auto}
+.building-menu .group p{color:var(--muted);font-size:13px}
+.building-menu .group button{margin-top:3px;min-height:42px;white-space:normal}
+@media(max-width:640px){
+  #app>nav{justify-content:flex-start;overflow-x:auto;scrollbar-width:none}
+  #app>nav button{flex:none}
+}

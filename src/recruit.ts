@@ -45,12 +45,14 @@ export function recruit(random = Math.random):Profile {
   }
   return {rarity,perks,traits,slot:null,attempts:0,pending:null}
 }
-export const trainingCost = (p:Profile) => 15 + p.attempts*10
-export function train(p:Profile, slot:number, wallet:{coins:number}, random=Math.random) {
-  if (!Number.isInteger(slot)||slot<0||slot>=5||p.pending||(p.slot!==null&&p.slot!==slot)||wallet.coins<trainingCost(p)) return false
+export const trainingResource=4
+// Stone storage holds ten; never make a later attempt impossible to afford.
+export const trainingCost = (p:Profile) => Math.min(10,2+p.attempts)
+export function train(p:Profile, slot:number, inventory:{stock:number[]}, random=Math.random) {
+  if (!Number.isInteger(slot)||slot<0||slot>=5||p.pending||(p.slot!==null&&p.slot!==slot)||(inventory.stock[trainingResource]??0)<trainingCost(p)) return false
   const available = all.filter(id=>!p.perks.some((perk,index)=>index!==slot&&perk.id===id))
   p.pending=rollPerk(choose(available,random),p.rarity,random)
-  wallet.coins-=trainingCost(p)
+  inventory.stock[trainingResource]-=trainingCost(p)
   p.slot=slot
   p.attempts++
   return true

@@ -14,7 +14,7 @@
 <main>
 <div id="canvas" aria-label="지하 요새 광산"></div>
 <div class="update-notice" data-update-notice hidden><button class="primary" type="button">새 버전이 있습니다. 업데이트</button><small role="status"></small></div>
-<button class="location" id="expedition" aria-label="드래곤 공물과 탐사"><small id="day"></small><strong id="deadline"></strong></button>
+<button class="location" id="expedition" aria-label="드래곤 공물과 탐사"><small id="day"></small><strong id="deadline"></strong><small id="tribute-cost-summary"></small></button>
 <aside id="activity" aria-live="off"></aside>
 <aside id="deposit-card" aria-label="선택한 광맥" hidden>
   <div><strong id="deposit-name"></strong><button id="close-deposit" aria-label="광맥 정보 닫기">×</button></div>
@@ -24,8 +24,15 @@
   <button id="deposit-mine" type="button">광맥 지속 채굴</button>
 </aside>
 <div class="zoom"><button id="plus" aria-label="확대">+</button><button id="minus" aria-label="축소">−</button></div>
-<div id="ore-discovery" hidden>
+<div id="field-alerts">
+<div id="ore-discovery" class="field-alert" hidden>
   <div id="ore-discovery-text" role="status"></div><button id="ore-discovery-open" type="button">광맥 보기</button><button id="ore-discovery-close" type="button" aria-label="광맥 발견 알림 닫기">×</button>
+</div>
+<div id="tribute-notice" class="field-alert" hidden>
+  <div class="field-alert-copy" role="status"><strong id="tribute-notice-title"></strong><small id="tribute-notice-text"></small></div>
+  <button id="tribute-notice-open" type="button">공물 보기</button>
+  <button id="tribute-notice-close" type="button" aria-label="공물 알림 닫기">×</button>
+</div>
 </div>
 <div id="message" role="status"></div>
 <section id="forge-placement" aria-label="제련소 부지 선택" hidden>
@@ -37,7 +44,7 @@
 </section>
 <div id="confirm" hidden><select id="target" aria-label="작업 대상"></select><button id="cancel">취소</button><button id="apply" class="primary">명령 확인</button></div>
 </main>
-<nav aria-label="게임 도구"><button id="pan" class="active">✥ 지도</button><button id="dig">⛏ 터널 굴착</button><button id="room">▤ 방 굴착</button><button id="work">작업</button><button id="org">♙ 조직</button><button id="market">◈ 창고</button><button id="forge">♨ 제련</button><button id="saveMenu">⚙ 저장</button></nav>
+<nav aria-label="게임 도구"><button id="pan" class="active">✥ 지도</button><button id="dig">⛏ 터널 굴착</button><button id="room">▤ 방 굴착</button><button id="ore-mine" aria-pressed="false">◆ 광석 채굴</button><button id="work">작업</button><button id="org">♙ 조직</button><button id="construction">건설</button><button id="market">◈ 창고</button><button id="forge">♨ 제련</button><button id="saveMenu">⚙ 저장</button></nav>
 </div>
 <dialog id="panel"><div class="panel-head"><h2 id="panel-title"></h2><button id="close" aria-label="닫기">×</button></div>
 <div class="update-notice" data-update-notice hidden><button class="primary" type="button">새 버전이 있습니다. 업데이트</button><small role="status"></small></div>

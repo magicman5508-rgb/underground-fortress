@@ -6,7 +6,7 @@ import {depositHit,depositLayout} from './deposits.ts'
 import {drawDeposit} from './deposit-art.ts'
 import {oreGround,oreUnits} from './ore-ground.ts'
 import {distance,pointOn,portion,trace,tunnelRadius,type Point} from './tunnel.ts'
-export type Mode='pan'|'dig'|'room'
+export type Mode='pan'|'dig'|'room'|'mine'
 const strata=[0x8a5744,0x754837,0x624051,0x53364b,0x433446,0x342e40]
 const noise=(x:number,y:number)=>((Math.imul(x+19,374761393)^Math.imul(y+29,668265263))>>>0)%100/100
 
@@ -46,7 +46,7 @@ export class MineMap extends Phaser.Scene {
     this.input.addPointer(2)
     this.input.on('pointerdown',(p:Phaser.Input.Pointer)=>{
       this.fingers.set(p.id,{x:p.x,y:p.y})
-      if(this.mode==='pan'){
+      if(this.mode==='pan'||this.mode==='mine'){
         this.tapStart=this.fingers.size===1?{x:p.x,y:p.y}:null
         return
       }
@@ -70,7 +70,7 @@ export class MineMap extends Phaser.Scene {
         if(before>12)this.zoom(after/before-1,(p.x+other.x)/2,(p.y+other.y)/2)
         return
       }
-      if(this.mode==='pan'){
+      if(this.mode==='pan'||this.mode==='mine'){
         if(this.tapStart&&distance(this.tapStart,p)<8)return
         const start=this.tapStart??previous
         this.tapStart=null
@@ -82,7 +82,7 @@ export class MineMap extends Phaser.Scene {
       if(this.drawingPointer===p.id)this.extendDraft(this.worldPoint(p))
     })
     const up=(p:Phaser.Input.Pointer,inside:boolean)=>{
-      if(inside&&this.mode==='pan'&&this.tapStart&&this.fingers.size===1&&distance(this.tapStart,p)<8){
+      if(inside&&(this.mode==='pan'||this.mode==='mine')&&this.tapStart&&this.fingers.size===1&&distance(this.tapStart,p)<8){
         const world=this.world()
         const point=this.worldPoint(p)
         if(this.forgePreview){
@@ -93,14 +93,14 @@ export class MineMap extends Phaser.Scene {
           return
         }
         const forge=world.forge
-        if(forge&&this.hitsSurface(point,forge.anchor,forgeWidth,1)){
+        if(this.mode==='pan'&&forge&&this.hitsSurface(point,forge.anchor,forgeWidth,1)){
           this.inspectForge();this.tapStart=null;this.fingers.delete(p.id);return
         }
         const housing=world.housing.find(h=>{
           const type=housingTypes[h.kind]
           return h.surface?this.hitsSurface(point,h.anchor,type.width,type.height):housingCells(h.anchor,h.kind).includes(soilAt(point))
         })
-        if(housing){this.inspectHousing(housing.anchor);this.tapStart=null;this.fingers.delete(p.id);return}
+        if(this.mode==='pan'&&housing){this.inspectHousing(housing.anchor);this.tapStart=null;this.fingers.delete(p.id);return}
         const vein=point.y>=ground?depositHit(depositLayout(world),point,6/this.cameras.main.zoom):undefined
         this.selectDeposit(vein?.id??null)
       }

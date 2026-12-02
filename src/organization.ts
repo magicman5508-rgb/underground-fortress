@@ -7,7 +7,7 @@ export const teamLimit=20
 export const reserveLimit=3
 export const organizationCap=1
 export const equipmentShare=.25
-export const workerCost={coins:20,stone:1}
+export const workerCost={stone:1}
 export const batchSizes=[1,5,10] as const
 export type BatchSize=typeof batchSizes[number]
 export type Job='mixed'|'dig'|'mine'|'iron'|'copper'|'gold'|'coal'|'haul'|'build'
@@ -18,9 +18,9 @@ export type Officer={id:number;name:string;profile:Profile;position:Position|nul
 export type Candidate={id:number;name:string;profile:Profile}
 export type Housing={id:number;anchor:number;kind:number;progress:number;surface?:true}
 export const housingTypes=[
-  {name:'소형 숙소',beds:4,width:2,height:1,soil:8,stone:2,iron:0,coins:25,seconds:25},
-  {name:'중형 숙소',beds:8,width:3,height:2,soil:18,stone:5,iron:2,coins:60,seconds:45},
-  {name:'대형 숙소',beds:16,width:4,height:2,soil:32,stone:8,iron:5,coins:120,seconds:70},
+  {name:'소형 숙소',beds:4,width:2,height:1,soil:8,stone:2,iron:0,seconds:25},
+  {name:'중형 숙소',beds:8,width:3,height:2,soil:18,stone:5,iron:2,seconds:45},
+  {name:'대형 숙소',beds:16,width:4,height:2,soil:32,stone:8,iron:5,seconds:70},
 ]
 export function founder(id:number):Officer{
   return {id,name:'윤서',position:'leader',locked:false,pickaxe:null,legacy:false,
@@ -187,11 +187,10 @@ export function housingFits(world:World,anchor:number,kind:number){
 }
 export function buildHousing(world:World,anchor:number,kind:number){
   const type=housingTypes[kind]
-  if(world.over||!type||!housingFits(world,anchor,kind)||world.coins<type.coins||world.stock[soilResource]<type.soil||world.stock[4]<type.stone||world.ingots[1]<type.iron)return false
+  if(world.over||!type||!housingFits(world,anchor,kind)||world.stock[soilResource]<type.soil||world.stock[4]<type.stone||world.ingots[1]<type.iron)return false
   world.stock[soilResource]-=type.soil
   world.stock[4]-=type.stone
   world.ingots[1]-=type.iron
-  world.coins-=type.coins
   world.housing.push({id:world.serial++,anchor,kind,progress:0,...(world.rulesVersion===2?{surface:true as const}:{})})
   return true
 }
@@ -210,8 +209,7 @@ export function housingOccupancy(world:World,id:number){
   return 0
 }
 export function hireWorkers(world:World,count:BatchSize){
-  if(world.over||!batchSizes.includes(count)||world.workers.length+count>housingCapacity(world)||world.coins<workerCost.coins*count||world.stock[4]<workerCost.stone*count)return false
-  world.coins-=workerCost.coins*count
+  if(world.over||!batchSizes.includes(count)||world.workers.length+count>housingCapacity(world)||world.stock[4]<workerCost.stone*count)return false
   world.stock[4]-=workerCost.stone*count
   for(let i=0;i<count;i++)addWorker(world,null)
   return true

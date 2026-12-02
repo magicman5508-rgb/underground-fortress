@@ -5,11 +5,15 @@ export const backupKey='underground-fortress-v7-backup'
 
 function currentWorld(raw:string|null):World|null{
   if(!raw)return null
-  const world=JSON.parse(raw) as World
+  const world=JSON.parse(raw) as World & {coins?:number}
   if(!world||world.version!==7||world.cells?.length!==columns*rows)return null
-  return [world.officers,world.cards,world.housing,world.workers,world.parts,world.teams,world.tunnels,world.orders,world.veins,world.stock,world.ingots].every(Array.isArray)
+  const current = [world.officers,world.cards,world.housing,world.workers,world.parts,world.teams,world.tunnels,world.orders,world.veins,world.stock,world.ingots].every(Array.isArray)
     &&world.oreMined&&Array.isArray(world.oreExcluded)&&Number.isInteger(world.soilRemainder)&&Number.isInteger(world.stoneRemainder)
-    &&Number.isFinite(world.time)&&Number.isInteger(world.tribute)&&world.tribute>=0?world:null
+    &&Number.isFinite(world.time)&&Number.isInteger(world.tribute)&&world.tribute>=0
+  if(!current)return null
+  // Old balances no longer have any in-game use. Keep the rest of the round intact.
+  delete world.coins
+  return world
 }
 
 export function writeRound(storage:Pick<Storage,'setItem'>,world:World,key=saveKey){

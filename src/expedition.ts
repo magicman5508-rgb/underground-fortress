@@ -44,10 +44,21 @@ export function tributeReport(world:World):TributeReport{
   })
   return {day:due.day,resources}
 }
+export function tributeRequirementText(report:TributeReport){
+  return report.resources.map(({name,required})=>name+' '+required).join(' · ')
+}
 export function tributeWarning(world:World):TributeReport|null{
   if(world.over)return null
   const remaining=timeRemaining(world)
   return remaining>0&&remaining<=roundDayLength(world)+1e-8?tributeReport(world):null
+}
+export function showTributePopup(world:World,warning:TributeReport|null){
+  return warning!==null&&world.tributeNoticeSeen!==world.tribute
+}
+export function acknowledgeTributePopup(world:World){
+  if(!showTributePopup(world,tributeWarning(world)))return false
+  world.tributeNoticeSeen=world.tribute
+  return true
 }
 export function advanceClock(world:World,dt:number,simulate?:(elapsed:number)=>void){
   if(world.over)return false
@@ -103,9 +114,8 @@ export function buildAltar(world:World){
   return true
 }
 export function resurrect(world:World,legacy:Legacy|null){
-  if(world.over||!world.altar||world.revived||!legacy||world.ingots[2]<1||world.coins<20||reserveCount(world)>=reserveLimit)return false
+  if(world.over||!world.altar||world.revived||!legacy||world.ingots[2]<1||reserveCount(world)>=reserveLimit)return false
   world.ingots[2]--
-  world.coins-=20
   newOfficer(world,legacy.name,structuredClone(legacy.profile),true)
   world.revived=true
   return true
@@ -114,11 +124,11 @@ export function resurrect(world:World,legacy:Legacy|null){
 export const equipmentOptions=['굴착 속도','표토 굴착','암반 굴착','금 채굴','철 채굴','구리 채굴','석탄 채굴','심층 채굴']
 const ranges=[[1,8],[5,15],[10,25],[20,40],[35,60]]
 export const materials=[
-  {name:'석재',power:1.05,ore:4,cost:4,coins:10},
-  {name:'철',power:1.18,ore:1,cost:2,coins:18},
-  {name:'구리',power:1.28,ore:2,cost:2,coins:24},
-  {name:'금',power:1.4,ore:0,cost:2,coins:32},
-  {name:'꿈의 광물',power:1.65,ore:5,cost:1,coins:45},
+  {name:'석재',power:1.05,ore:4,cost:4},
+  {name:'철',power:1.18,ore:1,cost:2},
+  {name:'구리',power:1.28,ore:2,cost:2},
+  {name:'금',power:1.4,ore:0,cost:2},
+  {name:'꿈의 광물',power:1.65,ore:5,cost:1},
 ]
 export type Pickaxe={id:number;material:number;rarity:number;perks:Perk[]}
 export function rollPickaxe(id:number,material:number,random=Math.random):Pickaxe{
@@ -137,9 +147,8 @@ export function craft(world:World,material:number,random=Math.random){
   const recipe=materials[material]
   if(world.over||!recipe)return false
   const stock=recipe.ore<3?world.ingots:world.stock
-  if(world.coins<recipe.coins||stock[recipe.ore]<recipe.cost)return false
+  if(stock[recipe.ore]<recipe.cost)return false
   stock[recipe.ore]-=recipe.cost
-  world.coins-=recipe.coins
   world.pickaxes.push(rollPickaxe(world.serial++,material,random))
   return true
 }

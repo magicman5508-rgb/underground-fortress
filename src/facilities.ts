@@ -3,7 +3,7 @@ import {columns,depot,idAt,origin,soilResource,surface,xAt,yAt,type World} from 
 
 export const forgeWidth=2
 export const forgeBuildSeconds=25
-export const forgeCost={soil:8,stone:2,coins:30}
+export const forgeCost={soil:8,stone:2}
 export const ingotSeconds=15
 export const queueLimit=25
 export type Forge={anchor:number;progress:number;queue:{type:number;count:number}[];work:number}
@@ -37,10 +37,9 @@ export const availableForgePlots=(world:World)=>surfaceChoices(forgeWidth).filte
 
 export function buildForge(world:World,anchor:number){
   if(world.over||world.rulesVersion!==2||world.forge||!surfaceFits(world,anchor,forgeWidth)
-    ||world.stock[soilResource]<forgeCost.soil||world.stock[4]<forgeCost.stone||world.coins<forgeCost.coins)return false
+    ||world.stock[soilResource]<forgeCost.soil||world.stock[4]<forgeCost.stone)return false
   world.stock[soilResource]-=forgeCost.soil
   world.stock[4]-=forgeCost.stone
-  world.coins-=forgeCost.coins
   world.forge={anchor,progress:0,queue:[],work:0}
   return true
 }

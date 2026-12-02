@@ -74,27 +74,24 @@ test('four starters can earn the first tribute, a room, a lodging and an extra w
   advance(w,45)
   assert.ok(hireWorkers(w,1))
   assert.equal(w.workers.length,5)
-  assert.equal(w.coins,85)
   assert.equal(w.ingots[0],0)
 })
 
-test('worker batches charge the same per-person fee and free beds without changing the officer roster',()=>{
+test('worker batches charge the same per-person stone cost and free beds without changing the officer roster',()=>{
   const w=createWorld(()=>.3)
   const room=[]
   for(let y=6;y<=7;y++)for(let x=17;x<=20;x++)room.push(idAt(x,y))
   assert.ok(addRoom(w,room,'all'))
   advance(w,135)
-  w.coins=500;w.stock[6]=32;w.stock[4]=8;w.ingots[1]=5
+  w.stock[6]=32;w.stock[4]=8;w.ingots[1]=5
   assert.ok(buildHousing(w,idAt(17,6),2))
   advance(w,82)
   assert.equal(housingCapacity(w),20)
   w.stock[4]=10
   assert.ok(hireWorkers(w,10))
-  assert.equal(w.coins,180)
   assert.equal(w.stock[4],0)
   w.stock[4]=6
   assert.ok(hireWorkers(w,5))
-  assert.equal(w.coins,80)
   assert.equal(teamSize(w,null),16)
   assert.equal(w.officers.length,1)
   assert.equal(hireWorkers(w,5),false)

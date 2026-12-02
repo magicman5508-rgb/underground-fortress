@@ -1,5 +1,11 @@
-#ore-discovery[hidden]{display:none}
-#ore-discovery{position:absolute;left:50%;bottom:47px;transform:translateX(-50%);z-index:2;display:flex;align-items:center;gap:6px;width:max-content;max-width:min(65vw,400px);padding:5px 7px;border:1px solid var(--gold);border-radius:9px;background:#242633f8;color:#fff3d7;font-size:12px}
-#ore-discovery button{min-height:36px;padding:4px 8px}
-#ore-discovery-close{min-width:36px}
-main:has(#confirm:not([hidden])) #ore-discovery{bottom:98px}
+#field-alerts{position:absolute;left:50%;bottom:47px;transform:translateX(-50%);z-index:2;display:grid;
+  justify-items:center;gap:5px;width:max-content;max-width:min(65vw,440px);pointer-events:none}
+.field-alert[hidden]{display:none}
+.field-alert{display:flex;align-items:center;gap:6px;max-width:100%;padding:5px 7px;border:1px solid var(--gold);
+  border-radius:9px;background:#242633f8;color:#fff3d7;font-size:12px;pointer-events:auto}
+.field-alert button{min-height:36px;padding:4px 8px}
+:is(#ore-discovery-close,#tribute-notice-close){min-width:36px}
+.field-alert-copy{display:grid;gap:2px}
+.field-alert-copy small{font-size:12px;color:#ffe0ac}
+main:has(#confirm:not([hidden])) #field-alerts{bottom:98px}
+.placing-forge #field-alerts{visibility:hidden}
