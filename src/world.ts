@@ -4,7 +4,7 @@ import {generateVeins,type Vein} from './geology.ts'
 import {balanceOreReserves,oreAhead,oreGround,oreUnits,solidOre} from './ore-ground.ts'
 import {Terrain,gridStep} from './terrain.ts'
 import {distance,pointOn,portion,supportFactor,trace,type Point,type Tunnel} from './tunnel.ts'
-import {advanceClock,discoverRelic,hasRelic,nextTribute,type Pickaxe,type TributeReport} from './expedition.ts'
+import {advanceClock,discoverRelic,hasRelic,type Pickaxe,type TributeReport} from './expedition.ts'
 
 export const columns=86, rows=33, cellSize=36, surface=5
 export const idAt=(x:number,y:number)=>y*columns+x
@@ -29,7 +29,7 @@ export function sellResource(world:World,type:number,count:number){
 type Role='mine'|'haul'|'build'
 export type Cell={room:boolean;vein:number|null;site:number|null;pile:number[];roomProgress:number}
 export type Part={id:number;name:string;role:Role}
-export type Team={id:number;name:string;part:number;job?:Job}
+export type Team={id:number;name:string;part:number;job?:Job;haulPriority?:number}
 export type Worker={id:number;name:string;team:number|null;at:number;next:number|null;step:number;load:{type:number;count:number}|null;status:string;crowd?:{vein:number;serial:number};mining?:{order:number;nav:number;work:number}}
 type Work={id:number;target:string;paused?:boolean}
 export type DigOrder=Work&{kind:'room'|'tunnel';cells:number[];waiting?:boolean;blockedBy?:number[];blockedRoom?:number}
@@ -304,11 +304,40 @@ function storageSpace(world:World,type:number){
   const space=stockLimit-world.stock.reduce((a,b)=>a+b,0)
   return Math.min(space,storageCaps[type]-world.stock[type])
 }
-function haul(world:World,terrain:Terrain,w:Worker,routes:Map<number,number>,piles:Cell[]){
+const haulRotation=new WeakMap<Worker,number>()
+const routeLengths=new WeakMap<Map<number,number>,Map<number,number>>()
+function routeLength(terrain:Terrain,routes:Map<number,number>,target:number){
+  let lengths=routeLengths.get(routes)
+  if(!lengths){lengths=new Map();routeLengths.set(routes,lengths)}
+  const cached=lengths.get(target)
+  if(cached!==undefined)return cached
+  const trail:number[]=[]
+  let cursor=target
+  while(!lengths.has(cursor)){
+    const previous=routes.get(cursor)!
+    if(previous===cursor){lengths.set(cursor,0);break}
+    trail.push(cursor)
+    cursor=previous
+  }
+  let length=lengths.get(cursor)!
+  // Integer weights are proportional to the normal/diagonal path segments.
+  // Equal path lengths stay equal regardless of the order of those segments.
+  for(let i=trail.length-1;i>=0;i--){
+    const node=trail[i]
+    const diagonal=Math.abs(node-cursor)!==1&&Math.abs(node-cursor)!==terrain.columns
+    length+=diagonal?1414:1000
+    lengths.set(node,length)
+    cursor=node
+  }
+  return length
+}
+
+function haul(world:World,terrain:Terrain,w:Worker,routes:Map<number,number>,piles:Cell[],incoming:number[]){
   const destination=terrain.id(cellCenter(depot))
   if(w.load){
     if(w.at!==destination){move(w,destination,routes,'창고로 운반');return}
     const {type,count}=w.load
+    incoming[type]-=count
     const amount=Math.min(Math.max(0,storageSpace(world,type)),count)
     world.stock[type]+=amount
     if(amount<count){
@@ -319,27 +348,38 @@ function haul(world:World,terrain:Terrain,w:Worker,routes:Map<number,number>,pil
     w.status=amount>0?'하차 완료':'창고 부족 · 입고 대기'
     return
   }
-  let pickup:{cell:Cell;type:number;priority:number;distance:number}|undefined
-  const position=terrain.point(w.at)
-  const soilDue=world.stock[soilResource]<nextTribute(world).soil
-  const stoneNeeded=world.workers.length<12&&world.stock[4]<2
+  const warehouseRoute=routes.has(destination)
+  if(!warehouseRoute){w.status='창고로 가는 경로 없음';return}
+  const first=haulRotation.get(w)??soilResource
+  const preference=world.teams.find(team=>team.id===w.team)?.haulPriority
+  const occupied=world.stock.reduce((sum,count,type)=>sum+count+incoming[type],0)
+  const space=storageCaps.map((cap,type)=>Math.max(0,Math.min(stockLimit-occupied,cap-world.stock[type]-incoming[type])))
+  let pickup:{cell:Cell;site:number;type:number;preferred:boolean;distance:number;rotation:number}|undefined
   for(const cell of piles){
-    if(cell.site===null||!routes.has(cell.site))continue
+    const site=cell.site
+    if(site===null||!routes.has(site))continue
+    let span:number|undefined
     cell.pile.forEach((count,type)=>{
-      if(!count||storageSpace(world,type)<=0)return
-      const priority=type===5?-3:type===soilResource?soilDue?-2:180:type===4?stoneNeeded?-1:190:world.stock[type]
-      const span=distance(position,terrain.point(cell.site!))
-      if(!pickup||priority<pickup.priority||priority===pickup.priority&&span<pickup.distance){
-        pickup={cell,type,priority,distance:span}
+      if(!count||space[type]<=0)return
+      const preferred=type===preference
+      if(!preferred&&pickup?.preferred)return
+      const candidateDistance=span??=routeLength(terrain,routes,site)
+      const rotation=(type+resources.length-first)%resources.length
+      if(!pickup||Number(preferred)>Number(pickup.preferred)
+        ||preferred===pickup.preferred&&(candidateDistance<pickup.distance
+          ||candidateDistance===pickup.distance&&(rotation<pickup.rotation||rotation===pickup.rotation&&site<pickup.site))){
+        pickup={cell,site,type,preferred,distance:candidateDistance,rotation}
       }
     })
   }
   if(!pickup){w.status='수거할 적치물 없음';return}
-  const {cell,type}=pickup
-  if(cell.site!==w.at){move(w,cell.site!,routes,'적치장으로 이동');return}
-  const amount=Math.min(storageSpace(world,type),cell.pile[type],Math.round(6*effective(world,w.team,{kind:'haul',ore:type})*(hasRelic(world,0)?1.5:1)))
+  const {cell,site,type}=pickup
+  if(site!==w.at){move(w,site,routes,'적치장으로 이동');return}
+  const amount=Math.min(space[type],cell.pile[type],Math.round(6*effective(world,w.team,{kind:'haul',ore:type})*(hasRelic(world,0)?1.5:1)))
   cell.pile[type]-=amount
+  incoming[type]+=amount
   w.load={type,count:amount}
+  haulRotation.set(w,(type+1)%resources.length)
   w.status='상차 완료'
 }
 type Front={order:DigOrder;tunnel:Tunnel;lead:Worker;ready:boolean;helpers:number}
@@ -489,6 +529,8 @@ function simulateWork(world:World,dt:number){
   workEffects.set(world,new Map())
   const actions:MiningAction[]=[]
   const piles=world.cells.filter(cell=>cell.site!==null&&cell.pile.some(Boolean))
+  const incoming=resources.map(()=>0)
+  for(const {load} of world.workers)if(load)incoming[load.type]+=load.count
   const builders=new Set<number>()
   let forgeBuilder=false
   const markedRooms=new Set<number>(),markedOre=new Set<number>()
@@ -529,7 +571,7 @@ function simulateWork(world:World,dt:number){
     const role=roleOf(world,w)
     if(!role&&!w.load){w.status='미배치';continue}
     const routes=routesFor(terrain,w.at)
-    if(role==='haul'||w.load){haul(world,terrain,w,routes,piles);continue}
+    if(role==='haul'||w.load){haul(world,terrain,w,routes,piles,incoming);continue}
     const job=teamJob(world,world.teams.find(t=>t.id===w.team))
     const canDig=job==='mixed'||job==='dig'
     const canMine=job==='mixed'||job==='mine'||job==='dig'||(job!==undefined&&oreJobs[job]!==undefined)
