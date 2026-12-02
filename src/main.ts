@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import Phaser from 'phaser'
 import {MineMap,type Mode} from './map.ts'
-import {addRoom,addTunnel,columns,rows,createWorld,hire,roomAllowed,tunnelAllowed,prices,resources,roleOf,stockLimit,tick,xAt,yAt,surface,type World} from './world.ts'
+import {addRoom,addTunnel,columns,rows,createWorld,hire,miningSite,roomAllowed,tunnelAllowed,prices,resources,roleOf,stockLimit,tick,xAt,yAt,surface,type World} from './world.ts'
 import {options,rarities,recommendation,resolveTraining,train,trainingCost} from './recruit.ts'
 import {buildAltar,craft,currentDay,dayLength,equip,equipmentOptions,hasRelic,ingotNames,legacyKey,materials,nextTribute,payTribute,relics,resurrect,setRelic,smelt,snapshot,timeRemaining,type Legacy,type Pickaxe} from './expedition.ts'
 import './style.css'
@@ -26,6 +26,7 @@ function remember(entry:Legacy){
   catch{return false}
 }
 let speed=1, paused=false, notice=0
+let selectedDeposit:number|null=null
 let selected:number|undefined=world.workers[0]?.id
 const panel=el<HTMLDialogElement>('panel')
 const body=el('panel-body')
@@ -52,10 +53,11 @@ const scene=new MineMap(()=>world,()=>{
     for(const worker of world.workers.filter(w=>roleOf(world,w)==='mine'))select.add(new Option(worker.name+' · 개인','w'+worker.id))
   }
   el('confirm').hidden=!show
-})
+},selectDeposit)
 new Phaser.Game({type:Phaser.AUTO,parent:'canvas',scene,scale:{mode:Phaser.Scale.RESIZE},render:{antialias:true,pixelArt:false},backgroundColor:'#9bb5bd',audio:{noAudio:true}})
 for(const mode of ['pan','dig','room'] as Mode[]) el(mode).onclick=()=>{
   scene.mode=mode;scene.clearDraft()
+  if(mode!=='pan')selectDeposit(null)
   for(const name of ['pan','dig','room'])el(name).classList.toggle('active',mode===name)
   if(mode!=='pan')message(mode==='dig'?'열린 곳에서 시작해 터널을 그리세요.':'열린 곳과 맞닿게 직사각형을 그리세요.')
 }
@@ -388,6 +390,7 @@ function gameOver(candidate?:number){
   }
   body.append(button(legacy?'등록 인부를 유지하고 새 회차 시작':'새 회차 시작',()=>{
     world=createWorld()
+    selectDeposit(null)
     selected=world.workers[0]?.id
     paused=false;speed=1;accumulator=0
     el('pause').textContent='Ⅱ'
@@ -408,7 +411,7 @@ el('saveMenu').onclick=()=>{
   actions.append(button('지금 저장',()=>{persist(true);panel.close()},'primary'),button('불러오기',()=>{
     const saved=read()
     if(!saved){feedback('불러올 저장 데이터가 없습니다.');return}
-    world=saved;selected=world.workers[0]?.id;scene.clearDraft();hud();if(world.over)gameOver();else panel.close();message('저장 데이터를 불러왔습니다.')
+    world=saved;selectDeposit(null);selected=world.workers[0]?.id;scene.clearDraft();hud();if(world.over)gameOver();else panel.close();message('저장 데이터를 불러왔습니다.')
   }))
   body.append(make('p','진행 상황은 이 Chrome 브라우저에 자동 저장됩니다. 최고 생존 '+formatTime(best)),actions)
   if(hasOldSave())body.append(make('small','v0.1·v0.2 회차는 이전 버전에서 계속할 수 있습니다. v0.3은 새 회차를 사용합니다.'))
@@ -419,7 +422,29 @@ const badges=[...resources,'자금'].map((name,i)=>{
   el('resources').append(item)
   return item.lastElementChild!
 })
+function selectDeposit(id:number|null){
+  selectedDeposit=id
+  depositInfo()
+}
+el('close-deposit').onclick=()=>selectDeposit(null)
+function depositInfo(){
+  const vein=selectedDeposit===null?undefined:world.veins[selectedDeposit]
+  el('deposit-card').hidden=!vein?.discovered
+  if(!vein?.discovered)return
+  const name=el('deposit-name')
+  name.className='ore-'+vein.ore
+  name.textContent=['금광맥','철광맥','구리광맥','석탄 광맥','석재','꿈의 광물 광맥'][vein.ore]
+  el('deposit-remaining').textContent='매장량 '+vein.remaining.toLocaleString('ko-KR')+' / '+vein.initial.toLocaleString('ko-KR')
+  el<HTMLMeterElement>('deposit-meter').value=vein.remaining/vein.initial
+  const active=world.workers.some(worker=>{
+    const id=miningSite(worker)
+    return id!==undefined&&world.cells[id].vein===vein.id
+  })
+  const ordered=world.orders.some(order=>order.cells.some(id=>world.cells[id].vein===vein.id&&world.cells[id].site!==null))
+  el('deposit-status').textContent=world.over?'회차 종료':vein.remaining===0?'고갈됨':active?'채굴 중':ordered?'채굴 가능':'채굴 가능 · 작업 명령 대기'
+}
 function hud(){
+  depositInfo()
   for(const [i,value] of [...world.stock,world.coins].entries())badges[i].textContent=String(value)
   const remaining=timeRemaining(world)
   el('day').textContent=currentDay(world)+'일 차 · 최고 '+formatTime(Math.max(best,Math.floor(world.time)))

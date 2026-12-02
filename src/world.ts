@@ -221,6 +221,8 @@ function haul(world:World,terrain:Terrain,w:Worker,routes:Map<number,number>){
   w.status='상차 완료'
 }
 type Front={order:Order;tunnel:Tunnel;lead:Worker;ready:boolean;helpers:number}
+const activeMining=new WeakMap<Worker,number>()
+export const miningSite=(worker:Worker)=>activeMining.get(worker)
 type RouteCache={revision:number;maps:Map<number,ReturnType<Terrain['routes']>>}
 const routeCaches=new WeakMap<Terrain,RouteCache>()
 function routesFor(terrain:Terrain,id:number){
@@ -256,6 +258,7 @@ export function tick(world:World,dt:number){
   const fronts=new Map<number,Front>()
   const tunnels=new Map(world.tunnels.map(t=>[t.id,t]))
   for(const w of world.workers){
+    activeMining.delete(w)
     if(advanceWorker(world,terrain,w,dt))continue
     const role=roleOf(world,w)
     if(!role&&!w.load){w.status='미배치';continue}
@@ -320,6 +323,7 @@ export function tick(world:World,dt:number){
     const cell=world.cells[id],vein=veinAt(world,id)!
     if(cell.site!==w.at){move(w,cell.site!,routes,'광맥으로 이동');continue}
     w.status='광석 채굴'
+    activeMining.set(w,id)
     cell.progress+=dt*skill(world,w,position,cellCenter(id),true,vein.ore)
     if(cell.progress>=1.3){
       cell.progress=0

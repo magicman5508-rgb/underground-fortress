@@ -1,5 +1,8 @@
 import Phaser from 'phaser'
-import {cellSize as size,columns,rows,surface,origin,depot,idAt,xAt,yAt,oreColors,veinAt,terrainFor,ground,starterPassage,soilAt,type World} from './world.ts'
+import {cellSize as size,columns,rows,surface,origin,depot,idAt,xAt,yAt,oreColors,miningSite,terrainFor,ground,starterPassage,soilAt,type World} from './world.ts'
+import {depositHit,depositLayout} from './deposits.ts'
+import {drawDeposit} from './deposit-art.ts'
+import {depletionStage} from './geology.ts'
 import {distance,pointOn,portion,trace,tunnelRadius,type Point} from './tunnel.ts'
 export type Mode='pan'|'dig'|'room'
 const strata=[0x8a5744,0x754837,0x624051,0x53364b,0x433446,0x342e40]
@@ -13,17 +16,21 @@ export class MineMap extends Phaser.Scene {
   private anchor:Point|null=null
   private drawingPointer:number|null=null
   get hasDraft(){return this.drawingPointer===null&&(this.draft.length>1||this.roomDraft.length>0)}
+  private tapStart:Point|null=null
   private fingers=new Map<number,Point>()
   private terrain!:Phaser.GameObjects.Graphics
+  private deposits!:Phaser.GameObjects.Graphics
   private excavation!:Phaser.GameObjects.Graphics
   private surfaceArt!:Phaser.GameObjects.Graphics
   private actors!:Phaser.GameObjects.Graphics
   private plans!:Phaser.GameObjects.Graphics
   private terrainKey=''
+  private depositKey=''
   private lastWorld?:World
-  constructor(private world:()=>World,private changed:()=>void){super('mine')}
+  constructor(private world:()=>World,private changed:()=>void,private selectDeposit:(id:number|null)=>void){super('mine')}
   create(){
     this.terrain=this.add.graphics()
+    this.deposits=this.add.graphics()
     this.excavation=this.add.graphics()
     this.surfaceArt=this.add.graphics()
     this.plans=this.add.graphics()
@@ -36,7 +43,10 @@ export class MineMap extends Phaser.Scene {
     this.input.addPointer(2)
     this.input.on('pointerdown',(p:Phaser.Input.Pointer)=>{
       this.fingers.set(p.id,{x:p.x,y:p.y})
-      if(this.mode==='pan')return
+      if(this.mode==='pan'){
+        this.tapStart=this.fingers.size===1?{x:p.x,y:p.y}:null
+        return
+      }
       if(this.fingers.size>1){this.clearDraft();return}
       this.clearDraft()
       const point=this.worldPoint(p)
@@ -57,10 +67,25 @@ export class MineMap extends Phaser.Scene {
         if(before>12)this.zoom(after/before-1,(p.x+other.x)/2,(p.y+other.y)/2)
         return
       }
-      if(this.mode==='pan'){cam.scrollX+=(previous.x-p.x)/cam.zoom;cam.scrollY+=(previous.y-p.y)/cam.zoom;this.constrain();return}
+      if(this.mode==='pan'){
+        if(this.tapStart&&distance(this.tapStart,p)<8)return
+        const start=this.tapStart??previous
+        this.tapStart=null
+        cam.scrollX+=(start.x-p.x)/cam.zoom
+        cam.scrollY+=(start.y-p.y)/cam.zoom
+        this.constrain()
+        return
+      }
       if(this.drawingPointer===p.id)this.extendDraft(this.worldPoint(p))
     })
-    const up=(p:Phaser.Input.Pointer)=>{
+    const up=(p:Phaser.Input.Pointer,inside:boolean)=>{
+      if(inside&&this.mode==='pan'&&this.tapStart&&this.fingers.size===1&&distance(this.tapStart,p)<8){
+        const world=this.world()
+        const point=this.worldPoint(p)
+        const vein=point.y>=ground?depositHit(depositLayout(world),point,6/this.cameras.main.zoom):undefined
+        this.selectDeposit(vein?.id??null)
+      }
+      this.tapStart=null
       if(this.drawingPointer===p.id){
         this.extendDraft(this.worldPoint(p),true)
         this.anchor=null
@@ -69,8 +94,8 @@ export class MineMap extends Phaser.Scene {
       this.fingers.delete(p.id)
       this.changed()
     }
-    this.input.on('pointerup',up)
-    this.input.on('pointerupoutside',up)
+    this.input.on('pointerup',(p:Phaser.Input.Pointer)=>up(p,true))
+    this.input.on('pointerupoutside',(p:Phaser.Input.Pointer)=>up(p,false))
     this.input.on('wheel',(p:Phaser.Input.Pointer,_items:unknown,_dx:number,dy:number)=>this.zoom(dy>0?-.13:.15,p.x,p.y))
   }
   resetView(){this.cameras.main.centerOn(22*size,8.4*size);this.zoom(0)}
@@ -119,10 +144,18 @@ export class MineMap extends Phaser.Scene {
   }
   update(){
     const world=this.world()
-    const key=terrainFor(world).revision+'|'+world.tunnels.map(t=>t.opened).join(',')+'|'+world.veins.map(v=>v.remaining>0?'1':'0').join('')
-    if(world!==this.lastWorld||key!==this.terrainKey){
-      this.drawExcavation(world);this.terrainKey=key;this.lastWorld=world
+    const layout=depositLayout(world)
+    const depositKey=layout.revision+'|'+world.veins.map(depletionStage).join('')
+    const key=layout.revision+'|'+world.tunnels.map(t=>t.opened).join(',')
+    if(world!==this.lastWorld||depositKey!==this.depositKey){
+      const g=this.deposits.clear()
+      for(const patch of layout.patches)drawDeposit(g,patch)
+      this.depositKey=depositKey
     }
+    if(world!==this.lastWorld||key!==this.terrainKey){
+      this.drawExcavation(world);this.terrainKey=key
+    }
+    this.lastWorld=world
     this.drawPlans(world)
     this.drawWorkers(world)
   }
@@ -183,32 +216,6 @@ export class MineMap extends Phaser.Scene {
         g.fillRect(xAt(id)*size-margin,yAt(id)*size-margin,size+2*margin,size+2*margin)
       }
     }
-    // Draw the exposed material along the inside of the wall. Hidden
-    // portions of the contiguous deposit still blend into the rock.
-    for(const path of passages)for(const inset of [-10,10]){
-      let run:Point[]=[]
-      let ore=-1
-      const finish=()=>{
-        if(ore<0||!run.length)return
-        this.stroke(g,run,4,0x50404a)
-        this.stroke(g,run,2.25,oreColors[ore])
-      }
-      path.forEach((point,i)=>{
-        const first=path[Math.max(0,i-1)],last=path[Math.min(path.length-1,i+1)]
-        const span=distance(first,last)||1
-        const wall={x:point.x-(last.y-first.y)*inset/span,y:point.y+(last.x-first.x)*inset/span}
-        const id=wall.x>=0&&wall.x<columns*size&&wall.y>=ground&&wall.y<rows*size?soilAt(wall):-1
-        const vein=id>=0?veinAt(world,id):undefined
-        const next=vein?.discovered&&vein.remaining?vein.ore:-1
-        if(next!==ore){finish();run=[];ore=next}
-        if(next>=0)run.push(wall)
-      })
-      finish()
-    }
-    for(const id of rooms){
-      const vein=veinAt(world,id)
-      if(vein?.remaining)g.fillStyle(oreColors[vein.ore],.7).fillRect(xAt(id)*size,yAt(id)*size+size-8,size,8)
-    }
   }
   private drawPlans(world:World){
     const g=this.plans.clear()
@@ -253,8 +260,9 @@ export class MineMap extends Phaser.Scene {
   }
   private drawWorkers(world:World){
     const g=this.actors.clear()
+    const terrain=terrainFor(world)
+    const {faces}=depositLayout(world)
     for(const worker of world.workers){
-      const terrain=terrainFor(world)
       const at=terrain.point(worker.at),to=terrain.point(worker.next??worker.at)
       const x=Phaser.Math.Linear(at.x,to.x,worker.step)+(worker.id%3-1)*3
       const y=Phaser.Math.Linear(at.y,to.y,worker.step)+10
@@ -266,13 +274,27 @@ export class MineMap extends Phaser.Scene {
       g.fillStyle(0xdbae83).fillCircle(x,y-18,4)
       g.fillStyle(haul?0xc1eee1:0xffd57d).fillRoundedRect(x-6,y-24,12,6,3)
       if(worker.load)g.fillStyle(oreColors[worker.load.type]).fillRoundedRect(x-9,y-14,7,8,2)
-      if(worker.status.includes('굴착 중')||worker.status.includes('채굴')||worker.status.includes('지휘')){
-        const heading=worker.status.includes('선두')?world.tunnels.filter(t=>world.orders.some(o=>o.id===t.id)&&t.opened<t.path.at(-1)!.distance)
-          .map(t=>({tip:pointOn(t.path,t.opened+8),span:distance(at,pointOn(t.path,t.opened))})).sort((a,b)=>a.span-b.span)[0]?.tip:undefined
+      const site=miningSite(worker)
+      const face=site===undefined?undefined:faces.get(site)
+      if(worker.status.includes('굴착 중')||face||worker.status.includes('지휘')){
+        const heading=face??(worker.status.includes('선두')?world.tunnels.filter(t=>world.orders.some(o=>o.id===t.id)&&t.opened<t.path.at(-1)!.distance)
+          .map(t=>({tip:pointOn(t.path,t.opened+8),span:distance(at,pointOn(t.path,t.opened))})).sort((a,b)=>a.span-b.span)[0]?.tip:undefined)
         const angle=(heading?Math.atan2(heading.y-at.y,heading.x-at.x):0)+Math.sin(world.time*12)*.65
         const tx=x+Math.cos(angle)*13,ty=y-12+Math.sin(angle)*13
         g.lineStyle(2,0xcba080).lineBetween(x+3,y-14,tx,ty)
         g.lineStyle(3,0xcedad9).lineBetween(tx-3,ty-4,tx+3,ty+4)
+        if(face&&site!==undefined){
+          const vein=world.veins[world.cells[site].vein!]
+          const phase=(world.time*2.6+worker.id*.31)%1
+          if(phase<.45&&vein.remaining>0){
+            const color=oreColors[vein.ore]
+            for(let i=0;i<3;i++){
+              const angle=i*2.3+worker.id
+              const span=3+phase*(13+i*8)
+              g.fillStyle(color,1-phase*1.6).fillCircle(face.x+Math.cos(angle)*span,face.y+Math.sin(angle)*span,2.3-phase)
+            }
+          }
+        }
       }
     }
   }
