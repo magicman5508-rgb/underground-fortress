@@ -1,0 +1,5 @@
+#ore-discovery[hidden]{display:none}
+#ore-discovery{position:absolute;left:50%;bottom:47px;transform:translateX(-50%);z-index:2;display:flex;align-items:center;gap:6px;width:max-content;max-width:min(65vw,400px);padding:5px 7px;border:1px solid var(--gold);border-radius:9px;background:#242633f8;color:#fff3d7;font-size:12px}
+#ore-discovery button{min-height:36px;padding:4px 8px}
+#ore-discovery-close{min-width:36px}
+main:has(#confirm:not([hidden])) #ore-discovery{bottom:98px}

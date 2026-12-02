@@ -1,7 +1,7 @@
 import {newOfficer} from '../src/organization.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {addRoom,addTunnel,cellCenter,createWorld,digRate,hire,idAt,neighbors,soilResource,terrainFor,tick,veinAt,xAt,yAt} from '../src/world.ts'
+import {addMineOrder,addRoom,addTunnel,cellCenter,createWorld,digRate,hire,idAt,neighbors,soilResource,terrainFor,tick,veinAt,xAt,yAt} from '../src/world.ts'
 import {depositHit,depositLayout} from '../src/deposits.ts'
 import {depletionStage,distanceFromEntrance,entranceClearance} from '../src/geology.ts'
 import {distance,pointOn,supportFactor,trace} from '../src/tunnel.ts'
@@ -277,6 +277,27 @@ test('a second earth tunnel and a separate iron face can meet the mixed day-eigh
   while(!world.over&&(world.stock[soilResource]<50||world.stock[1]<5))tick(world,.05)
   assert.ok(!world.over)
   assert.ok(smelt(world,1,5))
+  assert.ok(payTribute(world))
+  assert.equal(world.tribute,2)
+})
+
+test('a v0.7.2 round can supply day-eight soil and iron ore without a forge',()=>{
+  const world=createWorld(seeded(37),2),iron=world.veins[0]
+  assert.ok(addTunnel(world,ironSurvey(world),'t3'))
+  while(!world.over&&world.stock[soilResource]<30)tick(world,.05)
+  assert.ok(payTribute(world))
+  world.workers[3].team=3
+  const start=cellCenter(idAt(19,5))
+  const dirt=[[-50,0],[-50,105],[-110,107],[-126,83],[-114,48]].map(([x,y])=>({x:start.x+x,y:start.y+y}))
+  assert.ok(addTunnel(world,dirt,'w8'))
+  while(!world.over&&!iron.discovered)tick(world,.05)
+  assert.ok(iron.discovered)
+  assert.equal(world.orders.some(order=>order.kind==='mine'),false)
+  assert.ok(addMineOrder(world,iron.id))
+  while(!world.over&&(world.stock[soilResource]<50||world.stock[1]<5))tick(world,.05)
+  assert.ok(!world.over)
+  assert.deepEqual(world.ingots,[0,0,0])
+  assert.equal(world.forge,undefined)
   assert.ok(payTribute(world))
   assert.equal(world.tribute,2)
 })

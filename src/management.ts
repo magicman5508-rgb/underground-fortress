@@ -1,3 +1,4 @@
+import {surfaceChoices} from './facilities.ts'
 import {options,rarities,train,trainingCost,resolveTraining,type Profile} from './recruit.ts'
 import {equipmentOptions,equip,ingotNames,materials,nextTribute,snapshot,type Legacy,type Pickaxe} from './expedition.ts'
 import {soilResource,xAt,yAt,type World} from './world.ts'
@@ -35,10 +36,10 @@ const dutyLabel=(profile:Profile)=>{
 export const pickTitle=(pick:Pickaxe)=>materials[pick.material].name+' 곡괭이 · '+rarities[pick.rarity].name
 export const pickDetail=(pick:Pickaxe)=>pick.perks.map(perk=>equipmentOptions[perk.id]+' +'+perk.value+'%').join(' · ')
 
-function profileView(profile:Profile,controls?:(slot:number)=>HTMLElement|undefined){
+function profileView(profile:Profile){
   const list=node('div',undefined,'option-list')
   const tier=rarities[profile.rarity]
-  for(const [slot,perk] of profile.perks.entries()){
+  for(const perk of profile.perks){
     const quality=(perk.value-tier.min)/(tier.max-tier.min)
     const row=node('div',undefined,'group option-detail'+(quality>=.9?' high-option':''))
     const title=node('strong',options[perk.id]+' +'+perk.value+'%')
@@ -48,8 +49,6 @@ function profileView(profile:Profile,controls?:(slot:number)=>HTMLElement|undefi
     meter.min=0;meter.max=1;meter.value=quality
     meter.setAttribute('aria-label',options[perk.id]+' 옵션 품질')
     row.append(meter,node('small',tier.min+'–'+tier.max+'%'+(optionActive(perk.id)?'':' · 향후 기능용')))
-    const button=controls?.(slot)
-    if(button)row.append(button)
     list.append(row)
   }
   for(const trait of profile.traits)list.append(node('small',trait+(traitActive(trait)?'':' · 향후 적용')))
@@ -67,7 +66,8 @@ export function management(api:{
   let orgTransferOpen=false,orgPartAddOpen=false
   let transferFrom='',transferTo='',transferCount='1'
   let officerId:number|undefined,cardId:number|undefined
-  let rarity='all',duty='all'
+  let rarity='all',duty='all',workerTeam='all',officerPage=0
+  let trainingSlot:number|null=null
   const markedCards=new Set<number>()
   let roomAnchor:number|undefined
 
@@ -100,7 +100,8 @@ export function management(api:{
       button.dataset.orgFocus=id
       return button
     }
-    navigation.append(action('직책자 관리',()=>switchTo(officers)),action('모집',()=>switchTo(recruitment)),action('숙소',()=>switchTo(housing)),
+    navigation.append(action('인부 명부',()=>switchTo(workers)),action('직책자 관리',()=>switchTo(officers)),action('재훈련',()=>switchTo(retraining)),
+      action('모집',()=>switchTo(recruitment)),action('숙소',()=>switchTo(housing)),
       toolToggle('인원 이동','org-transfer-panel',orgTransferOpen,()=>{orgTransferOpen=!orgTransferOpen;orgPartAddOpen=false}),
       toolToggle('파트 추가','org-add-panel',orgPartAddOpen,()=>{orgPartAddOpen=!orgPartAddOpen;orgTransferOpen=false}))
     dashboard.append(counts,navigation)
@@ -248,37 +249,141 @@ export function management(api:{
     dialog?.scrollTo(0,scrollTop)
   }
 
-  function officers(){
-    show('직책자 관리')
+  const workforcePageSize=12
+  function workforcePage(label:string,active:'workers'|'officers'|'training'){
+    show(label)
+    const board=node('section',undefined,'workforce-board')
+    const navigation=node('div',undefined,'workforce-nav')
+    for(const [key,title,render] of [['workers','인부 명부',workers],['officers','직책자 관리',officers],['training','재훈련',retraining],['org','조직으로',org]] as const){
+      const button=action(title,()=>{render();body.closest('dialog')?.scrollTo(0,0)})
+      if(key===active)button.setAttribute('aria-current','page')
+      navigation.append(button)
+    }
+    board.append(navigation)
+    body.append(board)
+    return board
+  }
+  function pagination(items:number,page:number,go:(page:number)=>void){
+    const pages=Math.max(1,Math.ceil(items/workforcePageSize))
+    const row=node('div',undefined,'workforce-pages')
+    if(pages<2)return row
+    row.append(action('이전',()=>go(page-1),page===0),node('span',(page+1)+' / '+pages+'쪽'),action('다음',()=>go(page+1),page>=pages-1))
+    return row
+  }
+  function workers(){
+    const board=workforcePage('인부 명부','workers')
     const w=world()
-    body.append(node('p','예비 직책자 '+reserveCount(w)+' / '+reserveLimit+' · 총괄 리더 '+displayName(officerAt(w,'leader'))))
-    const filters=node('div',undefined,'row')
+    const teamMap=new Map(w.teams.map(team=>[team.id,team]))
+    const partMap=new Map(w.parts.map(part=>[part.id,part.name]))
+    const teamLabel=(team:typeof w.teams[number])=>[partMap.get(team.part),team.name].filter(Boolean).join(' / ')
+    if(workerTeam!=='all'&&workerTeam!==''&&!teamMap.has(Number(workerTeam)))workerTeam='all'
+    const members=new Map<string,typeof w.workers>()
+    for(const worker of w.workers){
+      const key=worker.team!==null&&teamMap.has(worker.team)?String(worker.team):''
+      const group=members.get(key)??[]
+      group.push(worker)
+      members.set(key,group)
+    }
+    const tools=node('div',undefined,'workforce-tools')
+    const options:[string,string][]=[['','미배치'],...w.teams.map(team=>[String(team.id),teamLabel(team)] as [string,string])]
+    const filter=select('소속 팀',[['all','전체 팀'],...options],workerTeam)
+    filter.onchange=()=>{workerTeam=filter.value;workers()}
+    tools.append(node('p','일반 인부 '+w.workers.length+'명 · 미배치 '+(members.get('')?.length??0)+'명'),filter)
+    board.append(tools)
+    const groups=node('div',undefined,'worker-groups')
+    const updates:Array<()=>void>=[]
+    for(const [key,label] of options){
+      if(workerTeam!=='all'&&workerTeam!==key)continue
+      const people=members.get(key)??[]
+      const detail=node('details',undefined,'worker-group')
+      detail.open=workerTeam===key
+      const summary=node('summary')
+      const info=node('span',undefined,'worker-group-title')
+      const job=teamJob(w,teamMap.get(Number(key)))
+      info.append(node('strong',label))
+      if(job)info.append(node('small',jobNames[job]))
+      summary.append(info,node('strong',people.length+'명','worker-group-count'))
+      detail.append(summary)
+      const list=node('ul',undefined,'worker-list')
+      for(const worker of people){
+        const row=node('li')
+        const status=node('span',undefined,'worker-status')
+        const updateStatus=()=>{
+          const value=!key&&!worker.load?'배치 대기':worker.status==='미배치'&&key?'작업 명령 대기':worker.status||'대기'
+          if(status.textContent!==value)status.textContent=value
+        }
+        updateStatus()
+        updates.push(()=>{if(detail.open)updateStatus()})
+        row.append(node('span',worker.name),status)
+        list.append(row)
+      }
+      detail.ontoggle=()=>{if(detail.open)for(const update of updates)update()}
+      detail.append(people.length?list:node('p','소속 인부가 없습니다.','workforce-empty'))
+      groups.append(detail)
+    }
+    board.append(groups)
+    if(updates.length){
+      const dialog=body.closest('dialog')
+      const statusTimer=window.setInterval(()=>{
+        if(!groups.isConnected||!dialog?.open){window.clearInterval(statusTimer);return}
+        for(const update of updates)update()
+      },500)
+    }
+  }
+  function officerIdentity(w:World,officer:Officer){
+    const tier=rarities[officer.profile.rarity]
+    const info=node('span',undefined,'workforce-identity')
+    const name=node('span',undefined,'workforce-name')
+    const rank=node('span',tier.name,'workforce-rarity')
+    rank.style.setProperty('--rarity',tier.color)
+    name.append(node('strong',officer.name),rank)
+    info.append(name,node('span',positionName(w,officer.position)+(officer.locked?' · 잠금':''),'workforce-role'))
+    return info
+  }
+
+  function officers(){
+    const board=workforcePage('직책자 관리','officers')
+    const w=world()
+    const filters=node('div',undefined,'workforce-tools')
     const tier=select('희귀도',[['all','모든 희귀도'],...rarities.map((r,i)=>[String(i),r.name] as [string,string])],rarity)
     const duties=[...new Set(w.officers.map(o=>dutyLabel(o.profile)))]
+    if(duty!=='all'&&!duties.includes(duty))duty='all'
     const role=select('추천 직무',[['all','모든 직무'],...duties.map(d=>[d,d] as [string,string])],duty)
-    tier.onchange=()=>{rarity=tier.value;officers()}
-    role.onchange=()=>{duty=role.value;officers()}
-    filters.append(tier,role,action('모집',recruitment),action('조직으로',org))
-    body.append(filters)
+    tier.onchange=()=>{rarity=tier.value;officerPage=0;officers()}
+    role.onchange=()=>{duty=role.value;officerPage=0;officers()}
+    filters.append(node('p','예비 직책자 '+reserveCount(w)+' / '+reserveLimit+'명'),tier,role,action('모집',()=>{recruitment();body.closest('dialog')?.scrollTo(0,0)}))
+    board.append(filters)
     const available=w.officers.filter(o=>(rarity==='all'||Number(rarity)===o.profile.rarity)&&(duty==='all'||dutyLabel(o.profile)===duty))
-    const list=node('div',undefined,'row')
-    for(const officer of available){
-      const name=displayName(officer)+' · '+positionName(w,officer.position)+(officer.locked?' · 잠금':'')
-      const item=action(name,()=>{officerId=officer.id;officers()})
-      item.style.color=rarities[officer.profile.rarity].color
+    const currentIndex=available.findIndex(o=>o.id===officerId)
+    officerPage=Math.max(0,Math.min(officerPage,Math.ceil(available.length/workforcePageSize)-1))
+    const split=node('div',undefined,'workforce-split')
+    const list=node('div',undefined,'workforce-officer-list')
+    list.setAttribute('aria-label','직책자 카드')
+    const officer=currentIndex>=0&&Math.floor(currentIndex/workforcePageSize)===officerPage?available[currentIndex]:available[officerPage*workforcePageSize]
+    for(const candidate of available.slice(officerPage*workforcePageSize,(officerPage+1)*workforcePageSize)){
+      const item=action('',()=>{if(officerId!==candidate.id)trainingSlot=null;officerId=candidate.id;officers()})
+      item.append(officerIdentity(w,candidate))
+      item.classList.add('workforce-officer')
+      item.setAttribute('aria-pressed',String(candidate.id===officer?.id))
+      if(candidate.profile.pending)item.append(node('small','재훈련 결과 대기','workforce-pending'))
       list.append(item)
     }
-    body.append(list)
-    const officer=available.find(o=>o.id===officerId)??available[0]
-    if(!officer)return
+    list.append(pagination(available.length,officerPage,page=>{officerPage=page;officers()}))
+    split.append(list)
+    if(!officer){board.append(node('p','조건에 맞는 직책자가 없습니다.','workforce-empty'));return}
+    if(officerId!==officer.id)trainingSlot=null
     officerId=officer.id
     const profile=officer.profile
-    body.append(node('h3',displayName(officer)),node('p','추천 직무 · '+dutyLabel(profile)))
+    const detail=node('section',undefined,'workforce-detail')
+    detail.setAttribute('aria-label','선택한 직책자 상세')
+    const officerHead=node('div',undefined,'workforce-head')
+    officerHead.append(officerIdentity(w,officer),node('p','추천 직무 · '+dutyLabel(profile)))
+    detail.append(officerHead)
     const slots=positions(w)
     const seat=select('임명할 직책',[['','미임명'],...slots.map(s=>[s.id,s.name+(officerAt(w,s.id)?.locked?' · 잠금':'')] as [string,string])],officer.position??'')
     const picks=select('장착 곡괭이',[['','기본 장비'],...w.pickaxes.filter(p=>!w.officers.some(o=>o!==officer&&o.pickaxe===p.id)).map(p=>[String(p.id),'#'+p.id+' '+pickTitle(p)] as [string,string])],officer.pickaxe===null?'':String(officer.pickaxe))
     picks.onchange=()=>{if(equip(w,officer,Number(picks.value)||null))commit(officers);else feedback('장비를 장착할 수 없습니다.')}
-    const controls=node('div',undefined,'row')
+    const controls=node('div',undefined,'row workforce-controls')
     controls.append(seat,action('직책 적용',()=>{
       const target=seat.value as Position||null
       const incumbent=target?officerAt(w,target):undefined
@@ -289,32 +394,80 @@ export function management(api:{
     }),action('해고',()=>{
       if(confirm(officer.name+'을 해고할까요? 곡괭이는 창고로 돌아갑니다.')&&dismiss(w,officer))commit(officers)
     },officer.locked))
-    body.append(controls)
+    detail.append(controls)
     const pick=w.pickaxes.find(p=>p.id===officer.pickaxe)
-    if(pick)body.append(node('small',pickDetail(pick)))
-    body.append(profileView(profile,slot=>{
-      if(profile.slot!==null&&slot!==profile.slot)return
-      return action('재훈련 '+trainingCost(profile)+' G',()=>{
-        if(profile.slot===null&&!confirm('이 슬롯을 영구 재훈련 슬롯으로 지정할까요?'))return
-        const before=structuredClone(profile),coins=w.coins
-        if(!train(profile,slot,w)){feedback('재훈련 자금과 대기 중인 결과를 확인하세요.');return}
-        if(officer.legacy&&!remember(snapshot(officer))){Object.assign(profile,before);w.coins=coins;feedback('계승 명부를 저장할 수 없습니다.');return}
-        commit(officers)
-      },!!profile.pending)
-    }))
-    if(profile.pending&&profile.slot!==null){
-      const existing=profile.perks[profile.slot]
-      const box=node('div',undefined,'group'),row=node('div',undefined,'row')
-      box.append(node('p','기존 · '+options[existing.id]+' +'+existing.value+'%'),
-        node('p','신규 · '+options[profile.pending.id]+' +'+profile.pending.value+'%'))
-      for(const [accept,label] of [[false,'기존 옵션 유지'],[true,'신규 옵션 수락']] as const)row.append(action(label,()=>{
-        const before=structuredClone(profile)
-        resolveTraining(profile,accept)
-        if(officer.legacy&&!remember(snapshot(officer))){Object.assign(profile,before);feedback('계승 명부를 저장할 수 없습니다.');return}
-        commit(officers)
-      }))
-      box.append(row);body.append(box)
+    if(pick)detail.append(node('small',pickDetail(pick)))
+    detail.append(node('h3','능력 옵션 5개'),profileView(profile))
+    split.append(detail)
+    board.append(split)
+  }
+
+  function retraining(){
+    const board=workforcePage('재훈련','training')
+    const w=world()
+    const pending=w.officers.filter(o=>o.profile.pending)
+    const officer=w.officers.find(o=>o.id===officerId)??pending[0]??w.officers[0]
+    if(!officer){board.append(node('p','재훈련할 직책자가 없습니다.','workforce-empty'));return}
+    if(officerId!==officer.id)trainingSlot=null
+    officerId=officer.id
+    const profile=officer.profile
+    const controls=node('div',undefined,'workforce-tools')
+    const chooser=select('재훈련할 직책자',w.officers.map(o=>[String(o.id),o.name+' · '+positionName(w,o.position)+(o.profile.pending?' · 결과 대기':'')]),String(officer.id))
+    chooser.onchange=()=>{officerId=Number(chooser.value);trainingSlot=null;retraining()}
+    controls.append(chooser,node('p','보유 자금 '+w.coins+' G · 재훈련 '+profile.attempts+'회'))
+    if(pending.length)controls.append(node('small','미확정 결과 '+pending.length+'명','workforce-pending'))
+    board.append(controls)
+    const header=node('div',undefined,'workforce-head workforce-training-head')
+    header.append(officerIdentity(w,officer),node('p',profile.slot===null?'옵션 5개 중 하나만 영구 재훈련 슬롯으로 지정할 수 있습니다.':(profile.slot+1)+'번 슬롯 고정 · 나머지 옵션은 변경할 수 없습니다.'))
+    board.append(header)
+    const currentSlot=profile.slot??trainingSlot
+    const grid=node('div',undefined,'workforce-training-slots')
+    grid.setAttribute('aria-label','재훈련 옵션 5개')
+    for(const [slot,perk] of profile.perks.entries()){
+      const button=action('',()=>{
+        trainingSlot=slot;retraining()
+        body.querySelector<HTMLElement>('.workforce-training-slots button[aria-pressed=true]')?.focus({preventScroll:true})
+      },profile.slot!==null&&profile.slot!==slot)
+      button.setAttribute('aria-pressed',String(slot===currentSlot))
+      button.append(node('small',String(slot+1)+'번'+(slot===profile.slot?' · 고정':'')),node('span',options[perk.id]),node('strong','+'+perk.value+'%'))
+      grid.append(button)
     }
+    if(profile.pending&&profile.slot!==null){
+      const existing=profile.perks[profile.slot],fresh=profile.pending
+      const result=node('div',undefined,'workforce-result')
+      for(const [label,perk] of [['기존 옵션',existing],['신규 옵션',fresh]] as const){
+        const box=node('div',undefined,'workforce-result-option')
+        box.append(node('small',label),node('strong',options[perk.id]+' +'+perk.value+'%'))
+        result.append(box)
+      }
+      const choices=node('div',undefined,'row workforce-training-actions')
+      for(const [accept,label] of [[false,'기존 옵션 유지'],[true,'신규 옵션 적용']] as const){
+        const button=action(label,()=>{
+          const before=structuredClone(profile)
+          resolveTraining(profile,accept)
+          if(officer.legacy&&!remember(snapshot(officer))){Object.assign(profile,before);feedback('계승 명부를 저장할 수 없습니다.');return}
+          commit(retraining)
+        })
+        if(accept)button.classList.add('primary')
+        choices.append(button)
+      }
+      board.append(result,choices)
+      return
+    }
+    board.append(grid)
+    const cost=trainingCost(profile)
+    const confirmTools=node('div',undefined,'row workforce-training-actions')
+    const reroll=action('재훈련 시작 · '+cost+' G',()=>{
+      if(currentSlot===null)return
+      if(profile.slot===null&&!confirm((currentSlot+1)+'번을 영구 재훈련 슬롯으로 지정할까요?'))return
+      const before=structuredClone(profile),coins=w.coins
+      if(!train(profile,currentSlot,w)){feedback('재훈련 자금과 대기 중인 결과를 확인하세요.');return}
+      if(officer.legacy&&!remember(snapshot(officer))){Object.assign(profile,before);w.coins=coins;feedback('계승 명부를 저장할 수 없습니다.');return}
+      commit(retraining)
+    },currentSlot===null||w.coins<cost||w.over)
+    reroll.classList.add('primary')
+    confirmTools.append(reroll,node('small',w.coins<cost?'재훈련 자금 '+(cost-w.coins)+' G 부족':currentSlot===null?'위에서 재훈련할 옵션을 선택하세요.':'선택한 옵션만 다시 뽑습니다.'))
+    board.append(confirmTools)
   }
 
   function recruitment(focusDetail=false){
@@ -417,12 +570,14 @@ export function management(api:{
     show('숙소')
     const w=world()
     body.append(action('조직으로',org))
+    const onSurface=w.rulesVersion===2
     body.append(node('h3','일반 인부 '+w.workers.length+' / 정원 '+housingCapacity(w)))
+    if(onSurface)body.append(node('small','지상 부지를 고르세요. 건설팀 또는 굴착·채굴·시공팀이 완공하면 정원이 늘어납니다.'))
     for(const facility of w.housing){
       if(anchor!==undefined&&anchor!==facility.anchor)continue
       const type=housingTypes[facility.kind],line=node('div',undefined,'group')
       line.append(node('strong',type.name+' #'+facility.id),
-        node('p','수용 '+housingOccupancy(w,facility.id)+' / '+type.beds+'명 · 위치 '+xAt(facility.anchor)+', '+yAt(facility.anchor)+
+        node('p','수용 '+housingOccupancy(w,facility.id)+' / '+type.beds+'명 · '+(facility.surface?'지상 부지 '+(xAt(facility.anchor)+1)+'번':'위치 '+xAt(facility.anchor)+', '+yAt(facility.anchor))+
           ' · '+(housingReady(facility)?'완공':'건설 '+Math.floor(100*facility.progress/type.seconds)+'%')),
         action('철거',()=>{if(confirm('숙소를 철거할까요? 기존 인부는 유지됩니다.')&&removeHousing(w,facility.id))commit(()=>housing())}))
       body.append(line)
@@ -430,20 +585,22 @@ export function management(api:{
     if(anchor!==undefined)body.append(action('전체 숙소 보기',()=>housing()))
     body.append(action('숙소 상태 새로고침',()=>housing()))
     for(const [kind,type] of housingTypes.entries()){
-      const choices=w.cells.flatMap((cell,id)=>cell.room&&housingFits(w,id,kind)?[[String(id),'방 '+xAt(id)+', '+yAt(id)] as [string,string]]:[])
+      const sites=onSurface?surfaceChoices(type.width):w.cells.flatMap((cell,id)=>cell.room?[id]:[])
+      const choices=sites.filter(id=>housingFits(w,id,kind)).map(id=>[String(id),onSurface?'지상 부지 '+(xAt(id)+1)+'번':'방 '+xAt(id)+', '+yAt(id)] as [string,string])
       const line=node('div',undefined,'group')
       line.append(node('strong',type.name+' · +'+type.beds+'명 · '+type.width+'×'+type.height),
         node('small','흙 '+type.soil+' · 석재 '+type.stone+' · 철괴 '+type.iron+' · '+type.coins+' G'))
-      const point=select('설치할 방',choices.length?choices:[['','완성된 방이 필요합니다']],roomAnchor!==undefined&&choices.some(([id])=>id===String(roomAnchor))?String(roomAnchor):undefined)
+      const point=select(onSurface?'설치할 지상 부지':'설치할 방',choices.length?choices:[['',onSurface?'빈 지상 부지가 필요합니다':'완성된 방이 필요합니다']],roomAnchor!==undefined&&choices.some(([id])=>id===String(roomAnchor))?String(roomAnchor):undefined)
       line.append(point,action('건설 명령',()=>{
-        if(buildHousing(w,Number(point.value),kind))commit(()=>housing());else feedback('완성된 빈 방과 건설 자재를 확인하세요.')
+        if(buildHousing(w,Number(point.value),kind))commit(()=>housing());else feedback(onSurface?'빈 지상 부지와 건설 자재를 확인하세요.':'완성된 빈 방과 건설 자재를 확인하세요.')
       },!choices.length||w.stock[soilResource]<type.soil||w.stock[4]<type.stone||w.ingots[1]<type.iron||w.coins<type.coins))
       body.append(line)
     }
   }
   function reset(){
     officerId=undefined;cardId=undefined;roomAnchor=undefined;rarity='all';duty='all';markedCards.clear()
+    workerTeam='all';officerPage=0;trainingSlot=null
     openedTeams.clear();openedPartMenus.clear();orgTransferOpen=false;orgPartAddOpen=false;transferFrom='';transferTo='';transferCount='1'
   }
-  return {org,officers,recruitment,housing,reset}
+  return {org,workers,officers,retraining,recruitment,housing,reset}
 }

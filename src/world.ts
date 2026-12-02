@@ -1,3 +1,4 @@
+import {advanceSmelting,forgeBuildSeconds,forgeReady,type Forge} from './facilities.ts'
 import {crowdFactor,efficiency,founder,housingReady,housingTypes,hireWorkers,oreJobs,teamJob,type Candidate,type Housing,type Job,type Officer,type WorkContext} from './organization.ts'
 import {generateVeins,type Vein} from './geology.ts'
 import {balanceOreReserves,oreAhead,oreGround,oreUnits,solidOre} from './ore-ground.ts'
@@ -31,27 +32,27 @@ export type Part={id:number;name:string;role:Role}
 export type Team={id:number;name:string;part:number;job?:Job}
 export type Worker={id:number;name:string;team:number|null;at:number;next:number|null;step:number;load:{type:number;count:number}|null;status:string;crowd?:{vein:number;serial:number};mining?:{order:number;nav:number;work:number}}
 type Work={id:number;target:string;paused?:boolean}
-export type DigOrder=Work&{kind:'room'|'tunnel';cells:number[];waiting?:boolean}
+export type DigOrder=Work&{kind:'room'|'tunnel';cells:number[];waiting?:boolean;blockedBy?:number[];blockedRoom?:number}
 export type MineOrder=Work&{kind:'mine';vein:number}
-export type BoreOrder=Work&{kind:'bore';digId:number}
+export type BoreOrder=Work&{kind:'bore';digId:number;approvedVeins?:number[]}
 export type Order=DigOrder|MineOrder|BoreOrder
 export const isDigOrder=(order:Order):order is DigOrder=>order.kind==='tunnel'||order.kind==='room'
 export const oreProductionSeconds=25
 export const orePileCapacity=8
 export type World={
-  version:7;officers:Officer[];cards:Candidate[];housing:Housing[];oreMined:Record<number,number>;oreExcluded:number[];oreBaseline?:number[];soilRemainder:number;stoneRemainder:number;cells:Cell[];veins:Vein[];workers:Worker[];parts:Part[];teams:Team[];orders:Order[];tunnels:Tunnel[]
+  version:7;rulesVersion?:2;forge?:Forge;officers:Officer[];cards:Candidate[];housing:Housing[];oreMined:Record<number,number>;oreExcluded:number[];oreBaseline?:number[];soilRemainder:number;stoneRemainder:number;cells:Cell[];veins:Vein[];workers:Worker[];parts:Part[];teams:Team[];orders:Order[];tunnels:Tunnel[]
   stock:number[];ingots:number[];coins:number;serial:number;time:number;tribute:number;over:boolean;tributeFailure?:TributeReport
   altar:boolean;revived:boolean;pickaxes:Pickaxe[];relics:number[];activeRelics:number[]
 }
 const emptyPile=()=>resources.map(()=>0)
-export function createWorld(random=Math.random):World {
+export function createWorld(random=Math.random,rulesVersion?:2):World {
   const {membership,veins}=generateVeins(random)
   const cells=Array.from({length:columns*rows},(_,id)=>({
     room:false,site:null,
     vein:membership.get(id)??null,pile:emptyPile(),roomProgress:0,
   }))
   const world:World={
-    version:7,officers:[],cards:[],housing:[],oreMined:{},oreExcluded:[],soilRemainder:0,stoneRemainder:0,cells,veins,workers:[],tunnels:[],
+    version:7,...(rulesVersion===2?{rulesVersion}:{}),officers:[],cards:[],housing:[],oreMined:{},oreExcluded:[],soilRemainder:0,stoneRemainder:0,cells,veins,workers:[],tunnels:[],
     parts:[{id:1,name:'광산파트',role:'mine'},{id:2,name:'운반파트',role:'haul'}],
     teams:[{id:3,name:'굴착팀',part:1,job:'mixed'},{id:4,name:'제1운반팀',part:2,job:'haul'}],
     orders:[],stock:[0,0,0,5,0,0,0],ingots:[0,0,0],coins:130,serial:5,time:0,tribute:0,over:false,
@@ -171,7 +172,8 @@ export function addMineOrder(world:World,veinId:number,target='all'){
 export function addBoreOrder(world:World,digId:number){
   const dig=world.orders.find(o=>o.id===digId)
   if(world.over||!dig||!isDigOrder(dig)||!dig.waiting||world.orders.some(o=>o.kind==='bore'&&o.digId===digId))return false
-  world.orders.push({kind:'bore',id:world.serial++,digId,target:dig.target})
+  world.orders.push({kind:'bore',id:world.serial++,digId,target:dig.target,
+    ...(world.rulesVersion===2?{approvedVeins:[...(dig.blockedBy??[])]}:{})})
   return true
 }
 
@@ -225,15 +227,40 @@ function expose(world:World,terrain:Terrain,ids:number[],worker:Worker,earth:boo
     if(depth>=23)discoverRelic(world,3)
   }
 }
+export type OreDiscovery={orderId:number;veinId:number}
+const oreDiscoveries=new WeakMap<World,OreDiscovery[]>()
+export function takeOreDiscoveries(world:World):OreDiscovery[]{
+  const discoveries=oreDiscoveries.get(world)??[]
+  oreDiscoveries.delete(world)
+  return discoveries
+}
+
 function scout(world:World,terrain:Terrain,navs:number[],order:DigOrder){
-  if(navs.length)order.waiting=true
+  if(!navs.length)return
+  order.waiting=true
   const ore=oreGround(world,terrain)
-  for(const nav of navs){
+  const ids=[...new Set(navs.flatMap(nav=>{
     const tile=ore.tiles.get(nav)
-    if(!tile)continue
-    const vein=world.veins[tile.vein]
+    return tile?[tile.vein]:[]
+  }))]
+  order.blockedBy=ids
+  const manual=world.rulesVersion===2
+  if(manual){
+    // A bore only authorizes the ore at the current obstacle, not later discoveries.
+    const bore=world.orders.find(o=>o.kind==='bore'&&o.digId===order.id
+      &&o.approvedVeins&&ids.some(id=>!o.approvedVeins!.includes(id)))
+    if(bore)cancelOrder(world,bore.id)
+  }
+  for(const id of ids){
+    const vein=world.veins[id]
     if(vein.discovered)continue
     vein.discovered=true
+    if(manual){
+      const discovered=oreDiscoveries.get(world)??[]
+      discovered.push({orderId:order.id,veinId:id})
+      oreDiscoveries.set(world,discovered)
+      continue
+    }
     const teamId=order.target.startsWith('w')?world.workers.find(w=>'w'+w.id===order.target)?.team:Number(order.target.slice(1))
     const job=teamJob(world,world.teams.find(t=>t.id===teamId))
     const canProduce=job==='mixed'||job==='mine'||job!==undefined&&oreJobs[job]===vein.ore
@@ -457,11 +484,13 @@ export function tick(world:World,dt:number){
   advanceClock(world,dt,elapsed=>simulateWork(world,elapsed))
 }
 function simulateWork(world:World,dt:number){
+  advanceSmelting(world,dt)
   const terrain=terrainFor(world),ore=oreGround(world,terrain)
   workEffects.set(world,new Map())
   const actions:MiningAction[]=[]
   const piles=world.cells.filter(cell=>cell.site!==null&&cell.pile.some(Boolean))
   const builders=new Set<number>()
+  let forgeBuilder=false
   const markedRooms=new Set<number>(),markedOre=new Set<number>()
   const fronts=new Map<number,Front>()
   const tunnels=new Map(world.tunnels.map(t=>[t.id,t]))
@@ -469,17 +498,24 @@ function simulateWork(world:World,dt:number){
   const digs=new Map(digOrders.map(o=>[o.id,o]))
   const activeBores=world.orders.filter((o):o is BoreOrder=>o.kind==='bore'&&!o.paused&&digs.has(o.digId)&&!digs.get(o.digId)!.paused)
   const permitted=new Set(activeBores.map(o=>o.digId))
+  const manual=world.rulesVersion===2
   const blockers=new Map<number,number[]>()
   for(const order of digOrders){
     if(order.paused)continue
     const tunnel=tunnels.get(order.id)
-    const blocked=tunnel?tunnelBlockers(world,tunnel):order.cells.flatMap(id=>
+    const rooms=manual?(order.blockedRoom===undefined?[]:[order.blockedRoom]):order.cells
+    const blocked=tunnel?(manual&&!order.waiting?[]:tunnelBlockers(world,tunnel)):rooms.flatMap(id=>
       !world.cells[id].room&&roomStand(terrain,id).length?oreAtCell(world,terrain,id):[])
     blockers.set(order.id,blocked)
-    scout(world,terrain,blocked,order)
-    if(!blocked.length&&permitted.has(order.id))order.waiting=false
+    if(!manual||order.waiting)scout(world,terrain,blocked,order)
+    if(!blocked.length&&permitted.has(order.id)){
+      order.waiting=false
+      delete order.blockedRoom
+      delete order.blockedBy
+    }
+    if(manual&&permitted.has(order.id)&&!world.orders.some(o=>o.kind==='bore'&&o.digId===order.id&&!o.paused))permitted.delete(order.id)
   }
-  const boreTiles=new Set(activeBores.flatMap(order=>blockers.get(order.digId)??[]))
+  const boreTiles=new Set(activeBores.filter(o=>permitted.has(o.digId)).flatMap(order=>blockers.get(order.digId)??[]))
   const activeOrders=world.orders.filter(o=>!o.paused&&(o.kind!=='bore'||permitted.has(o.digId)))
   const claims=new Map<number,Worker>()
   for(const worker of world.workers){
@@ -499,6 +535,19 @@ function simulateWork(world:World,dt:number){
     const canMine=job==='mixed'||job==='mine'||job==='dig'||(job!==undefined&&oreJobs[job]!==undefined)
     const specialty=job?oreJobs[job]:undefined
     if(job==='build'||job==='mixed'){
+      const forge=world.forge
+      if(forge&&!forgeReady(forge)&&!forgeBuilder){
+        const at=terrain.id(cellCenter(forge.anchor))
+        if(routes.has(at)){
+          forgeBuilder=true
+          if(w.at!==at)move(w,at,routes,'제련소 건설지로 이동')
+          else{
+            w.status='제련소 건설 중'
+            forge.progress=Math.min(forgeBuildSeconds,forge.progress+dt*effective(world,w.team,{kind:'build'}))
+          }
+          continue
+        }
+      }
       const housing=world.housing.find(h=>!housingReady(h)&&!builders.has(h.id)&&routes.has(terrain.id(cellCenter(h.anchor))))
       if(housing){
         builders.add(housing.id)
@@ -524,10 +573,10 @@ function simulateWork(world:World,dt:number){
     }
     if(working)continue
     const position=terrain.point(w.at)
-    const digging=(canDig?orders.filter(isDigOrder):[]).filter(o=>!o.waiting||permitted.has(o.id))
+    const digging=(canDig?orders.filter(isDigOrder):[]).filter(o=>!o.waiting||!manual&&permitted.has(o.id))
     const lead=digging.find(order=>{
       const tunnel=tunnels.get(order.id)
-      return tunnel&&tunnel.opened<tunnel.path.at(-1)!.distance&&!fronts.has(order.id)&&!blockers.get(order.id)?.length
+      return tunnel&&tunnel.opened<tunnel.path.at(-1)!.distance&&!fronts.has(order.id)&&(manual||!blockers.get(order.id)?.length)
         &&terrain.nearest(pointOn(tunnel.path,tunnel.opened),16,id=>routes.has(id))!==undefined
     })
     if(lead){
@@ -542,14 +591,23 @@ function simulateWork(world:World,dt:number){
       else move(w,stand,routes,'굴착면으로 이동')
       continue
     }
-    const rooms=digging.filter(o=>o.kind==='room').flatMap(o=>o.cells)
-    const room=rooms.find(id=>!markedRooms.has(id)&&!world.cells[id].room&&!oreAtCell(world,terrain,id).length
-      &&roomStand(terrain,id).some(at=>routes.has(at)))
-    if(room!==undefined){
+    const nextRoom=digging.filter(o=>o.kind==='room').flatMap(order=>order.cells.map(room=>({order,room})))
+      .find(({room})=>!markedRooms.has(room)&&!world.cells[room].room&&(manual||!oreAtCell(world,terrain,room).length)
+        &&roomStand(terrain,room).some(at=>routes.has(at)))
+    if(nextRoom){
+      const {order,room}=nextRoom
+      if(order.waiting&&!permitted.has(order.id))continue
       if(w.mining&&claims.get(w.mining.nav)===w)claims.delete(w.mining.nav)
       markedRooms.add(room)
       const stand=roomStand(terrain,room).filter(at=>routes.has(at)).sort((a,b)=>distance(position,terrain.point(a))-distance(position,terrain.point(b)))[0]
       if(w.at!==stand){move(w,stand,routes,'방 굴착면으로 이동');continue}
+      const obstruction=manual?oreAtCell(world,terrain,room):[]
+      if(obstruction.length){
+        order.blockedRoom=room
+        scout(world,terrain,obstruction,order)
+        w.status='광맥으로 굴착 중단'
+        continue
+      }
       const cell=world.cells[room]
       w.status='굴착 중 · 방'
       cell.roomProgress+=dt*digRate(yAt(room))*skill(world,w,position,cellCenter(room),false,-1)
