@@ -1,5 +1,5 @@
 import Phaser from 'phaser'
-import {cellSize as size,columns,rows,surface,origin,depot,idAt,xAt,yAt,oreColors,miningSite,miningTarget,terrainFor,ground,starterPassage,soilAt,type World} from './world.ts'
+import {cellSize as size,columns,rows,surface,origin,depot,idAt,xAt,yAt,oreColors,isDigOrder,miningSite,miningTarget,terrainFor,ground,starterPassage,soilAt,type World} from './world.ts'
 import {depositHit,depositLayout} from './deposits.ts'
 import {drawDeposit} from './deposit-art.ts'
 import {oreGround,oreUnits} from './ore-ground.ts'
@@ -227,8 +227,10 @@ export class MineMap extends Phaser.Scene {
   private drawPlans(world:World){
     const g=this.plans.clear()
     for(const order of world.orders){
+      if(!isDigOrder(order))continue
+      const color=order.paused?0x9b99a8:order.waiting?0xee9b78:0xffce82
       if(order.kind==='room'){
-        g.fillStyle(0xffce82,.18)
+        g.fillStyle(color,.18)
         for(const id of order.cells)if(!world.cells[id].room)g.fillRect(xAt(id)*size,yAt(id)*size,size,size)
         continue
       }
@@ -237,8 +239,8 @@ export class MineMap extends Phaser.Scene {
       if(tunnel.opened>=end)continue
       const length=end-tunnel.opened
       const tip=pointOn(tunnel.path,tunnel.opened)
-      g.fillStyle(0xf7c486,.8).fillCircle(tip.x,tip.y,4)
-      g.fillStyle(0xffcb83,.52)
+      g.fillStyle(color,.8).fillCircle(tip.x,tip.y,4)
+      g.fillStyle(color,.52)
       for(let offset=12;offset<length;offset+=12){
         const p=pointOn(tunnel.path,tunnel.opened+offset)
         g.fillCircle(p.x,p.y,1.8)
