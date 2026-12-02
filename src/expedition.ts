@@ -23,15 +23,35 @@ export const timeRemaining=(world:World)=>{
   const next=nextTribute(world)
   return Math.max(0,(next.day-1)*dayLength-world.time)
 }
-export function advanceClock(world:World,dt:number){
+export type TributeRequirement={name:string;required:number;available:number;missing:number}
+export type TributeReport={day:number;resources:TributeRequirement[]}
+export function tributeReport(world:World):TributeReport{
+  const due=nextTribute(world)
+  const resources=[
+    {name:'흙',required:due.soil,available:world.stock[soilResource]},
+    ...due.ingots.map((required,i)=>({name:ingotNames[i],required,available:world.ingots[i]})),
+  ].filter(item=>item.required>0).map(item=>({...item,missing:Math.max(0,item.required-item.available)}))
+  return {day:due.day,resources}
+}
+export function advanceClock(world:World,dt:number,simulate?:(elapsed:number)=>void){
   if(world.over)return false
-  const remaining=timeRemaining(world)
-  if(dt+1e-8>=remaining){
-    world.time=(nextTribute(world).day-1)*dayLength
-    world.over=true
-    return false
+  if(!Number.isFinite(dt)||dt<=0)return true
+  let left=dt
+  while(left>0){
+    const remaining=timeRemaining(world)
+    const reached=left+1e-8>=remaining
+    const elapsed=Math.min(left,remaining)
+    world.time=reached?Math.max(world.time,(nextTribute(world).day-1)*dayLength):world.time+elapsed
+    if(elapsed>0)simulate?.(elapsed)
+    if(!reached)return true
+    // Deliveries completed in the final simulation interval count at this deadline.
+    if(!payTribute(world)){
+      world.tributeFailure=tributeReport(world)
+      world.over=true
+      return false
+    }
+    left-=elapsed
   }
-  world.time+=dt
   return true
 }
 export function payTribute(world:World){

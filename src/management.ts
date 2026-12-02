@@ -25,13 +25,6 @@ function select(label:string,entries:[string,string][],value?:string){
   if(value!==undefined)input.value=value
   return input
 }
-function summaryPanel(label:string,open:boolean,change:(open:boolean)=>void){
-  const details=node('details',undefined,'group')
-  details.open=open
-  details.append(node('summary',label))
-  details.ontoggle=()=>change(details.open)
-  return details
-}
 const percent=(value:number)=>new Intl.NumberFormat('ko-KR',{maximumFractionDigits:1,signDisplay:'exceptZero'}).format(value*100)+'%'
 const displayName=(officer:Officer|undefined)=>officer?officer.name+' · '+rarities[officer.profile.rarity].name:'공석'
 const renamed=(current:string)=>window.prompt('이름을 입력하세요.',current)?.trim().slice(0,24)
@@ -69,63 +62,190 @@ export function management(api:{
 }){
   const {body,show,commit,feedback,remember}=api
   const world=api.world
-  const opened=new Set<number>([1,2])
+  const openedTeams=new Set<number>()
+  const openedPartMenus=new Set<number>()
+  let orgTransferOpen=false,orgPartAddOpen=false
+  let transferFrom='',transferTo='',transferCount='1'
   let officerId:number|undefined,cardId:number|undefined
   let rarity='all',duty='all'
   const markedCards=new Set<number>()
   let roomAnchor:number|undefined
 
   function org(){
+    const dialog=body.closest('dialog')
+    const returning=!!body.querySelector('.org-dashboard')
+    const scrollTop=returning?dialog?.scrollTop??0:0
+    const focused=document.activeElement instanceof HTMLElement?document.activeElement.dataset.orgFocus:undefined
     show('조직')
-    const w=world()
-    body.append(node('h3','일반 인부 '+w.workers.length+' / 정원 '+housingCapacity(w)),
-      node('p','미배치 '+teamSize(w,null)+'명 · 총괄 리더 '+displayName(officerAt(w,'leader'))))
-    const navigation=node('div',undefined,'row')
-    navigation.append(action('직책자 관리',officers),action('모집',recruitment),action('숙소',()=>housing()))
-    body.append(navigation)
-    const commands=node('div',undefined,'row')
-    for(const [role,label] of [['mine','광산'],['haul','운반'],['build','건설']] as const){
-      commands.append(action(label+' 파트 추가',()=>{
-        const name=renamed(label+'파트')
-        if(name){w.parts.push({id:w.serial++,name,role});opened.add(w.parts.at(-1)!.id);commit(org)}
-      }))
+    const w=world(), unassigned=teamSize(w,null)
+    const dashboard=node('section',undefined,'org-dashboard')
+    const counts=node('div',undefined,'org-overview')
+    const stat=(label:string,value:string,kind='')=>{
+      const item=node('div',undefined,'org-stat'+(kind?' '+kind:''))
+      item.append(node('span',label),node('strong',value))
+      return item
     }
-    body.append(commands)
-    const entries:[string,string][]=[['','미배치'],...w.teams.map(t=>[String(t.id),t.name] as [string,string])]
-    const transfer=node('div',undefined,'row')
-    const from=select('이동 출발 팀',entries),to=select('이동 도착 팀',entries)
+    const leader=officerAt(w,'leader')
+    const lead=stat('총괄 리더',leader?.name??'공석')
+    if(leader)lead.append(node('small',rarities[leader.profile.rarity].name))
+    counts.append(stat('일반 인부 / 정원',w.workers.length+' / '+housingCapacity(w)+'명'),stat('배치',w.workers.length-unassigned+'명'),
+      stat('미배치',unassigned+'명',unassigned?'org-unassigned':''),lead)
+    const navigation=node('div',undefined,'org-nav')
+    const switchTo=(render:()=>void)=>{render();dialog?.scrollTo(0,0)}
+    const toolToggle=(label:string,id:string,open:boolean,toggle:()=>void)=>{
+      const button=action(label,()=>{toggle();org()})
+      button.classList.toggle('org-tool-active',open)
+      button.setAttribute('aria-expanded',String(open))
+      button.setAttribute('aria-controls',id)
+      button.dataset.orgFocus=id
+      return button
+    }
+    navigation.append(action('직책자 관리',()=>switchTo(officers)),action('모집',()=>switchTo(recruitment)),action('숙소',()=>switchTo(housing)),
+      toolToggle('인원 이동','org-transfer-panel',orgTransferOpen,()=>{orgTransferOpen=!orgTransferOpen;orgPartAddOpen=false}),
+      toolToggle('파트 추가','org-add-panel',orgPartAddOpen,()=>{orgPartAddOpen=!orgPartAddOpen;orgTransferOpen=false}))
+    dashboard.append(counts,navigation)
+
+    const disclosure=(label:string,open:boolean,change:(value:boolean)=>void,kind:string)=>{
+      const detail=node('details',undefined,kind)
+      detail.open=open
+      const header=node('summary',label)
+      detail.append(header)
+      detail.ontoggle=()=>{if(detail.isConnected)change(detail.open)}
+      return {detail,header}
+    }
+    const labeled=(label:string,field:HTMLInputElement|HTMLSelectElement)=>{
+      const wrapper=node('label',undefined,'org-field')
+      wrapper.append(node('span',label),field)
+      return wrapper
+    }
+    const roles=[['mine','광산'],['haul','운반'],['build','건설']] as const
+    const roleLabels={mine:'광산',haul:'운반',build:'건설'}
+    const entries:[string,string][]=[['','미배치 ('+unassigned+'명)'],...w.parts.flatMap(part=>w.teams.filter(t=>t.part===part.id).map(t=>
+      [String(t.id),part.name+' / '+t.name+' ('+teamSize(w,t.id)+'명)'] as [string,string]))]
+    if(!entries.some(([id])=>id===transferFrom))transferFrom=''
+    if(!entries.some(([id])=>id===transferTo))transferTo=''
+    const from=select('보내는 팀',entries,transferFrom)
+    const to=select('받는 팀',entries,transferTo)
     const count=node('input')
-    count.type='number';count.min='1';count.max=String(teamLimit);count.value='1'
-    count.setAttribute('aria-label','이동 인원')
-    transfer.append(from,to,count,action('인원 이동',()=>{
-      if(moveWorkers(w,Number(from.value)||null,Number(to.value)||null,Number(count.value)))commit(org)
-      else feedback('출발 인원, 도착 팀과 팀 정원 20명을 확인하세요.')
+    count.type='number';count.min='1';count.inputMode='numeric';count.value=transferCount
+    const transfer=node('div',undefined,'org-transfer')
+    const hint=node('small',undefined,'org-transfer-hint')
+    const move=action('이동',()=>{
+      if(moveWorkers(w,Number(transferFrom)||null,Number(transferTo)||null,Number(transferCount)))commit(org)
+      else feedback('보내는 팀의 인원과 받는 팀의 빈자리를 확인하세요.')
+    })
+    move.dataset.orgFocus='move'
+    const refreshTransfer=()=>{
+      transferFrom=from.value;transferTo=to.value;transferCount=count.value
+      const source=teamSize(w,Number(from.value)||null)
+      const capacity=to.value?teamLimit-teamSize(w,Number(to.value)):source
+      const limit=from.value===to.value?0:Math.max(0,Math.min(source,capacity))
+      count.max=String(limit)
+      move.disabled=!Number.isSafeInteger(Number(count.value))||Number(count.value)<1||Number(count.value)>limit
+      hint.textContent=from.value===to.value?'서로 다른 팀을 선택하세요.':'최대 '+limit+'명 이동 가능'
+    }
+    from.onchange=refreshTransfer;to.onchange=refreshTransfer;count.oninput=refreshTransfer
+    refreshTransfer()
+    transfer.append(labeled('보내는 팀',from),labeled('받는 팀',to),labeled('인원',count),move,hint)
+    transfer.id='org-transfer-panel'
+    transfer.hidden=!orgTransferOpen
+    const addButtons=node('div',undefined,'org-add-part')
+    for(const [role,label] of roles)addButtons.append(action(label+' 파트',()=>{
+      const name=renamed(label+'파트')
+      if(name){w.parts.push({id:w.serial++,name,role});orgPartAddOpen=false;commit(org)}
     }))
-    body.append(transfer)
+    addButtons.id='org-add-panel'
+    addButtons.hidden=!orgPartAddOpen
+    dashboard.append(transfer,addButtons)
+
+    const hierarchy=node('div',undefined,'org-hierarchy')
+    if(!w.parts.length)hierarchy.append(node('p','아직 파트가 없습니다. 위의 ‘파트 추가’에서 시작하세요.','org-empty'))
     for(const part of w.parts){
       const teams=w.teams.filter(t=>t.part===part.id)
       const total=teams.reduce((sum,t)=>sum+teamSize(w,t.id),0)
-      const partPanel=summaryPanel(part.name+' '+total+'명 · '+displayName(officerAt(w,`part:${part.id}`)),opened.has(part.id),open=>open?opened.add(part.id):opened.delete(part.id))
-      const row=node('div',undefined,'row')
-      row.append(action('이름',()=>{const name=renamed(part.name);if(name){part.name=name;commit(org)}}),
-        action('팀 추가',()=>{const name=renamed('새 팀');if(name){w.teams.push({id:w.serial++,name,part:part.id,job:jobsFor(part.role)[0]});commit(org)}}),
-        action('파트 삭제',()=>{if(confirm('파트를 삭제하고 인부와 직책자를 미배치로 이동할까요?')&&removePart(w,part.id))commit(org)}))
-      partPanel.append(row)
+      const card=node('article',undefined,'org-part org-role-'+part.role)
+      const header=node('div',undefined,'org-part-head')
+      const title=node('div',undefined,'org-title')
+      const partLeader=officerAt(w,`part:${part.id}`)
+      title.append(node('span',roleLabels[part.role]+' 파트','org-role-label'),
+        node('h3',part.name),node('small','파트장 · '+displayName(partLeader)))
+      const countArea=node('div',undefined,'org-part-count')
+      countArea.append(node('strong',total+'명'),node('small',teams.length+'팀'))
+      header.append(title,countArea)
+      card.append(header)
+      const group=node('div',undefined,'org-teams')
+      if(!teams.length)group.append(node('p','등록된 팀 없음','org-empty'))
       for(const team of teams){
-        const members=teamSize(w,team.id)
-        const group=summaryPanel(team.name+' '+members+'/'+teamLimit+'명 · '+displayName(officerAt(w,`team:${team.id}`)),opened.has(team.id),open=>open?opened.add(team.id):opened.delete(team.id))
-        const job=select('작업 종류',jobsFor(part.role).map(id=>[id,jobNames[id]]),teamJob(w,team))
+        const members=teamSize(w,team.id),jobId=teamJob(w,team)??jobsFor(part.role)[0]
+        const leader=officerAt(w,`team:${team.id}`)
+        const {detail,header}=disclosure('',openedTeams.has(team.id),open=>open?openedTeams.add(team.id):openedTeams.delete(team.id),'org-team')
+        const title=node('span',undefined,'org-team-title')
+        title.append(node('strong',team.name),node('small',jobNames[jobId]))
+        const teamInfo=node('span',undefined,'org-team-info')
+        teamInfo.append(node('strong',members+' / '+teamLimit+'명'),node('small','팀장 · '+displayName(leader)))
+        header.dataset.orgFocus='team-'+team.id
+        header.append(title,teamInfo)
+        const job=select('작업 종류',jobsFor(part.role).map(id=>[id,jobNames[id]]),jobId)
+        job.disabled=jobsFor(part.role).length===1
+        job.dataset.orgFocus='job-'+team.id
         job.onchange=()=>{team.job=job.value as Job;commit(org)}
-        const actions=node('div',undefined,'row')
-        actions.append(job,action('+1 배정',()=>{if(moveWorkers(w,null,team.id,1))commit(org)},!teamSize(w,null)||members>=teamLimit),
-          action('−1 미배치',()=>{if(moveWorkers(w,team.id,null,1))commit(org)},!members),
-          action('이름',()=>{const name=renamed(team.name);if(name){team.name=name;commit(org)}}),
-          action('팀 삭제',()=>{if(confirm('소속 인부와 직책자를 미배치로 이동하고 팀 명령을 취소할까요?')&&removeTeam(w,team.id))commit(org)}))
-        group.append(actions)
-        partPanel.append(group)
+        const plus=action('+1 배치',()=>{if(moveWorkers(w,null,team.id,1))commit(org)},!unassigned||members>=teamLimit)
+        const minus=action('−1 미배치',()=>{if(moveWorkers(w,team.id,null,1))commit(org)},!members)
+        plus.dataset.orgFocus='plus-'+team.id
+        minus.dataset.orgFocus='minus-'+team.id
+        const manage=node('div',undefined,'org-team-manage')
+        const actions=node('div',undefined,'org-team-actions')
+        const renameTeam=action('이름 변경',()=>{const name=renamed(team.name);if(name){team.name=name;commit(org)}})
+        renameTeam.dataset.orgFocus='rename-'+team.id
+        const deleteTeam=action('팀 삭제',()=>{
+          if(confirm('소속 인부와 직책자를 미배치로 이동하고 팀 명령을 취소할까요?')&&removeTeam(w,team.id)){
+            openedTeams.delete(team.id);commit(org)
+          }
+        })
+        deleteTeam.classList.add('org-danger')
+        actions.append(plus,minus,renameTeam,deleteTeam)
+        if(job.disabled)manage.append(node('small','고정 작업 · '+jobNames[jobId]))
+        else manage.append(labeled('작업 종류',job))
+        manage.append(actions)
+        detail.append(manage)
+        group.append(detail)
       }
-      body.append(partPanel)
+      card.append(group)
+      const footer=node('div',undefined,'org-part-actions')
+      const createTeam=action('+ 팀 추가',()=>{
+        const name=renamed('새 팀')
+        if(name){
+          const id=w.serial++
+          w.teams.push({id,name,part:part.id,job:jobsFor(part.role)[0]})
+          openedTeams.add(id);commit(org)
+        }
+      })
+      createTeam.dataset.orgFocus='add-'+part.id
+      const {detail}=disclosure('파트 설정',openedPartMenus.has(part.id),open=>open?openedPartMenus.add(part.id):openedPartMenus.delete(part.id),'org-part-settings')
+      const partActions=node('div',undefined,'org-settings-actions')
+      const deletePart=action('파트 삭제',()=>{
+        if(confirm('파트를 삭제하고 인부와 직책자를 미배치로 이동할까요?')&&removePart(w,part.id)){
+          openedPartMenus.delete(part.id)
+          for(const t of teams)openedTeams.delete(t.id)
+          commit(org)
+        }
+      })
+      deletePart.classList.add('org-danger')
+      partActions.append(action('이름 변경',()=>{const name=renamed(part.name);if(name){part.name=name;commit(org)}}),deletePart)
+      detail.append(partActions)
+      footer.append(createTeam,detail)
+      card.append(footer)
+      hierarchy.append(card)
     }
+    dashboard.append(hierarchy)
+    body.append(dashboard)
+    if(returning&&focused){
+      const next=dashboard.querySelector<HTMLElement>('[data-org-focus="'+CSS.escape(focused)+'"]')
+      if(next?.matches(':disabled')&&next.closest('details')?.firstElementChild instanceof HTMLElement){
+        (next.closest('details')!.firstElementChild as HTMLElement).focus({preventScroll:true})
+      }else next?.focus({preventScroll:true})
+    }
+    dialog?.scrollTo(0,scrollTop)
   }
 
   function officers(){
@@ -323,6 +443,7 @@ export function management(api:{
   }
   function reset(){
     officerId=undefined;cardId=undefined;roomAnchor=undefined;rarity='all';duty='all';markedCards.clear()
+    openedTeams.clear();openedPartMenus.clear();orgTransferOpen=false;orgPartAddOpen=false;transferFrom='';transferTo='';transferCount='1'
   }
   return {org,officers,recruitment,housing,reset}
 }
