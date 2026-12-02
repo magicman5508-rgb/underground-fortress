@@ -2,8 +2,8 @@ import {surfaceChoices} from './facilities.ts'
 import {officerPortrait} from './officer-portrait.ts'
 import {options,rarities,train,trainingCost,resolveTraining,type Profile} from './recruit.ts'
 import {equipmentOptions,equip,ingotNames,materials,nextTribute,snapshot,type Legacy,type Pickaxe} from './expedition.ts'
-import {resources,soilResource,xAt,yAt,type World} from './world.ts'
-import {appoint,batchSizes,bestDuty,buildHousing,cardsMissing,comparisons,discardCards,dismiss,drawCards,hireWorkers,
+import {resources,soilResource,xAt,yAt,type World,type Role} from './world.ts'
+import {addPart,addTeam,changeTeamJob,nextPartName,nextTeamName,partPresets,shownTeamEffects,teamCategories,teamPresets,appoint,batchSizes,bestDuty,buildHousing,cardsMissing,comparisons,discardCards,dismiss,drawCards,hireWorkers,
   housingCapacity,housingFits,housingOccupancy,housingReady,housingTypes,jobNames,jobsFor,keepCard,moveWorkers,
   officerAt,optionActive,positionName,positions,profileEffect,removeHousing,removePart,removeTeam,reserveCount,
   reserveLimit,teamJob,teamLimit,teamSize,traitActive,workerCost,type Officer,type Position,type Job} from './organization.ts'
@@ -29,7 +29,6 @@ function select(label:string,entries:[string,string][],value?:string){
 }
 const percent=(value:number)=>new Intl.NumberFormat('ko-KR',{maximumFractionDigits:1,signDisplay:'exceptZero'}).format(value*100)+'%'
 const displayName=(officer:Officer|undefined)=>officer?officer.name+' · '+rarities[officer.profile.rarity].name:'공석'
-const renamed=(current:string)=>window.prompt('이름을 입력하세요.',current)?.trim().slice(0,24)
 const dutyLabel=(profile:Profile)=>{
   const duty=bestDuty(profile)
   return profileEffect(profile,duty.context)>0?duty.label:'현행 직무 보너스 없음'
@@ -84,10 +83,11 @@ export function management(api:{
   const world=api.world
   const openedTeams=new Set<number>()
   const openedPartMenus=new Set<number>()
+  let addingTeam:number|undefined
   let orgTransferOpen=false,orgPartAddOpen=false
   let transferFrom='',transferTo='',transferCount='1'
   let officerId:number|undefined,cardId:number|undefined
-  let rarity='all',duty='all',workerTeam='all',officerPage=0
+  let rarity='all',duty='all',officerPage=0
   let trainingSlot:number|null=null
   const markedCards=new Set<number>()
   let roomAnchor:number|undefined
@@ -121,7 +121,7 @@ export function management(api:{
       button.dataset.orgFocus=id
       return button
     }
-    navigation.append(action('인부 명부',()=>switchTo(workers)),action('직책자 관리',()=>switchTo(officers)),action('재훈련',()=>switchTo(retraining)),
+    navigation.append(action('직책자 명부',()=>switchTo(officers)),action('재훈련',()=>switchTo(retraining)),
       action('모집',()=>switchTo(recruitment)),action('숙소',()=>switchTo(housing)),
       toolToggle('인원 이동','org-transfer-panel',orgTransferOpen,()=>{orgTransferOpen=!orgTransferOpen;orgPartAddOpen=false}),
       toolToggle('파트 추가','org-add-panel',orgPartAddOpen,()=>{orgPartAddOpen=!orgPartAddOpen;orgTransferOpen=false}))
@@ -140,8 +140,6 @@ export function management(api:{
       wrapper.append(node('span',label),field)
       return wrapper
     }
-    const roles=[['mine','광산'],['haul','운반'],['build','건설']] as const
-    const roleLabels={mine:'광산',haul:'운반',build:'건설'}
     const entries:[string,string][]=[['','미배치 ('+unassigned+'명)'],...w.parts.flatMap(part=>w.teams.filter(t=>t.part===part.id).map(t=>
       [String(t.id),part.name+' / '+t.name+' ('+teamSize(w,t.id)+'명)'] as [string,string]))]
     if(!entries.some(([id])=>id===transferFrom))transferFrom=''
@@ -172,10 +170,16 @@ export function management(api:{
     transfer.id='org-transfer-panel'
     transfer.hidden=!orgTransferOpen
     const addButtons=node('div',undefined,'org-add-part')
-    for(const [role,label] of roles)addButtons.append(action(label+' 파트',()=>{
-      const name=renamed(label+'파트')
-      if(name){w.parts.push({id:w.serial++,name,role});orgPartAddOpen=false;commit(org)}
-    }))
+    const partType=select('파트 종류',Object.entries(partPresets).map(([role,label])=>[role,label+'파트']))
+    const createPart=action('',()=>{
+      if(addPart(w,partType.value as Role)){orgPartAddOpen=false;commit(org)}
+    },w.over)
+    function previewPart(){
+      createPart.textContent=nextPartName(w,partType.value as Role)+' 추가'
+    }
+    partType.onchange=previewPart
+    previewPart()
+    addButtons.append(labeled('파트 종류',partType),createPart)
     addButtons.id='org-add-panel'
     addButtons.hidden=!orgPartAddOpen
     dashboard.append(transfer,addButtons)
@@ -189,15 +193,33 @@ export function management(api:{
       const header=node('div',undefined,'org-part-head')
       const title=node('div',undefined,'org-title')
       const partLeader=officerAt(w,`part:${part.id}`)
-      title.append(node('span',roleLabels[part.role]+' 파트','org-role-label'),
-        node('h3',part.name),node('small','파트장 · '+displayName(partLeader)))
+      title.append(node('h3',part.name),node('small','파트장 · '+displayName(partLeader)))
       const countArea=node('div',undefined,'org-part-count')
       countArea.append(node('strong',total+'명'),node('small',teams.length+'팀'))
       header.append(title,countArea)
-      card.append(header)
+      const groups=teams.map(team=>({team,effects:shownTeamEffects(w,team)}))
+      type Effect=ReturnType<typeof shownTeamEffects>[number]
+      function renderEffects(effects:(Effect&{teamName?:string})[],summary:boolean){
+        const box=node('div',undefined,'org-effect'+(summary?' org-part-effect':''))
+        box.append(node('strong',summary&&teams.length>1?'직책자 효과 · 작업별 최고':'직책자 효과'))
+        if(!effects.length)box.append(node('small',teams.length?'현재 적용되는 효과 없음':'팀을 추가하면 효과를 볼 수 있어요.'))
+        else for(const effect of effects){
+          const item=node('small',undefined,'org-effect-line')
+          const measurement=effect.kind==='haul'?' +'+effect.extraLoad+'개/회':' 속도 '+percent(effect.bonus)
+          item.append(node('span',effect.label),node('b',measurement))
+          if(effect.teamName)item.title=effect.teamName
+          box.append(item)
+        }
+        return box
+      }
+      const highest=new Map<Effect['kind'],Effect&{teamName:string}>()
+      for(const {team,effects} of groups)for(const effect of effects){
+        if((highest.get(effect.kind)?.bonus??0)<effect.bonus)highest.set(effect.kind,{...effect,teamName:team.name})
+      }
+      card.append(header,renderEffects([...highest.values()],true))
       const group=node('div',undefined,'org-teams')
       if(!teams.length)group.append(node('p','등록된 팀 없음','org-empty'))
-      for(const team of teams){
+      for(const {team,effects} of groups){
         const members=teamSize(w,team.id),jobId=teamJob(w,team)??jobsFor(part.role)[0]
         const leader=officerAt(w,`team:${team.id}`)
         const {detail,header}=disclosure('',openedTeams.has(team.id),open=>open?openedTeams.add(team.id):openedTeams.delete(team.id),'org-team')
@@ -210,22 +232,21 @@ export function management(api:{
         const job=select('작업 종류',jobsFor(part.role).map(id=>[id,jobNames[id]]),jobId)
         job.disabled=jobsFor(part.role).length===1
         job.dataset.orgFocus='job-'+team.id
-        job.onchange=()=>{team.job=job.value as Job;commit(org)}
+        job.onchange=()=>{if(changeTeamJob(w,team,job.value as Job))commit(org)}
         const plus=action('+1 배치',()=>{if(moveWorkers(w,null,team.id,1))commit(org)},!unassigned||members>=teamLimit)
         const minus=action('−1 미배치',()=>{if(moveWorkers(w,team.id,null,1))commit(org)},!members)
         plus.dataset.orgFocus='plus-'+team.id
         minus.dataset.orgFocus='minus-'+team.id
         const manage=node('div',undefined,'org-team-manage')
         const actions=node('div',undefined,'org-team-actions')
-        const renameTeam=action('이름 변경',()=>{const name=renamed(team.name);if(name){team.name=name;commit(org)}})
-        renameTeam.dataset.orgFocus='rename-'+team.id
         const deleteTeam=action('팀 삭제',()=>{
           if(confirm('소속 인부와 직책자를 미배치로 이동하고 팀 명령을 취소할까요?')&&removeTeam(w,team.id)){
             openedTeams.delete(team.id);commit(org)
           }
         })
         deleteTeam.classList.add('org-danger')
-        actions.append(plus,minus,renameTeam,deleteTeam)
+        actions.append(plus,minus,deleteTeam)
+        manage.append(renderEffects(effects,false))
         if(job.disabled)manage.append(node('small','고정 작업 · '+jobNames[jobId]))
         else manage.append(labeled('작업 종류',job))
         if(part.role==='haul'){
@@ -245,15 +266,10 @@ export function management(api:{
       }
       card.append(group)
       const footer=node('div',undefined,'org-part-actions')
-      const createTeam=action('+ 팀 추가',()=>{
-        const name=renamed('새 팀')
-        if(name){
-          const id=w.serial++
-          w.teams.push({id,name,part:part.id,job:jobsFor(part.role)[0]})
-          openedTeams.add(id);commit(org)
-        }
-      })
+      const createTeam=action('+ 팀 추가',()=>{addingTeam=addingTeam===part.id?undefined:part.id;org()})
       createTeam.dataset.orgFocus='add-'+part.id
+      createTeam.setAttribute('aria-expanded',String(addingTeam===part.id))
+      createTeam.setAttribute('aria-controls','org-add-team-'+part.id)
       const {detail}=disclosure('파트 설정',openedPartMenus.has(part.id),open=>open?openedPartMenus.add(part.id):openedPartMenus.delete(part.id),'org-part-settings')
       const partActions=node('div',undefined,'org-settings-actions')
       const deletePart=action('파트 삭제',()=>{
@@ -264,9 +280,32 @@ export function management(api:{
         }
       })
       deletePart.classList.add('org-danger')
-      partActions.append(action('이름 변경',()=>{const name=renamed(part.name);if(name){part.name=name;commit(org)}}),deletePart)
+      partActions.append(deletePart)
       detail.append(partActions)
       footer.append(createTeam,detail)
+      if(addingTeam===part.id){
+        const form=node('div',undefined,'org-add-team')
+        form.id='org-add-team-'+part.id
+        const allowed=jobsFor(part.role)
+        const categories=teamCategories.filter(category=>category.jobs.some(job=>allowed.includes(job)))
+        const category=select('팀 분야',categories.map((kind,index)=>[String(index),kind.label]))
+        const specialty=select('세부 작업',[])
+        const add=action('',()=>{
+          const team=addTeam(w,part.id,specialty.value as Job)
+          if(team){addingTeam=undefined;openedTeams.add(team.id);commit(org)}
+        },w.over)
+        const previewTeam=()=>{add.textContent=nextTeamName(w,specialty.value as Job)+' 추가'}
+        const chooseSpecialty=()=>{
+          const jobs=categories[Number(category.value)].jobs.filter(job=>allowed.includes(job))
+          specialty.replaceChildren(...jobs.map(job=>new Option(teamPresets[job]+'팀',job)))
+          previewTeam()
+        }
+        category.onchange=chooseSpecialty
+        specialty.onchange=previewTeam
+        chooseSpecialty()
+        form.append(labeled('팀 분야',category),labeled('세부 작업',specialty),add)
+        footer.append(form)
+      }
       card.append(footer)
       hierarchy.append(card)
     }
@@ -282,11 +321,11 @@ export function management(api:{
   }
 
   const workforcePageSize=12
-  function workforcePage(label:string,active:'workers'|'officers'|'training'){
+  function workforcePage(label:string,active:'officers'|'training'){
     show(label)
     const board=node('section',undefined,'workforce-board')
     const navigation=node('div',undefined,'workforce-nav')
-    for(const [key,title,render] of [['workers','인부 명부',workers],['officers','직책자 관리',officers],['training','재훈련',retraining],['org','조직으로',org]] as const){
+    for(const [key,title,render] of [['officers','직책자 명부',officers],['training','재훈련',retraining],['org','조직으로',org]] as const){
       const button=action(title,()=>{render();body.closest('dialog')?.scrollTo(0,0)})
       if(key===active)button.setAttribute('aria-current','page')
       navigation.append(button)
@@ -302,66 +341,6 @@ export function management(api:{
     row.append(action('이전',()=>go(page-1),page===0),node('span',(page+1)+' / '+pages+'쪽'),action('다음',()=>go(page+1),page>=pages-1))
     return row
   }
-  function workers(){
-    const board=workforcePage('인부 명부','workers')
-    const w=world()
-    const teamMap=new Map(w.teams.map(team=>[team.id,team]))
-    const partMap=new Map(w.parts.map(part=>[part.id,part.name]))
-    const teamLabel=(team:typeof w.teams[number])=>[partMap.get(team.part),team.name].filter(Boolean).join(' / ')
-    if(workerTeam!=='all'&&workerTeam!==''&&!teamMap.has(Number(workerTeam)))workerTeam='all'
-    const members=new Map<string,typeof w.workers>()
-    for(const worker of w.workers){
-      const key=worker.team!==null&&teamMap.has(worker.team)?String(worker.team):''
-      const group=members.get(key)??[]
-      group.push(worker)
-      members.set(key,group)
-    }
-    const tools=node('div',undefined,'workforce-tools')
-    const options:[string,string][]=[['','미배치'],...w.teams.map(team=>[String(team.id),teamLabel(team)] as [string,string])]
-    const filter=select('소속 팀',[['all','전체 팀'],...options],workerTeam)
-    filter.onchange=()=>{workerTeam=filter.value;workers()}
-    tools.append(node('p','일반 인부 '+w.workers.length+'명 · 미배치 '+(members.get('')?.length??0)+'명'),filter)
-    board.append(tools)
-    const groups=node('div',undefined,'worker-groups')
-    const updates:Array<()=>void>=[]
-    for(const [key,label] of options){
-      if(workerTeam!=='all'&&workerTeam!==key)continue
-      const people=members.get(key)??[]
-      const detail=node('details',undefined,'worker-group')
-      detail.open=workerTeam===key
-      const summary=node('summary')
-      const info=node('span',undefined,'worker-group-title')
-      const job=teamJob(w,teamMap.get(Number(key)))
-      info.append(node('strong',label))
-      if(job)info.append(node('small',jobNames[job]))
-      summary.append(info,node('strong',people.length+'명','worker-group-count'))
-      detail.append(summary)
-      const list=node('ul',undefined,'worker-list')
-      for(const worker of people){
-        const row=node('li')
-        const status=node('span',undefined,'worker-status')
-        const updateStatus=()=>{
-          const value=!key&&!worker.load?'배치 대기':worker.status==='미배치'&&key?'작업 명령 대기':worker.status||'대기'
-          if(status.textContent!==value)status.textContent=value
-        }
-        updateStatus()
-        updates.push(()=>{if(detail.open)updateStatus()})
-        row.append(node('span',worker.name),status)
-        list.append(row)
-      }
-      detail.ontoggle=()=>{if(detail.open)for(const update of updates)update()}
-      detail.append(people.length?list:node('p','소속 인부가 없습니다.','workforce-empty'))
-      groups.append(detail)
-    }
-    board.append(groups)
-    if(updates.length){
-      const dialog=body.closest('dialog')
-      const statusTimer=window.setInterval(()=>{
-        if(!groups.isConnected||!dialog?.open){window.clearInterval(statusTimer);return}
-        for(const update of updates)update()
-      },500)
-    }
-  }
   function officerIdentity(w:World,officer:Officer){
     const tier=rarities[officer.profile.rarity]
     const info=node('span',undefined,'workforce-identity')
@@ -374,7 +353,7 @@ export function management(api:{
   }
 
   function officers(){
-    const board=workforcePage('직책자 관리','officers')
+    const board=workforcePage('직책자 명부','officers')
     const w=world()
     const filters=node('div',undefined,'workforce-tools')
     const tier=select('희귀도',[['all','모든 희귀도'],...rarities.map((r,i)=>[String(i),r.name] as [string,string])],rarity)
@@ -383,7 +362,7 @@ export function management(api:{
     const role=select('추천 직무',[['all','모든 직무'],...duties.map(d=>[d,d] as [string,string])],duty)
     tier.onchange=()=>{rarity=tier.value;officerPage=0;officers()}
     role.onchange=()=>{duty=role.value;officerPage=0;officers()}
-    filters.append(node('p','예비 직책자 '+reserveCount(w)+' / '+reserveLimit+'명'),tier,role,action('모집',()=>{recruitment();body.closest('dialog')?.scrollTo(0,0)}))
+    filters.append(node('p','전체 '+w.officers.length+'명 · 임명 '+(w.officers.length-reserveCount(w))+'명 · 예비 '+reserveCount(w)+' / '+reserveLimit+'명'),tier,role,action('모집',()=>{recruitment();body.closest('dialog')?.scrollTo(0,0)}))
     board.append(filters)
     const available=w.officers.filter(o=>(rarity==='all'||Number(rarity)===o.profile.rarity)&&(duty==='all'||dutyLabel(o.profile)===duty))
     const currentIndex=available.findIndex(o=>o.id===officerId)
@@ -632,8 +611,8 @@ export function management(api:{
   }
   function reset(){
     officerId=undefined;cardId=undefined;roomAnchor=undefined;rarity='all';duty='all';markedCards.clear()
-    workerTeam='all';officerPage=0;trainingSlot=null
+    addingTeam=undefined;officerPage=0;trainingSlot=null
     openedTeams.clear();openedPartMenus.clear();orgTransferOpen=false;orgPartAddOpen=false;transferFrom='';transferTo='';transferCount='1'
   }
-  return {org,workers,officers,retraining,recruitment,housing,reset}
+  return {org,officers,retraining,recruitment,housing,reset}
 }

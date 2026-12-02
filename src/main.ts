@@ -1,11 +1,12 @@
 /// <reference types="vite/client" />
+import {teamJob} from './organization.ts'
 import Phaser from 'phaser'
 import {MineMap,type Mode} from './map.ts'
 import {addBoreOrder,addMineOrder,addRoom,addTunnel,cancelOrder,isDigOrder,setOrderPaused,setOrderTarget,columns,rows,createWorld,miningSite,roomAllowed,tunnelAllowed,prices,resources,sellResource,storageCaps,stockLimit,takeOreDiscoveries,tick,xAt,yAt,surface,type World} from './world.ts'
 import {options,rarities} from './recruit.ts'
 import {buildAltar,craft,currentDay,hasRelic,ingotNames,legacyKey,materials,nextTribute,payTribute,relics,resurrect,setRelic,smelt,snapshot,roundDayLength,timeRemaining,tributeReport,tributeWarning,type Legacy,type TributeReport} from './expedition.ts'
 import {soilResource as buildingSoilResource} from './world.ts'
-import {availableForgePlots,buildForge,forgeBuildSeconds,forgeCost,forgeLoad,forgeReady,ingotSeconds,queueLimit} from './facilities.ts'
+import {availableForgePlots,buildForge,forgeWidth,forgeBuildSeconds,forgeCost,forgeLoad,forgeReady,ingotSeconds,queueLimit} from './facilities.ts'
 import {backupKey,readBackup,readGame,writeRound} from './save.ts'
 import {management,pickDetail,pickTitle} from './management.ts'
 import './style.css'
@@ -28,6 +29,7 @@ function remember(entry:Legacy){
 }
 let speed=1, paused=false, notice=0
 let selectedDeposit:number|null=null
+let forgePlots:number[]=[],forgePlot:number|undefined
 const panel=el<HTMLDialogElement>('panel')
 const body=el('panel-body')
 const message=(text:string)=>{
@@ -59,14 +61,14 @@ const scene=new MineMap(()=>world,()=>{
   const show=scene.hasDraft
   if(show&&el('confirm').hidden){
     const select=el<HTMLSelectElement>('target')
-    select.replaceChildren(new Option('모든 광산팀','all'))
-    for(const team of world.teams.filter(t=>world.parts.some(p=>p.id===t.part&&p.role==='mine'))) select.add(new Option(team.name,'t'+team.id))
+    select.replaceChildren(new Option('모든 굴착 가능 팀','all'))
+    for(const team of world.teams.filter(t=>['mixed','dig'].includes(teamJob(world,t)??''))) select.add(new Option(team.name,'t'+team.id))
   }
   el('confirm').hidden=!show
-},selectDeposit,anchor=>manage.housing(anchor),forge)
+},selectDeposit,anchor=>manage.housing(anchor),forge,anchor=>selectForgePlot(anchor))
 new Phaser.Game({type:Phaser.AUTO,parent:'canvas',scene,scale:{mode:Phaser.Scale.RESIZE},render:{antialias:true,pixelArt:false},backgroundColor:'#9bb5bd',audio:{noAudio:true}})
 for(const mode of ['pan','dig','room'] as Mode[]) el(mode).onclick=()=>{
-  scene.mode=mode;scene.clearDraft()
+  leaveForgePlacement();scene.mode=mode;scene.clearDraft()
   if(mode!=='pan')selectDeposit(null)
   for(const name of ['pan','dig','room'])el(name).classList.toggle('active',mode===name)
   if(mode!=='pan')message(mode==='dig'?'열린 곳에서 시작해 터널을 그리세요.':'열린 곳과 맞닿게 직사각형을 그리세요.')
@@ -108,6 +110,7 @@ function button(text:string,action:()=>void,kind?:string) {
   return b
 }
 function show(title:string){
+  leaveForgePlacement()
   el('panel-title').textContent=title
   el('close').hidden=world.over
   body.replaceChildren()
@@ -134,28 +137,68 @@ function market(){
     row.append(make('span',resources[i]+' '+world.stock[i]+' / '+storageCaps[i]),one,all);body.append(row)
   }
 }
+function leaveForgePlacement(){
+  if(forgePlot===undefined)return
+  forgePlot=undefined
+  forgePlots=[]
+  scene.clearForgePreview()
+  el('forge-placement').hidden=true
+  el('app').classList.remove('placing-forge')
+}
+function refreshForgePlacement(){
+  if(forgePlot===undefined)return
+  const index=forgePlots.indexOf(forgePlot)
+  el('forge-place-prev').toggleAttribute('disabled',index<=0)
+  el('forge-place-next').toggleAttribute('disabled',index>=forgePlots.length-1)
+  const ready=world.stock[buildingSoilResource]>=forgeCost.soil&&world.stock[4]>=forgeCost.stone&&world.coins>=forgeCost.coins
+  el('forge-place-apply').toggleAttribute('disabled',world.over||!ready)
+  const status=el('forge-place-status')
+  const label='선택 부지 '+(xAt(forgePlot)+1)+'–'+(xAt(forgePlot)+forgeWidth)+'번'+(ready?'':' · 자재 부족')
+  if(status.textContent!==label)status.textContent=label
+}
+function selectForgePlot(anchor:number,center=false){
+  if(!forgePlots.includes(anchor))return
+  forgePlot=anchor
+  scene.previewForge(forgePlots,anchor,center)
+  refreshForgePlacement()
+}
+function startForgePlacement(){
+  const plots=availableForgePlots(world)
+  if(world.over||world.forge||!plots.length){feedback('제련소를 놓을 지상 공간이 없습니다.');return}
+  el('pan').click()
+  selectDeposit(null)
+  panel.close()
+  forgePlots=plots.slice().sort((a,b)=>a-b)
+  selectForgePlot(plots[0],true)
+  el('app').classList.add('placing-forge')
+  el('forge-placement').hidden=false
+  el('forge-place-status').focus({preventScroll:true})
+}
+el('forge-place-prev').onclick=()=>selectForgePlot(forgePlots[forgePlots.indexOf(forgePlot!)-1],true)
+el('forge-place-next').onclick=()=>selectForgePlot(forgePlots[forgePlots.indexOf(forgePlot!)+1],true)
+el('forge-place-cancel').onclick=forge
+el('forge-place-apply').onclick=()=>{
+  const anchor=forgePlot
+  if(anchor!==undefined&&buildForge(world,anchor)){
+    leaveForgePlacement()
+    persist()
+    hud()
+    message('지상에 제련소 건설 명령을 등록했습니다.')
+  }else message('빈 지상 부지와 건설 자재를 확인하세요.')
+}
 function forge(){
   show('제련소와 대장간')
   const surfaceForge=world.rulesVersion===2
   const facility=world.forge
   if(surfaceForge&&!facility){
     body.append(make('p','주괴를 만들려면 지상에 제련소를 먼저 지으세요.'))
-    const plots=availableForgePlots(world),plot=make('select')
-    plot.setAttribute('aria-label','제련소 지상 부지')
-    for(const anchor of plots)plot.add(new Option('부지 '+(xAt(anchor)+1)+'번',String(anchor)))
-    if(!plots.length)plot.add(new Option('빈 지상 부지가 없습니다.',''))
-    const plan=button('제련소 건설 명령',()=>{
-      if(buildForge(world,Number(plot.value)))commit(forge)
-      else feedback('빈 지상 부지와 건설 자재를 확인하세요.')
-    },'primary')
-    const row=make('div',undefined,'row')
-    row.append(plot,plan)
+    const pick=button('지도에서 부지 선택',startForgePlacement,'primary')
     const stock=make('small')
-    body.append(stock,row,make('small','굴착·채굴·시공팀 또는 건설팀이 시공합니다.'))
+    body.append(stock,pick,make('small','지도에서 빈 부지를 누르면 제련소가 들어갈 두 칸을 미리 볼 수 있습니다.'))
     const refresh=()=>{
       if(!stock.isConnected||!panel.open)return
       stock.textContent='필요 / 보유 · 흙 '+forgeCost.soil+' / '+world.stock[buildingSoilResource]+' · 석재 '+forgeCost.stone+' / '+world.stock[4]+' · '+forgeCost.coins+' / '+world.coins+' G'
-      plan.disabled=!plots.length||world.stock[buildingSoilResource]<forgeCost.soil||world.stock[4]<forgeCost.stone||world.coins<forgeCost.coins
+      pick.disabled=!availableForgePlots(world).length
       setTimeout(refresh,300)
     }
     refresh()
@@ -536,6 +579,7 @@ function refreshOreNotice(){
   persist()
 }
 function hud(){
+  refreshForgePlacement()
   refreshOreNotice()
   if(panel.open&&el('panel-title').textContent==='작업 명령'&&workSignature!==workState())workOrders()
   depositInfo()

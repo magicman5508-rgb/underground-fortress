@@ -1,5 +1,5 @@
 import {advanceSmelting,forgeBuildSeconds,forgeReady,type Forge} from './facilities.ts'
-import {crowdFactor,efficiency,founder,housingReady,housingTypes,hireWorkers,oreJobs,teamJob,type Candidate,type Housing,type Job,type Officer,type WorkContext} from './organization.ts'
+import {crowdFactor,efficiency,haulCapacity,founder,housingReady,housingTypes,hireWorkers,oreJobs,teamJob,type Candidate,type Housing,type Job,type Officer,type WorkContext} from './organization.ts'
 import {generateVeins,type Vein} from './geology.ts'
 import {balanceOreReserves,oreAhead,oreGround,oreUnits,solidOre} from './ore-ground.ts'
 import {Terrain,gridStep} from './terrain.ts'
@@ -26,7 +26,7 @@ export function sellResource(world:World,type:number,count:number){
   world.coins+=count*prices[type]
   return true
 }
-type Role='mine'|'haul'|'build'
+export type Role='mine'|'dig'|'haul'|'build'
 export type Cell={room:boolean;vein:number|null;site:number|null;pile:number[];roomProgress:number}
 export type Part={id:number;name:string;role:Role}
 export type Team={id:number;name:string;part:number;job?:Job;haulPriority?:number}
@@ -37,6 +37,12 @@ export type MineOrder=Work&{kind:'mine';vein:number}
 export type BoreOrder=Work&{kind:'bore';digId:number;approvedVeins?:number[]}
 export type Order=DigOrder|MineOrder|BoreOrder
 export const isDigOrder=(order:Order):order is DigOrder=>order.kind==='tunnel'||order.kind==='room'
+export function digPlanState(order:DigOrder,bore:undefined|Work){
+  // A stopped excavation is still available in Work, but its unapproved
+  // extension is not an active map plan. Canceling a bore removes that plan.
+  if(order.waiting&&!bore)return undefined
+  return order.paused||bore?.paused?'paused':order.waiting?'boring':'digging'
+}
 export const oreProductionSeconds=25
 export const orePileCapacity=8
 export type World={
@@ -375,7 +381,7 @@ function haul(world:World,terrain:Terrain,w:Worker,routes:Map<number,number>,pil
   if(!pickup){w.status='수거할 적치물 없음';return}
   const {cell,site,type}=pickup
   if(site!==w.at){move(w,site,routes,'적치장으로 이동');return}
-  const amount=Math.min(space[type],cell.pile[type],Math.round(6*effective(world,w.team,{kind:'haul',ore:type})*(hasRelic(world,0)?1.5:1)))
+  const amount=Math.min(space[type],cell.pile[type],haulCapacity(world,effective(world,w.team,{kind:'haul',ore:type})))
   cell.pile[type]-=amount
   incoming[type]+=amount
   w.load={type,count:amount}

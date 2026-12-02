@@ -1,7 +1,7 @@
 import {forgeReady,forgeWidth} from './facilities.ts'
 import {housingCells,housingReady,housingTypes} from './organization.ts'
 import Phaser from 'phaser'
-import {cellSize as size,columns,rows,surface,origin,depot,idAt,xAt,yAt,oreColors,isDigOrder,miningSite,miningTarget,terrainFor,ground,starterPassage,soilAt,type World} from './world.ts'
+import {cellSize as size,columns,rows,surface,origin,depot,idAt,xAt,yAt,oreColors,isDigOrder,digPlanState,miningSite,miningTarget,terrainFor,ground,starterPassage,soilAt,type World} from './world.ts'
 import {depositHit,depositLayout} from './deposits.ts'
 import {drawDeposit} from './deposit-art.ts'
 import {oreGround,oreUnits} from './ore-ground.ts'
@@ -29,7 +29,8 @@ export class MineMap extends Phaser.Scene {
   private terrainKey=''
   private depositKey=''
   private lastWorld?:World
-  constructor(private world:()=>World,private changed:()=>void,private selectDeposit:(id:number|null)=>void,private inspectHousing:(anchor:number)=>void,private inspectForge:()=>void=()=>{}){super('mine')}
+  private forgePreview?:{plots:ReadonlySet<number>;selected:number}
+  constructor(private world:()=>World,private changed:()=>void,private selectDeposit:(id:number|null)=>void,private inspectHousing:(anchor:number)=>void,private inspectForge:()=>void=()=>{},private chooseForgePlot:(anchor:number)=>void=()=>{}){super('mine')}
   create(){
     this.terrain=this.add.graphics()
     this.excavation=this.add.graphics()
@@ -84,6 +85,13 @@ export class MineMap extends Phaser.Scene {
       if(inside&&this.mode==='pan'&&this.tapStart&&this.fingers.size===1&&distance(this.tapStart,p)<8){
         const world=this.world()
         const point=this.worldPoint(p)
+        if(this.forgePreview){
+          const anchor=idAt(Math.floor(point.x/size),surface)
+          if(point.y>=ground-75&&point.y<=ground+16&&this.forgePreview.plots.has(anchor))this.chooseForgePlot(anchor)
+          this.tapStart=null
+          this.fingers.delete(p.id)
+          return
+        }
         const forge=world.forge
         if(forge&&this.hitsSurface(point,forge.anchor,forgeWidth,1)){
           this.inspectForge();this.tapStart=null;this.fingers.delete(p.id);return
@@ -110,6 +118,17 @@ export class MineMap extends Phaser.Scene {
     this.input.on('wheel',(p:Phaser.Input.Pointer,_items:unknown,_dx:number,dy:number)=>this.zoom(dy>0?-.13:.15,p.x,p.y))
   }
   resetView(){this.cameras.main.centerOn(22*size,8.4*size);this.zoom(0)}
+  previewForge(plots:number[],selected:number,center=false){
+    this.forgePreview={plots:new Set(plots),selected}
+    if(center){
+      const camera=this.cameras.main
+      if(!camera)return
+      camera.setZoom(Phaser.Math.Clamp(camera.zoom,.9,1.2))
+      camera.centerOn((xAt(selected)+forgeWidth/2)*size,ground-4)
+      this.constrain()
+    }
+  }
+  clearForgePreview(){this.forgePreview=undefined}
   clearDraft(){
     this.draft=[];this.roomDraft=[];this.planned=[];this.anchor=null;this.drawingPointer=null
     this.changed()
@@ -268,7 +287,10 @@ export class MineMap extends Phaser.Scene {
     }
     for(const order of world.orders){
       if(!isDigOrder(order))continue
-      const color=order.paused?0x9b99a8:order.waiting?0xee9b78:0xffce82
+      const bore=order.waiting?world.orders.find(o=>o.kind==='bore'&&o.digId===order.id):undefined
+      const state=digPlanState(order,bore)
+      if(!state)continue
+      const color=state==='paused'?0x9b99a8:state==='boring'?0xee9b78:0xffce82
       if(order.kind==='room'){
         g.fillStyle(color,.18)
         for(const id of order.cells)if(!world.cells[id].room)g.fillRect(xAt(id)*size,yAt(id)*size,size,size)
@@ -285,6 +307,19 @@ export class MineMap extends Phaser.Scene {
         const p=pointOn(tunnel.path,tunnel.opened+offset)
         g.fillCircle(p.x,p.y,1.8)
       }
+    }
+    if(this.forgePreview){
+      const {plots,selected}=this.forgePreview
+      for(const anchor of plots){
+        const x=xAt(anchor)*size
+        g.fillStyle(0x18382e,.92).fillRoundedRect(x+2,ground-27,size-4,23,4)
+        g.lineStyle(1,0x9debd0,1).strokeRoundedRect(x+2,ground-27,size-4,23,4)
+        g.fillStyle(0xc4fae9,1).fillTriangle(x+size/2,ground-8,x+size/2-4,ground-16,x+size/2+4,ground-16)
+      }
+      const x=xAt(selected)*size,width=forgeWidth*size
+      g.fillStyle(0xffd18a,.2).fillRoundedRect(x+1,ground-43,width-2,42,5)
+      g.lineStyle(3,0xffdf9e,1).strokeRoundedRect(x+1,ground-43,width-2,42,5)
+      g.fillStyle(0xffdf9e,1).fillTriangle(x+size/2,ground-3,x+size/2-6,ground-13,x+size/2+6,ground-13)
     }
     if(this.mode==='dig'&&this.planned.length){
       const points=this.planned

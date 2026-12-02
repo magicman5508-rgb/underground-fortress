@@ -1,7 +1,7 @@
 import {hasRelic,pickaxeBonus} from './expedition.ts'
 import {recruit,type Profile} from './recruit.ts'
 import {surfaceFits} from './facilities.ts'
-import {addWorker,cancelOrder,soilResource,xAt,yAt,idAt,columns,rows,type World,type Worker,type Team} from './world.ts'
+import {addWorker,cancelOrder,soilResource,xAt,yAt,idAt,columns,rows,type World,type Worker,type Team,type Part,type Role} from './world.ts'
 
 export const teamLimit=20
 export const reserveLimit=3
@@ -27,8 +27,8 @@ export function founder(id:number):Officer{
     profile:{rarity:0,perks:[{id:0,value:5},{id:8,value:8},{id:17,value:8},{id:31,value:5},{id:56,value:5}],traits:[],slot:null,attempts:0,pending:null}}
 }
 export function positions(world:World):{id:Position;name:string}[]{
-  return [{id:'leader',name:'총괄 리더'},...world.parts.map(p=>({id:`part:${p.id}` as const,name:p.name+' 파트장'})),
-    ...world.teams.map(t=>({id:`team:${t.id}` as const,name:t.name+' 팀장'}))]
+  return [{id:'leader',name:'총괄 리더'},...world.parts.map(p=>({id:`part:${p.id}` as const,name:p.name+' · 파트장'})),
+    ...world.teams.map(t=>({id:`team:${t.id}` as const,name:t.name+' · 팀장'}))]
 }
 export const officerAt=(world:World,position:Position)=>world.officers.find(o=>o.position===position)
 export const positionName=(world:World,position:Position|null)=>positions(world).find(p=>p.id===position)?.name??'미임명'
@@ -90,7 +90,51 @@ export function discardCards(world:World,ids:number[]){
   return count!==world.cards.length
 }
 
-export const jobsFor=(role:string):Job[]=>role==='haul'?['haul']:role==='build'?['build']:['mixed','dig','mine','iron','copper','gold','coal','build']
+export const jobsFor=(role:string):Job[]=>role==='haul'?['haul']:role==='build'?['build']:role==='dig'?['dig']:['mixed','dig','mine','iron','copper','gold','coal','build']
+export const partPresets:Record<Role,string>={mine:'광산',dig:'터널굴착',haul:'운반',build:'건설'}
+export const teamPresets:Record<Job,string>={mixed:'종합작업',dig:'터널굴착',mine:'일반채굴',iron:'철광채굴',
+  copper:'구리광채굴',gold:'금광채굴',coal:'석탄채굴',haul:'운반',build:'시설건설'}
+export const teamCategories:{label:string;jobs:Job[]}[]=[
+  {label:'종합',jobs:['mixed']},{label:'터널',jobs:['dig']},
+  {label:'채굴',jobs:['mine','gold','iron','copper','coal']},
+  {label:'운반',jobs:['haul']},{label:'건설',jobs:['build']},
+]
+function letter(index:number):string{
+  return (index<26?'':letter(Math.floor(index/26)-1))+String.fromCharCode(65+index%26)
+}
+function availableName(names:Iterable<string>,format:(index:number)=>string){
+  const taken=new Set(names)
+  let index=0
+  while(taken.has(format(index)))index++
+  return format(index)
+}
+export function nextPartName(world:World,role:Role){
+  const prefix=partPresets[role]
+  return availableName(world.parts.map(p=>p.name),index=>prefix+(index?' '+letter(index):'')+'파트')
+}
+export function nextTeamName(world:World,job:Job){
+  return availableName(world.teams.map(t=>t.name),index=>teamPresets[job]+' '+letter(index)+'팀')
+}
+export function addPart(world:World,role:Role){
+  if(world.over||!Object.hasOwn(partPresets,role))return undefined
+  const part:Part={id:world.serial++,name:nextPartName(world,role),role}
+  world.parts.push(part)
+  return part
+}
+export function addTeam(world:World,partId:number,job:Job){
+  const part=world.parts.find(p=>p.id===partId)
+  if(world.over||!part||!jobsFor(part.role).includes(job))return undefined
+  const team:Team={id:world.serial++,part:partId,name:nextTeamName(world,job),job}
+  world.teams.push(team)
+  return team
+}
+export function changeTeamJob(world:World,team:Team,job:Job){
+  const part=world.parts.find(p=>p.id===team.part)
+  if(world.over||!world.teams.includes(team)||!part||!jobsFor(part.role).includes(job)||teamJob(world,team)===job)return false
+  team.name=nextTeamName(world,job)
+  team.job=job
+  return true
+}
 export function teamJob(world:World,team:Team|undefined):Job|undefined{
   const part=world.parts.find(p=>p.id===team?.part)
   return !part?undefined:team?.job??jobsFor(part.role)[0]
@@ -251,6 +295,25 @@ export function efficiency(world:World,team:number|null,context:WorkContext,repl
   return 1+Math.min(organizationCap,work)
 }
 
+// Shared rounding and base capacity for the simulation, comparisons and visible effects.
+export const haulCapacity=(world:World,multiplier=1)=>Math.round((hasRelic(world,0)?9:6)*multiplier)
+
+export function shownTeamEffects(world:World,team:Team){
+  const job=teamJob(world,team)
+  if(!job)return []
+  const best=new Map<WorkContext['kind'],{label:string;kind:WorkContext['kind'];bonus:number;extraLoad?:number}>()
+  for(const {label,context} of samples){
+    const {kind,loaded}=context
+    if(!matchDuty(job,context)||kind==='move'&&loaded&&job!=='haul')continue
+    const value=efficiency(world,team.id,context)
+    const extraLoad=kind==='haul'?haulCapacity(world,value)-haulCapacity(world):undefined
+    const bonus=kind==='haul'?extraLoad!/haulCapacity(world):value-1
+    if(bonus<.0005||bonus<=(best.get(kind)?.bonus??0))continue
+    best.set(kind,{label,kind,bonus,extraLoad})
+  }
+  return [...best.values()]
+}
+
 export function comparisons(world:World,candidate:Candidate){
   const officer:Officer={...candidate,position:null,locked:false,legacy:false,pickaxe:null}
   return positions(world).flatMap(slot=>{
@@ -259,8 +322,7 @@ export function comparisons(world:World,candidate:Candidate){
     const rows=teams.flatMap(team=>samples.filter(duty=>matchDuty(teamJob(world,team),duty.context)).map(duty=>{
       const normalize=(value:number)=>{
         if(duty.context.kind!=='haul')return value
-        const base=hasRelic(world,0)?9:6
-        return Math.round(base*value)/base
+        return haulCapacity(world,value)/haulCapacity(world)
       }
       const before=normalize(efficiency(world,team.id,duty.context))
       const after=normalize(efficiency(world,team.id,duty.context,{position:slot.id,officer}))
