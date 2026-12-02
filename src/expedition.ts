@@ -1,6 +1,7 @@
 import type {Profile, Perk} from './recruit.ts'
 import {rarities} from './recruit.ts'
-import {addWorker,soilResource,type World,type Worker} from './world.ts'
+import {soilResource,type World} from './world.ts'
+import {newOfficer,reserveCount,reserveLimit,type Officer} from './organization.ts'
 
 export const dayLength=60
 export const tributeSchedule=[
@@ -52,8 +53,8 @@ export function smelt(world:World,type:number,count:number){
 }
 
 export type Legacy={name:string;profile:Profile}
-export const legacyKey='underground-fortress-legacy-v2'
-export function snapshot(worker:Worker):Legacy {
+export const legacyKey='underground-fortress-legacy-v7'
+export function snapshot(worker:Officer):Legacy {
   const profile=structuredClone(worker.profile)
   profile.pending=null
   return {name:worker.name,profile}
@@ -66,11 +67,10 @@ export function buildAltar(world:World){
   return true
 }
 export function resurrect(world:World,legacy:Legacy|null){
-  if(world.over||!world.altar||world.revived||!legacy||world.ingots[2]<1||world.coins<20)return false
+  if(world.over||!world.altar||world.revived||!legacy||world.ingots[2]<1||world.coins<20||reserveCount(world)>=reserveLimit)return false
   world.ingots[2]--
   world.coins-=20
-  const worker=addWorker(world,null,structuredClone(legacy.profile),legacy.name)
-  worker.legacy=true
+  newOfficer(world,legacy.name,structuredClone(legacy.profile),true)
   world.revived=true
   return true
 }
@@ -107,13 +107,13 @@ export function craft(world:World,material:number,random=Math.random){
   world.pickaxes.push(rollPickaxe(world.serial++,material,random))
   return true
 }
-export function equip(world:World,worker:Worker,id:number|null){
-  if(world.over||!world.workers.includes(worker))return false
-  if(id!==null&&(!world.pickaxes.some(p=>p.id===id)||world.workers.some(w=>w!==worker&&w.pickaxe===id)))return false
+export function equip(world:World,worker:Officer,id:number|null){
+  if(world.over||!world.officers.includes(worker))return false
+  if(id!==null&&(!world.pickaxes.some(p=>p.id===id)||world.officers.some(w=>w!==worker&&w.pickaxe===id)))return false
   worker.pickaxe=id
   return true
 }
-export function pickaxeBonus(world:World,worker:Worker,digging:boolean,ore:number,hard:boolean,deep:boolean){
+export function pickaxeBonus(world:World,worker:Officer,digging:boolean,ore:number,hard:boolean,deep:boolean){
   const pickaxe=world.pickaxes.find(p=>p.id===worker.pickaxe)
   if(!pickaxe)return 1
   return materials[pickaxe.material].power*(1+pickaxe.perks.reduce((sum,perk)=>{

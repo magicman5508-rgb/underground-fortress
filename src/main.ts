@@ -1,10 +1,11 @@
 /// <reference types="vite/client" />
 import Phaser from 'phaser'
 import {MineMap,type Mode} from './map.ts'
-import {addBoreOrder,addMineOrder,addRoom,addTunnel,cancelOrder,isDigOrder,setOrderPaused,columns,rows,createWorld,hire,miningSite,roomAllowed,tunnelAllowed,prices,resources,roleOf,soilResource,storageCaps,stockLimit,tick,xAt,yAt,surface,type World} from './world.ts'
-import {options,rarities,recommendation,resolveTraining,train,trainingCost} from './recruit.ts'
-import {buildAltar,craft,currentDay,dayLength,equip,equipmentOptions,hasRelic,ingotNames,legacyKey,materials,nextTribute,payTribute,relics,resurrect,setRelic,smelt,snapshot,timeRemaining,type Legacy,type Pickaxe} from './expedition.ts'
-import {backupKey,v5SaveKey,previousSaveKey,readBackup,readGame,writeRound} from './save.ts'
+import {addBoreOrder,addMineOrder,addRoom,addTunnel,cancelOrder,isDigOrder,setOrderPaused,setOrderTarget,columns,rows,createWorld,miningSite,roomAllowed,tunnelAllowed,prices,resources,sellResource,soilResource,storageCaps,stockLimit,tick,xAt,yAt,surface,type World} from './world.ts'
+import {options,rarities} from './recruit.ts'
+import {buildAltar,craft,currentDay,dayLength,hasRelic,ingotNames,legacyKey,materials,nextTribute,payTribute,relics,resurrect,setRelic,smelt,snapshot,timeRemaining,type Legacy} from './expedition.ts'
+import {backupKey,readBackup,readGame,writeRound} from './save.ts'
+import {management,pickDetail,pickTitle} from './management.ts'
 import './style.css'
 
 const el=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T
@@ -23,7 +24,6 @@ function remember(entry:Legacy){
 }
 let speed=1, paused=false, notice=0
 let selectedDeposit:number|null=null
-let selected:number|undefined=world.workers[0]?.id
 const panel=el<HTMLDialogElement>('panel')
 const body=el('panel-body')
 const message=(text:string)=>{
@@ -57,10 +57,9 @@ const scene=new MineMap(()=>world,()=>{
     const select=el<HTMLSelectElement>('target')
     select.replaceChildren(new Option('모든 광산팀','all'))
     for(const team of world.teams.filter(t=>world.parts.some(p=>p.id===t.part&&p.role==='mine'))) select.add(new Option(team.name,'t'+team.id))
-    for(const worker of world.workers.filter(w=>roleOf(world,w)==='mine'))select.add(new Option(worker.name+' · 개인','w'+worker.id))
   }
   el('confirm').hidden=!show
-},selectDeposit)
+},selectDeposit,anchor=>manage.housing(anchor))
 new Phaser.Game({type:Phaser.AUTO,parent:'canvas',scene,scale:{mode:Phaser.Scale.RESIZE},render:{antialias:true,pixelArt:false},backgroundColor:'#9bb5bd',audio:{noAudio:true}})
 for(const mode of ['pan','dig','room'] as Mode[]) el(mode).onclick=()=>{
   scene.mode=mode;scene.clearDraft()
@@ -116,152 +115,14 @@ function feedback(text:string){
   if(!status){status=make('p');status.setAttribute('role','status');body.prepend(status)}
   status.textContent=text
 }
-function pickTitle(p:Pickaxe){return materials[p.material].name+' 곡괭이 · '+rarities[p.rarity].name}
-function pickDetail(p:Pickaxe){return p.perks.map(perk=>equipmentOptions[perk.id]+' +'+perk.value+'%').join(' · ')}
+const manage=management({world:()=>world,body,show,commit,feedback,remember})
 
-function rename(current:string){
-  return window.prompt('이름을 입력하세요.',current)?.trim().slice(0,24)
-}
-function org(){
-  show('조직')
-  const layout=make('div',undefined,'org-grid')
-  const tree=make('section',undefined,'stack')
-  const detail=make('section',undefined,'stack')
-  body.append(layout);layout.append(tree,detail)
-  tree.append(make('h3','총괄 리더 · 플레이어'))
-  const tools=make('div',undefined,'row')
-  for(const [label,role] of [['광산 파트','mine'],['운반 파트','haul']] as const)tools.append(button('+ '+label,()=>{
-    const name=rename(label)
-    if(name){world.parts.push({id:world.serial++,name,role,leader:null});commit(org)}
-  }))
-  tree.append(tools)
-  for(const part of world.parts){
-    const block=make('div',undefined,'group')
-    block.append(make('strong',part.name+' · '+(part.role==='mine'?'광산':'운반')))
-    const leader=world.workers.find(w=>w.id===part.leader)
-    block.append(make('small','파트장 '+(leader?.name??'미임명')))
-    const actions=make('div',undefined,'row')
-    actions.append(button('이름',()=>{const name=rename(part.name);if(name){part.name=name;commit(org)}}),
-      button('+ 팀',()=>{const name=rename('새 팀');if(name){world.teams.push({id:world.serial++,name,part:part.id,leader:null});commit(org)}}),
-      button('삭제',()=>{
-        if(!confirm(part.name+'과 소속 팀을 삭제할까요?'))return
-        for(const team of world.teams.filter(t=>t.part===part.id))removeTeam(team.id)
-        world.parts=world.parts.filter(p=>p.id!==part.id);commit(org)
-      }))
-    block.append(actions)
-    for(const team of world.teams.filter(t=>t.part===part.id)){
-      const row=make('div',undefined,'row team')
-      const members=world.workers.filter(w=>w.team===team.id)
-      row.append(make('span',team.name+' · '+members.length+'명'+(team.leader?' · 팀장 '+members.find(w=>w.id===team.leader)?.name:'')),
-        button('이름',()=>{const name=rename(team.name);if(name){team.name=name;commit(org)}}),
-        button('삭제',()=>{if(confirm(team.name+'을 삭제할까요?')){removeTeam(team.id);commit(org)}}))
-      block.append(row)
-    }
-    tree.append(block)
-  }
-  const canHire=button('인부 모집 · 35 G + 석재 2',()=>{
-    if(!hire(world)){feedback('모집에 35 G와 석재 2개가 필요합니다.');return}
-    selected=world.workers.at(-1)?.id;commit(org)
-  },'primary')
-  tree.append(canHire)
-  const list=make('div',undefined,'row roster')
-  for(const w of world.workers)list.append(button(w.name,()=>{selected=w.id;org()},w.id===selected?'active':undefined))
-  detail.append(list)
-  const w=world.workers.find(w=>w.id===selected)
-  if(!w)return
-  const profile=w.profile
-  const tier=rarities[profile.rarity]
-  const title=make('h3',w.name+' · '+tier.name);title.style.color=tier.color;detail.append(title)
-  detail.append(make('small','추천 직무 · '+recommendation(profile)))
-  detail.append(make('small','현재 작업 · '+w.status))
-  const placement=make('select')
-  placement.setAttribute('aria-label','소속 팀')
-  placement.add(new Option('미배치',''))
-  for(const team of world.teams)placement.add(new Option(team.name,String(team.id)))
-  placement.value=w.team===null?'':String(w.team)
-  placement.onchange=()=>{
-    for(const team of world.teams)if(team.leader===w.id)team.leader=null
-    for(const part of world.parts)if(part.leader===w.id)part.leader=null
-    w.team=placement.value?Number(placement.value):null
-    commit(org)
-  }
-  const appointments=make('div',undefined,'row')
-  appointments.append(placement)
-  const team=world.teams.find(t=>t.id===w.team)
-  const part=world.parts.find(p=>p.id===team?.part)
-  if(team&&part)appointments.append(
-    button(team.leader===w.id?'팀장 해제':'팀장 임명',()=>{team.leader=team.leader===w.id?null:w.id;commit(org)}),
-    button(part.leader===w.id?'파트장 해제':'파트장 임명',()=>{part.leader=part.leader===w.id?null:w.id;commit(org)}))
-  detail.append(appointments)
-  const toolsList=make('select')
-  toolsList.setAttribute('aria-label','곡괭이 장착')
-  toolsList.add(new Option('기본 곡괭이',''))
-  for(const pick of world.pickaxes.filter(p=>!world.workers.some(other=>other!==w&&other.pickaxe===p.id))){
-    toolsList.add(new Option(pickTitle(pick)+' · #'+pick.id,String(pick.id)))
-  }
-  toolsList.value=w.pickaxe===null?'':String(w.pickaxe)
-  toolsList.onchange=()=>{if(equip(world,w,toolsList.value?Number(toolsList.value):null))commit(org)}
-  detail.append(toolsList)
-  const equipped=world.pickaxes.find(p=>p.id===w.pickaxe)
-  if(equipped)detail.append(make('small',pickDetail(equipped)))
-  for(const trait of profile.traits)detail.append(make('div',trait,'trait'))
-  profile.perks.forEach((perk,index)=>{
-    const row=make('div',undefined,'perk')
-    row.append(make('span',options[perk.id]),make('strong','+'+perk.value+'%'))
-    if(profile.slot===null||profile.slot===index){
-      const action=button('재훈련 '+trainingCost(profile)+' G',()=>{
-        if(profile.slot===null&&!confirm('이 옵션을 유일한 재훈련 슬롯으로 지정할까요?'))return
-        const previous={slot:profile.slot,attempts:profile.attempts,coins:world.coins}
-        if(!train(profile,index,world)){feedback('재훈련 결과를 처리하거나 자금을 확보하세요.');return}
-        if(w.legacy&&!remember(snapshot(w))){
-          profile.pending=null
-          profile.slot=previous.slot
-          profile.attempts=previous.attempts
-          world.coins=previous.coins
-          feedback('계승 명부를 저장할 수 없어 재훈련 비용을 돌려드렸습니다.')
-          return
-        }
-        commit(org)
-      })
-      action.disabled=!!profile.pending
-      row.append(action)
-    }
-    detail.append(row)
-  })
-  if(profile.pending){
-    const pending=make('div',undefined,'group')
-    pending.append(make('p','새 옵션 · '+options[profile.pending.id]+' +'+profile.pending.value+'%'))
-    const actions=make('div',undefined,'row')
-    for(const [label,accept] of [['기존 유지',false],['새 옵션 수락',true]] as const)
-      actions.append(button(label,()=>{
-        const previous=structuredClone(profile)
-        resolveTraining(profile,accept)
-        if(w.legacy&&!remember(snapshot(w))){
-          Object.assign(profile,previous)
-          feedback('계승 명부를 저장할 수 없습니다. 다시 시도하세요.')
-          return
-        }
-        commit(org)
-      },accept?'primary':undefined))
-    pending.append(actions);detail.append(pending)
-  }
-}
-function removeTeam(id:number){
-  const team=world.teams.find(t=>t.id===id)
-  const part=world.parts.find(p=>p.id===team?.part)
-  for(const worker of world.workers.filter(w=>w.team===id)){
-    if(part?.leader===worker.id)part.leader=null
-    worker.team=null
-  }
-  world.teams=world.teams.filter(t=>t.id!==id)
-  for(const order of world.orders.filter(o=>o.target==='t'+id))cancelOrder(world,order.id)
-}
 function market(){
   show('창고')
   body.append(make('p',world.stock.reduce((a,b)=>a+b,0)+' / '+stockLimit+' · 보유 자금 '+world.coins+' G'))
   for(let i=0;i<resources.length;i++){
     const row=make('div',undefined,'perk')
-    const sell=(count:number)=>{world.stock[i]-=count;world.coins+=count*prices[i];commit(market)}
+    const sell=(count:number)=>{if(sellResource(world,i,count))commit(market)}
     if(!prices[i]){row.append(make('span',resources[i]+' '+world.stock[i]+' / '+storageCaps[i]));body.append(row);continue}
     const one=button('1개 판매 · '+prices[i]+' G',()=>sell(1))
     const all=button('전량 판매',()=>sell(world.stock[i]))
@@ -295,7 +156,7 @@ function forge(){
     body.append(row)
   }
   for(const pick of world.pickaxes){
-    const worker=world.workers.find(w=>w.pickaxe===pick.id)
+    const worker=world.officers.find(w=>w.pickaxe===pick.id)
     body.append(make('small',pickTitle(pick)+' · '+pickDetail(pick)+' · '+(worker?.name??'미장착')))
   }
 }
@@ -344,7 +205,7 @@ function expedition(){
   })
   const revive=button('부활 · 구리괴 1 + 20 G',()=>{
     if(resurrect(world,legacy)){commit(expedition);return}
-    feedback('계승 인부와 제단, 구리괴 1개, 20 G가 필요합니다.')
+    feedback('예비 직책자 슬롯과 계승 직책자, 제단, 구리괴 1개, 20 G를 확인하세요.')
   })
   altar.disabled=world.altar
   revive.disabled=!legacy||!world.altar||world.revived
@@ -385,6 +246,16 @@ function workOrders(){
     if(dig?.waiting)line.append(make('small',bore&&!bore.paused?'광맥으로 굴착 중단 · 관통 작업 연결됨':'광맥으로 굴착 중단 · 관통 대기'))
     if(order.paused)line.append(make('small','일시정지됨'))
     const actions=make('div',undefined,'row')
+    if(order.kind!=='bore'){
+      const teamSelect=make('select')
+      teamSelect.setAttribute('aria-label','작업 배정 팀')
+      teamSelect.add(new Option('모든 적합 팀','all'))
+      for(const team of world.teams)teamSelect.add(new Option(team.name,'t'+team.id))
+      if(![...teamSelect.options].some(o=>o.value===order.target))teamSelect.add(new Option('개별 기존 명령',order.target))
+      teamSelect.value=order.target
+      teamSelect.onchange=()=>{if(setOrderTarget(world,order.id,teamSelect.value))commit(workOrders)}
+      actions.append(teamSelect)
+    }
     if(dig?.waiting&&!bore)actions.append(button('관통 채굴',()=>{
       if(confirm('이 경로와 부딪히는 각 광석 구획의 잔량을 모두 채굴해야 통과할 수 있습니다. 관통 채굴을 시작할까요?')&&addBoreOrder(world,order.id)){
         commit(workOrders)
@@ -404,24 +275,24 @@ function gameOver(candidate?:number){
   show('게임오버 · 드래곤 공물 미납')
   body.append(make('p',currentDay(world)+'일 차에 마감되었습니다. · 최고 생존 '+formatTime(best)))
   body.append(make('h3','영구 계승 명부'))
-  body.append(legacy?legacyCard(legacy):make('small','등록된 인부가 없습니다.'))
+  body.append(legacy?legacyCard(legacy):make('small','등록된 직책자가 없습니다.'))
   const candidates=make('select')
   candidates.setAttribute('aria-label','계승 후보')
   candidates.add(new Option('후보를 선택하세요',''))
-  for(const w of world.workers)candidates.add(new Option(w.name+' · '+rarities[w.profile.rarity].name,String(w.id)))
+  for(const w of world.officers)candidates.add(new Option(w.name+' · '+rarities[w.profile.rarity].name,String(w.id)))
   candidates.value=candidate===undefined?'':String(candidate)
   candidates.onchange=()=>gameOver(candidates.value?Number(candidates.value):undefined)
   body.append(candidates)
-  const worker=world.workers.find(w=>w.id===candidate)
-  if(worker){
-    const entry=snapshot(worker)
-    body.append(legacyCard(entry),button(legacy?'기존 인부를 교체':'이 인부를 계승',()=>{
-      if(legacy&&!confirm('기존 명부 인부 '+legacy.name+'의 기록이 영구 소멸합니다. 교체할까요?'))return
+  const officer=world.officers.find(o=>o.id===candidate)
+  if(officer){
+    const entry=snapshot(officer)
+    body.append(legacyCard(entry),button(legacy?'기존 계승 직책자 교체':'이 직책자를 계승',()=>{
+      if(legacy&&!confirm('기존 명부 직책자 '+legacy.name+'의 기록이 영구 소멸합니다. 교체할까요?'))return
       if(!remember(entry)){feedback('계승 명부를 저장할 수 없습니다.');return}
-      gameOver();feedback('계승 인부를 저장했습니다.')
+      gameOver();feedback('계승 직책자를 저장했습니다.')
     }))
   }
-  body.append(button(legacy?'등록 인부를 유지하고 새 회차 시작':'새 회차 시작',startNewRound,'primary'))
+  body.append(button(legacy?'계승 직책자를 유지하고 새 회차 시작':'새 회차 시작',startNewRound,'primary'))
 }
 
 function backupCurrent(){
@@ -438,7 +309,7 @@ function backupCurrent(){
 
 function loadRound(round:World){
   world=round
-  selected=world.workers[0]?.id
+  manage.reset()
   selectDeposit(null)
   paused=false;speed=1;accumulator=0
   el('pause').textContent='Ⅱ'
@@ -461,7 +332,7 @@ function startNewRound(){
   persist()
   message('이전 회차를 백업하고 새 회차를 시작했습니다.')
 }
-el('org').onclick=org;el('market').onclick=market;el('forge').onclick=forge
+el('org').onclick=manage.org;el('market').onclick=market;el('forge').onclick=forge
 el('expedition').onclick=expedition
 el('work').onclick=workOrders
 panel.addEventListener('cancel',event=>{if(world.over)event.preventDefault()})
@@ -495,7 +366,6 @@ el('saveMenu').onclick=()=>{
   }))
   body.append(make('p','저장 형식 v'+world.version+' · 최고 생존 '+formatTime(best)),current,backup)
   if(startup.notice)body.append(make('small',startup.notice))
-  else if(stored(v5SaveKey)||stored(previousSaveKey))body.append(make('small','이전 버전의 원본 회차는 별도로 보존됩니다.'))
 }
 const badges=[...resources,'자금'].map((name,i)=>{
   const item=make('div',undefined,'badge')

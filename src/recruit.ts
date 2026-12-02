@@ -60,10 +60,3 @@ export function resolveTraining(p:Profile, accept:boolean) {
   if (accept) p.perks[p.slot]=p.pending
   p.pending=null
 }
-export function bonus(p:Profile, ...ids:number[]) {
-  return 1+p.perks.reduce((value,perk)=>value+(ids.includes(perk.id)?perk.value/100:0),0)
-}
-export function recommendation(p:Profile) {
-  const scores=fields.map((_,index)=>p.perks.reduce((sum,perk)=>sum+(Math.floor(perk.id/8)===index?perk.value:0),0))
-  return fields[scores.indexOf(Math.max(...scores))]
-}

@@ -1,3 +1,4 @@
+import {housingCells,housingReady,housingTypes} from './organization.ts'
 import Phaser from 'phaser'
 import {cellSize as size,columns,rows,surface,origin,depot,idAt,xAt,yAt,oreColors,isDigOrder,miningSite,miningTarget,terrainFor,ground,starterPassage,soilAt,type World} from './world.ts'
 import {depositHit,depositLayout} from './deposits.ts'
@@ -27,7 +28,7 @@ export class MineMap extends Phaser.Scene {
   private terrainKey=''
   private depositKey=''
   private lastWorld?:World
-  constructor(private world:()=>World,private changed:()=>void,private selectDeposit:(id:number|null)=>void){super('mine')}
+  constructor(private world:()=>World,private changed:()=>void,private selectDeposit:(id:number|null)=>void,private inspectHousing:(anchor:number)=>void){super('mine')}
   create(){
     this.terrain=this.add.graphics()
     this.excavation=this.add.graphics()
@@ -82,6 +83,8 @@ export class MineMap extends Phaser.Scene {
       if(inside&&this.mode==='pan'&&this.tapStart&&this.fingers.size===1&&distance(this.tapStart,p)<8){
         const world=this.world()
         const point=this.worldPoint(p)
+        const housing=world.housing.find(h=>housingCells(h.anchor,h.kind).includes(soilAt(point)))
+        if(housing){this.inspectHousing(housing.anchor);this.tapStart=null;this.fingers.delete(p.id);return}
         const vein=point.y>=ground?depositHit(depositLayout(world),point,6/this.cameras.main.zoom):undefined
         this.selectDeposit(vein?.id??null)
       }
@@ -226,6 +229,16 @@ export class MineMap extends Phaser.Scene {
   }
   private drawPlans(world:World){
     const g=this.plans.clear()
+    for(const lodging of world.housing){
+      const type=housingTypes[lodging.kind]
+      const x=xAt(lodging.anchor)*size,y=yAt(lodging.anchor)*size
+      g.fillStyle(housingReady(lodging)?0x3d685c:0x775c45,.9)
+        .fillRoundedRect(x+3,y+3,type.width*size-6,type.height*size-6,6)
+      for(let i=0;i<type.width;i++){
+        g.fillStyle(0xceba87).fillRoundedRect(x+9+i*size,y+10,19,6,2)
+        g.fillStyle(0x92a9a0).fillRoundedRect(x+9+i*size,y+17,19,10,2)
+      }
+    }
     for(const order of world.orders){
       if(!isDigOrder(order))continue
       const color=order.paused?0x9b99a8:order.waiting?0xee9b78:0xffce82
@@ -274,6 +287,8 @@ export class MineMap extends Phaser.Scene {
       const at=terrain.point(worker.at),to=terrain.point(worker.next??worker.at)
       const x=Phaser.Math.Linear(at.x,to.x,worker.step)+(worker.id%3-1)*3
       const y=Phaser.Math.Linear(at.y,to.y,worker.step)+10
+      const view=this.cameras.main.worldView
+      if(x<view.left-26||x>view.right+26||y<view.top-26||y>view.bottom+26)continue
       const stride=worker.next===null?0:Math.sin(world.time*14+worker.id)*4
       const haul=world.parts.find(p=>p.id===world.teams.find(t=>t.id===worker.team)?.part)?.role==='haul'
       g.fillStyle(0x171821,.35).fillEllipse(x,y+1,17,4)
