@@ -1,25 +1,31 @@
 import type {Profile, Perk} from './recruit.ts'
 import {rarities} from './recruit.ts'
-import {addWorker,type World,type Worker} from './world.ts'
+import {addWorker,soilResource,type World,type Worker} from './world.ts'
 
 export const dayLength=60
 export const tributeSchedule=[
-  {day:5, ingots:[0,5,0]},
-  {day:8, ingots:[0,5,5]},
-  {day:11, ingots:[0,10,10]},
-  {day:14, ingots:[3,15,15]},
+  {day:5, soil:30, ingots:[0,0,0]},
+  {day:8, soil:50, ingots:[0,5,0]},
+  {day:11, soil:0, ingots:[0,10,5]},
+  {day:14, soil:0, ingots:[0,15,10]},
+  {day:17, soil:0, ingots:[3,20,15]},
+  {day:20, soil:0, ingots:[5,30,25]},
 ]
 export const ingotNames=['금괴','철괴','구리괴']
-export const nextTribute=(world:World)=>tributeSchedule[world.tribute]
+export function nextTribute(world:World){
+  if(world.tribute<tributeSchedule.length)return tributeSchedule[world.tribute]
+  const step=world.tribute-(tributeSchedule.length-1)
+  return {day:20+step*3,soil:0,ingots:[5+2*step,30+10*step,25+8*step]}
+}
 export const currentDay=(world:World)=>Math.floor(world.time/dayLength)+1
 export const timeRemaining=(world:World)=>{
   const next=nextTribute(world)
-  return next?Math.max(0,(next.day-1)*dayLength-world.time):null
+  return Math.max(0,(next.day-1)*dayLength-world.time)
 }
 export function advanceClock(world:World,dt:number){
   if(world.over)return false
   const remaining=timeRemaining(world)
-  if(remaining!==null&&dt+1e-8>=remaining){
+  if(dt+1e-8>=remaining){
     world.time=(nextTribute(world).day-1)*dayLength
     world.over=true
     return false
@@ -29,7 +35,8 @@ export function advanceClock(world:World,dt:number){
 }
 export function payTribute(world:World){
   const next=nextTribute(world)
-  if(world.over||!next||!next.ingots.every((count,i)=>world.ingots[i]>=count))return false
+  if(world.over||world.stock[soilResource]<next.soil||!next.ingots.every((count,i)=>world.ingots[i]>=count))return false
+  world.stock[soilResource]-=next.soil
   next.ingots.forEach((count,i)=>world.ingots[i]-=count)
   world.tribute++
   if(world.tribute===1)discoverRelic(world,0)

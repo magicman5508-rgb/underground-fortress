@@ -28,7 +28,7 @@ dialog{width:min(730px,92vw);max-height:91dvh;padding:0;border:1px solid #806953
 .location small{font-size:11px;letter-spacing:0;color:#f6eddf}
 .location.danger{border-color:#ee967e}.location.danger strong{color:#ffb39a}
 #message{top:auto;bottom:12px;z-index:1}main:has(#confirm:not([hidden])) #message{bottom:60px}
-.ore-5{color:#94f4dd}.ore-6{color:var(--gold)}
+.ore-5{color:#94f4dd}.ore-6{color:#e1ae83}.ore-7{color:var(--gold)}
 @media(max-width:730px){header,nav{gap:4px;padding-inline:6px}.badge{padding:4px;gap:2px}.badge span{font-size:10px}nav button{padding-inline:8px}}
 @media(max-width:620px){.badge i{display:none}.brand{font-size:15px}.speed{gap:2px}.speed button{padding-inline:6px}nav button{padding-inline:6px;font-size:12px}nav i{margin-inline:0}}
 
@@ -40,3 +40,5 @@ dialog{width:min(730px,92vw);max-height:91dvh;padding:0;border:1px solid #806953
 #deposit-meter{display:block;width:100%;height:9px;margin:5px 0}
 #deposit-meter::-webkit-meter-bar{background:#3c3d49;border:0}
 #deposit-meter::-webkit-meter-optimum-value{background:#9ce1cf}
+
+@media(max-width:760px){.badge{padding-inline:4px}.badge i{display:none}}

@@ -1,8 +1,9 @@
 import {bonus,recruit,type Profile} from './recruit.ts'
 import {generateVeins,type Vein} from './geology.ts'
+import {oreAhead,oreGround,oreUnits,solidOre} from './ore-ground.ts'
 import {Terrain,gridStep} from './terrain.ts'
 import {distance,pointOn,portion,supportFactor,trace,type Point,type Tunnel} from './tunnel.ts'
-import {advanceClock,discoverRelic,hasRelic,pickaxeBonus,type Pickaxe} from './expedition.ts'
+import {advanceClock,discoverRelic,hasRelic,nextTribute,pickaxeBonus,type Pickaxe} from './expedition.ts'
 
 export const columns=86, rows=33, cellSize=36, surface=5
 export const idAt=(x:number,y:number)=>y*columns+x
@@ -10,18 +11,21 @@ export const xAt=(id:number)=>id%columns
 export const yAt=(id:number)=>Math.floor(id/columns)
 export const depot=idAt(12,surface)
 export const origin=idAt(19,surface)
-export const resources=['금광석','철광석','구리광석','석탄','석재','꿈의 광물']
-export const oreColors=[0xffc967,0xaab9cc,0xe58a60,0x8f8dba,0xbf9d82,0x94f4dd]
-export const stockLimit=140
-export const prices=[8,4,5,3,1,0]
+export const resources=['금광석','철광석','구리광석','석탄','석재','꿈의 광물','흙']
+export const oreColors=[0xffc967,0xaab9cc,0xe58a60,0x8f8dba,0xbf9d82,0x94f4dd,0xc39166]
+export const storageCaps=[16,35,30,32,10,7,110]
+export const stockLimit=storageCaps.reduce((sum,cap)=>sum+cap,0)
+export const soilResource=6
+export const soilUnitsPerLoad=3
+export const prices=[8,4,5,3,1,0,1]
 type Role='mine'|'haul'
-export type Cell={room:boolean;vein:number|null;site:number|null;pile:number[];progress:number;roomProgress:number}
+export type Cell={room:boolean;vein:number|null;site:number|null;pile:number[];roomProgress:number}
 export type Part={id:number;name:string;role:Role;leader:number|null}
 export type Team={id:number;name:string;part:number;leader:number|null}
 export type Worker={id:number;name:string;team:number|null;profile:Profile;at:number;next:number|null;step:number;load:{type:number;count:number}|null;status:string;pickaxe:number|null;legacy:boolean}
 export type Order={id:number;cells:number[];target:string;kind:'room'|'tunnel'}
 export type World={
-  version:3;cells:Cell[];veins:Vein[];workers:Worker[];parts:Part[];teams:Team[];orders:Order[];tunnels:Tunnel[]
+  version:5;oreMined:Record<number,number>;oreExcluded:number[];oreBaseline?:number[];soilRemainder:number;cells:Cell[];veins:Vein[];workers:Worker[];parts:Part[];teams:Team[];orders:Order[];tunnels:Tunnel[]
   stock:number[];ingots:number[];coins:number;serial:number;time:number;tribute:number;over:boolean
   altar:boolean;revived:boolean;pickaxes:Pickaxe[];relics:number[];activeRelics:number[]
 }
@@ -37,13 +41,13 @@ export function createWorld(random=Math.random):World {
   const {membership,veins}=generateVeins(random)
   const cells=Array.from({length:columns*rows},(_,id)=>({
     room:false,site:null,
-    vein:membership.get(id)??null,pile:emptyPile(),progress:0,roomProgress:0,
+    vein:membership.get(id)??null,pile:emptyPile(),roomProgress:0,
   }))
   const world:World={
-    version:3,cells,veins,workers:[],tunnels:[],
+    version:5,oreMined:{},oreExcluded:[],soilRemainder:0,cells,veins,workers:[],tunnels:[],
     parts:[{id:1,name:'광산파트',role:'mine',leader:null},{id:2,name:'운반파트',role:'haul',leader:null}],
     teams:[{id:3,name:'굴착팀',part:1,leader:5},{id:4,name:'제1운반팀',part:2,leader:7}],
-    orders:[],stock:[0,0,0,5,0,0],ingots:[0,0,0],coins:130,serial:5,time:0,tribute:0,over:false,
+    orders:[],stock:[0,0,0,5,0,0,0],ingots:[0,0,0],coins:130,serial:5,time:0,tribute:0,over:false,
     altar:false,revived:false,pickaxes:[],relics:[],activeRelics:[],
   }
   for (const [index,team] of [3,3,4,null].entries()){
@@ -82,19 +86,28 @@ export const cellCenter=(id:number):Point=>({x:(xAt(id)+.5)*cellSize,y:(yAt(id)+
 export const starterPassage=[cellCenter(origin),cellCenter(idAt(xAt(origin),surface+1))] as const
 export const soilAt=(point:Point)=>idAt(Math.floor(point.x/cellSize),Math.floor(point.y/cellSize))
 const terrains=new WeakMap<World,Terrain>()
-export function terrainFor(world:World){
-  const previous=terrains.get(world)
-  if(previous)return previous
+export function buildTerrain(world:World,physical=true){
   const terrain=new Terrain(columns*cellSize,rows*cellSize,cellCenter(origin).y)
-  terrain.passage(...starterPassage)
+  const ore=physical?oreGround(world,terrain):undefined
+  const free=(nav:number)=>!ore||!solidOre(world,ore,nav)
+  terrain.passage(...starterPassage,free)
   for(const tunnel of world.tunnels){
     if(!tunnel.opened)continue
     const points=portion(tunnel.path,0,tunnel.opened)
-    points.forEach((point,i)=>{if(i)terrain.passage(points[i-1],point)})
+    points.forEach((point,i)=>{if(i)terrain.passage(points[i-1],point,free)})
   }
   world.cells.forEach((cell,id)=>{
-    if(cell.room)terrain.room(xAt(id)*cellSize,yAt(id)*cellSize,cellSize)
+    if(cell.room)terrain.room(xAt(id)*cellSize,yAt(id)*cellSize,cellSize,free)
   })
+  if(ore){
+    terrain.openNodes(Object.keys(world.oreMined).map(Number).filter(nav=>ore.tiles.has(nav)&&free(nav)))
+  }
+  return terrain
+}
+export function terrainFor(world:World){
+  const previous=terrains.get(world)
+  if(previous)return previous
+  const terrain=buildTerrain(world)
   terrains.set(world,terrain)
   return terrain
 }
@@ -131,7 +144,7 @@ export function roomAllowed(world:World,cells:number[]){
 }
 export function addRoom(world:World,cells:number[],target:string){
   if(!roomAllowed(world,cells))return false
-  const work=[...new Set(cells)].filter(id=>!world.cells[id].room||needsMining(world,id))
+  const work=[...new Set(cells)].filter(id=>!world.cells[id].room||needsMining(world,terrainFor(world),id))
   if(!work.length)return false
   world.orders.push({id:world.serial++,cells:work,target,kind:'room'})
   return true
@@ -141,26 +154,48 @@ export function roleOf(world:World,w:Worker) {
   return world.parts.find(p=>p.id===team?.part)?.role
 }
 export function digRate(depth:number){
-  return cellSize/(depth<10?4.8:depth<17?7:9.5)
+  return cellSize/(5*(depth<10?4.8:depth<17?7:9.5))
 }
-function needsMining(world:World,id:number){
-  return world.cells[id].site!==null&&(veinAt(world,id)?.remaining??0)>0
+export function oreAtCell(world:World,terrain:Terrain,id:number){
+  const ore=oreGround(world,terrain)
+  return (ore.cells.get(id)??[]).filter(nav=>solidOre(world,ore,nav))
 }
-function expose(world:World,terrain:Terrain,ids:number[],worker:Worker,order:Order){
+function needsMining(world:World,terrain:Terrain,id:number){
+  return oreAtCell(world,terrain,id).length>0
+}
+function expose(world:World,terrain:Terrain,ids:number[],worker:Worker,earth:boolean){
   for(const nav of ids){
     const point=terrain.point(nav)
     if(point.y<ground)continue
     const id=soilAt(point),cell=world.cells[id]
-    const vein=veinAt(world,id)
-    if(vein&&!order.cells.includes(id))order.cells.push(id)
+    if(earth&&++world.soilRemainder>=soilUnitsPerLoad){
+      world.soilRemainder-=soilUnitsPerLoad
+      cell.pile[soilResource]++
+    }
     if(cell.site!==null)continue
     cell.site=nav
-    if(vein)vein.discovered=true
-    else cell.pile[4]=Math.round(1.25*bonus(worker.profile,15))
+    if(earth)cell.pile[4]+=Math.round(1.25*bonus(worker.profile,15))
     const depth=yAt(id)
     if(depth>=17)discoverRelic(world,2)
     if(depth>=23)discoverRelic(world,3)
   }
+}
+function scout(world:World,terrain:Terrain,navs:number[],order:Order){
+  const ore=oreGround(world,terrain)
+  for(const nav of navs){
+    const tile=ore.tiles.get(nav)
+    if(!tile)continue
+    world.veins[tile.vein].discovered=true
+    const id=soilAt(terrain.point(nav))
+    if(!order.cells.includes(id))order.cells.push(id)
+  }
+}
+export function tunnelBlockers(world:World,tunnel:Tunnel,lookahead=1.25){
+  const terrain=terrainFor(world),ore=oreGround(world,terrain)
+  if(tunnel.opened>=tunnel.path.at(-1)!.distance)return []
+  const to=Math.min(tunnel.path.at(-1)!.distance,tunnel.opened+lookahead)
+  const points=portion(tunnel.path,tunnel.opened,to)
+  return [...new Set(points.slice(1).flatMap((point,i)=>oreAhead(world,terrain,ore,points[i],point)))]
 }
 function move(w:Worker,target:number,routes:Map<number,number>,status:string){
   w.status=status
@@ -185,26 +220,33 @@ function skill(world:World,w:Worker,at:Point,work:Point,mining:boolean,ore:numbe
     *(w.profile.traits.includes('지하 개척자')?1.2:1)
     *(w.profile.traits.includes('능숙한 손놀림')?1.1:1)
 }
+function storageSpace(world:World,type:number){
+  const space=stockLimit-world.stock.reduce((a,b)=>a+b,0)
+  return Math.min(space,storageCaps[type]-world.stock[type])
+}
 function haul(world:World,terrain:Terrain,w:Worker,routes:Map<number,number>){
+  const destination=terrain.id(cellCenter(depot))
   if(w.load){
-    const destination=terrain.id(cellCenter(depot))
     if(w.at!==destination){move(w,destination,routes,'창고로 운반');return}
-    const space=stockLimit-world.stock.reduce((a,b)=>a+b,0)
-    if(space<=0){w.status='창고 부족';return}
-    const amount=Math.min(space,w.load.count)
-    world.stock[w.load.type]+=amount
-    w.load.count-=amount
-    if(!w.load.count)w.load=null
-    w.status='하차 완료'
+    const {type,count}=w.load
+    const amount=Math.min(Math.max(0,storageSpace(world,type)),count)
+    world.stock[type]+=amount
+    if(amount<count){
+      world.cells[depot].site=destination
+      world.cells[depot].pile[type]+=count-amount
+    }
+    w.load=null
+    w.status=amount>0?'하차 완료':'창고 부족 · 입고 대기'
     return
   }
   let pickup:{cell:Cell;type:number;priority:number;distance:number}|undefined
   const position=terrain.point(w.at)
+  const soilDue=world.stock[soilResource]<nextTribute(world).soil
   for(const cell of world.cells){
     if(cell.site===null||!routes.has(cell.site))continue
     cell.pile.forEach((count,type)=>{
-      if(!count)return
-      const priority=type===5?-1:type===4?stockLimit+1:world.stock[type]
+      if(!count||storageSpace(world,type)<=0)return
+      const priority=type===5?-2:type===soilResource?soilDue?-1:180:type===4?190:world.stock[type]
       const span=distance(position,terrain.point(cell.site!))
       if(!pickup||priority<pickup.priority||priority===pickup.priority&&span<pickup.distance){
         pickup={cell,type,priority,distance:span}
@@ -214,15 +256,17 @@ function haul(world:World,terrain:Terrain,w:Worker,routes:Map<number,number>){
   if(!pickup){w.status='수거할 적치물 없음';return}
   const {cell,type}=pickup
   if(cell.site!==w.at){move(w,cell.site!,routes,'적치장으로 이동');return}
-  const amount=Math.min(cell.pile[type],Math.round(6*bonus(w.profile,type<5?24+type:-1,29,30)
+  const amount=Math.min(storageSpace(world,type),cell.pile[type],Math.round(6*bonus(w.profile,type<5?24+type:-1,29,30)
     *(w.profile.traits.includes('운송의 달인')?1.3:1)*(hasRelic(world,0)?1.5:1)))
   cell.pile[type]-=amount
   w.load={type,count:amount}
   w.status='상차 완료'
 }
 type Front={order:Order;tunnel:Tunnel;lead:Worker;ready:boolean;helpers:number}
-const activeMining=new WeakMap<Worker,number>()
-export const miningSite=(worker:Worker)=>activeMining.get(worker)
+const activeMining=new WeakMap<Worker,{cell:number;target:number}>()
+export const miningSite=(worker:Worker)=>activeMining.get(worker)?.cell
+export const miningTarget=(worker:Worker)=>activeMining.get(worker)?.target
+const miningProgress=new WeakMap<Worker,{target:number;time:number}>()
 type RouteCache={revision:number;maps:Map<number,ReturnType<Terrain['routes']>>}
 const routeCaches=new WeakMap<Terrain,RouteCache>()
 function routesFor(terrain:Terrain,id:number){
@@ -251,12 +295,70 @@ function advanceWorker(world:World,terrain:Terrain,w:Worker,dt:number){
   w.at=w.next;w.next=null;w.step=0
   return false
 }
+function mine(world:World,terrain:Terrain,w:Worker,targets:number[],routes:Map<number,number>,assigned:Set<number>,blocking:boolean,dt:number){
+  const ore=oreGround(world,terrain)
+  const position=terrain.point(w.at)
+  let choice:{nav:number;stand:number;score:number}|undefined
+  for(const nav of new Set(targets)){
+    if(assigned.has(nav)||!solidOre(world,ore,nav))continue
+    const at=terrain.point(nav),id=soilAt(at)
+    const vein=world.veins[ore.tiles.get(nav)!.vein]
+    if(!blocking&&world.cells[id].pile[vein.ore]>=8)continue
+    const stand=terrain.nearest(at,gridStep*3.05,candidate=>{
+      if(!routes.has(candidate))return false
+      const p=terrain.point(candidate)
+      // The tool can reach through the wall inset, but cannot strike
+      // behind a different solid ore tile.
+      const length=distance(at,p)
+      for(let step=4;step<length-2;step+=4){
+        const mid=terrain.id({x:p.x+(at.x-p.x)*step/length,y:p.y+(at.y-p.y)*step/length})
+        if(mid!==nav&&solidOre(world,ore,mid))return false
+      }
+      return true
+    })
+    if(stand===undefined)continue
+    const score=distance(position,terrain.point(stand))
+    if(!choice||score<choice.score)choice={nav,stand,score}
+  }
+  if(!choice)return false
+  const {nav,stand}=choice
+  assigned.add(nav)
+  const point=terrain.point(nav),id=soilAt(point),cell=world.cells[id]
+  const tile=ore.tiles.get(nav)!,vein=world.veins[tile.vein]
+  const stopped=blocking?'광맥으로 굴착 중단 · ':''
+  if(w.at!==stand){move(w,stand,routes,stopped+'광맥으로 이동');return true}
+  w.status=stopped+'광석 채굴'
+  activeMining.set(w,{cell:id,target:nav})
+  const previous=miningProgress.get(w)
+  const progress=(previous?.target===nav?previous.time:0)+dt*skill(world,w,position,point,true,vein.ore)
+  if(progress<1.3){
+    miningProgress.set(w,{target:nav,time:progress})
+    return true
+  }
+  miningProgress.delete(w)
+  world.oreMined[nav]=(world.oreMined[nav]??0)+1
+  vein.remaining--
+  vein.discovered=true
+  cell.site??=stand
+  cell.pile[vein.ore]++
+  if(!oreUnits(world,nav,tile))expose(world,terrain,terrain.openNodes([nav]),w,false)
+  return true
+}
 export function tick(world:World,dt:number){
   if(!advanceClock(world,dt))return
-  const terrain=terrainFor(world)
-  const marked=new Set<number>()
+  const terrain=terrainFor(world),ore=oreGround(world,terrain)
+  const markedRooms=new Set<number>(),markedOre=new Set<number>()
   const fronts=new Map<number,Front>()
   const tunnels=new Map(world.tunnels.map(t=>[t.id,t]))
+  const blockers=new Map<number,number[]>()
+  for(const order of world.orders){
+    const tunnel=tunnels.get(order.id)
+    if(tunnel){
+      const blocked=tunnelBlockers(world,tunnel)
+      blockers.set(order.id,blocked)
+      scout(world,terrain,blocked,order)
+    }
+  }
   for(const w of world.workers){
     activeMining.delete(w)
     if(advanceWorker(world,terrain,w,dt))continue
@@ -269,11 +371,9 @@ export function tick(world:World,dt:number){
     const orders=personal.length?personal:eligible
     if(!orders.length){w.status='굴착 명령 대기';continue}
     const position=terrain.point(w.at)
-    // Reserve one lead per advancing tunnel, and prefer a separate front
-    // before assigning an idle miner to support an already staffed front.
     const lead=orders.find(order=>{
       const tunnel=tunnels.get(order.id)
-      return tunnel&&tunnel.opened<tunnel.path.at(-1)!.distance&&!fronts.has(order.id)
+      return tunnel&&tunnel.opened<tunnel.path.at(-1)!.distance&&!fronts.has(order.id)&&!blockers.get(order.id)?.length
         &&terrain.nearest(pointOn(tunnel.path,tunnel.opened),16,id=>routes.has(id))!==undefined
     })
     if(lead){
@@ -287,23 +387,33 @@ export function tick(world:World,dt:number){
       else move(w,stand,routes,'굴착면으로 이동')
       continue
     }
-    const room=orders.filter(o=>o.kind==='room').flatMap(o=>o.cells.map(id=>({o,id})))
-      .find(({id})=>!marked.has(id)&&!world.cells[id].room&&roomStand(terrain,id).some(at=>routes.has(at)))
+    const rooms=orders.filter(o=>o.kind==='room').flatMap(o=>o.cells.map(id=>({o,id})))
+    const room=rooms.find(({id})=>!markedRooms.has(id)&&!world.cells[id].room&&!needsMining(world,terrain,id)
+      &&roomStand(terrain,id).some(at=>routes.has(at)))
     if(room){
-      const {id,o}=room
-      marked.add(id)
+      const {id}=room
+      markedRooms.add(id)
       const stand=roomStand(terrain,id).filter(at=>routes.has(at)).sort((a,b)=>distance(position,terrain.point(a))-distance(position,terrain.point(b)))[0]
       if(w.at!==stand){move(w,stand,routes,'방 굴착면으로 이동');continue}
       const cell=world.cells[id]
       w.status='굴착 중 · 방'
-      cell.roomProgress+=dt*digRate(yAt(id))*skill(world,w,position,cellCenter(id),false,veinAt(world,id)?.ore??-1)
+      cell.roomProgress+=dt*digRate(yAt(id))*skill(world,w,position,cellCenter(id),false,-1)
       if(cell.roomProgress>=cellSize){
         cell.roomProgress=0
         cell.room=true
-        expose(world,terrain,terrain.room(xAt(id)*cellSize,yAt(id)*cellSize,cellSize),w,o)
+        expose(world,terrain,terrain.room(xAt(id)*cellSize,yAt(id)*cellSize,cellSize,nav=>!ore.tiles.has(nav)),w,true)
       }
       continue
     }
+    const blocked=orders.flatMap(o=>blockers.get(o.id)??[])
+    for(const {o,id} of rooms){
+      const solid=oreAtCell(world,terrain,id)
+      if(solid.length&&roomStand(terrain,id).some(at=>routes.has(at))){
+        blocked.push(...solid)
+        scout(world,terrain,solid,o)
+      }
+    }
+    if(mine(world,terrain,w,blocked,routes,markedOre,true,dt))continue
     const support=orders.map(order=>fronts.get(order.id)).find(front=>front
       &&terrain.nearest(pointOn(front.tunnel.path,Math.max(0,front.tunnel.opened-24)),15,id=>routes.has(id))!==undefined)
     if(support){
@@ -314,41 +424,32 @@ export function tick(world:World,dt:number){
       else move(w,stand,routes,'굴착 지원 위치로 이동')
       continue
     }
-    const id=orders.flatMap(o=>o.cells).find(id=>{
-      const cell=world.cells[id],vein=veinAt(world,id)
-      return !marked.has(id)&&vein&&vein.remaining>0&&cell.site!==null&&routes.has(cell.site)&&cell.pile[vein.ore]<8
-    })
-    if(id===undefined){w.status='굴착면 · 경로 · 적치물 수거 대기';continue}
-    marked.add(id)
-    const cell=world.cells[id],vein=veinAt(world,id)!
-    if(cell.site!==w.at){move(w,cell.site!,routes,'광맥으로 이동');continue}
-    w.status='광석 채굴'
-    activeMining.set(w,id)
-    cell.progress+=dt*skill(world,w,position,cellCenter(id),true,vein.ore)
-    if(cell.progress>=1.3){
-      cell.progress=0
-      vein.remaining--
-      cell.pile[vein.ore]++
-    }
+    const exposed=orders.flatMap(o=>o.cells.flatMap(id=>oreAtCell(world,terrain,id)))
+    if(mine(world,terrain,w,exposed,routes,markedOre,false,dt))continue
+    w.status=blocked.length?'광맥으로 굴착 중단 · 채굴면/수거 대기':'굴착면 · 경로 · 적치물 수거 대기'
   }
   for(const {order,tunnel,lead,ready,helpers} of fronts.values()){
     if(!ready)continue
     const tip=pointOn(tunnel.path,tunnel.opened)
     const depth=yAt(soilAt(tip))
-    const ore=veinAt(world,soilAt(tip))?.ore??-1
     const ahead=pointOn(tunnel.path,tunnel.opened+4)
-    const amount=dt*digRate(depth)*skill(world,lead,tip,ahead,false,ore)*supportFactor(helpers)
+    const amount=dt*digRate(depth)*skill(world,lead,tip,ahead,false,-1)*supportFactor(helpers)
+    const blocked=tunnelBlockers(world,tunnel,amount)
+    if(blocked.length){
+      scout(world,terrain,blocked,order)
+      lead.status='광맥으로 굴착 중단'
+      continue
+    }
     const end=Math.min(tunnel.path.at(-1)!.distance,tunnel.opened+amount)
     const points=portion(tunnel.path,tunnel.opened,end)
-    for(let i=1;i<points.length;i++)expose(world,terrain,terrain.passage(points[i-1],points[i]),lead,order)
-    // Returning along a previously excavated section can resume mining a site.
-    const cell=soilAt(points.at(-1)!)
-    if(needsMining(world,cell)&&!order.cells.includes(cell))order.cells.push(cell)
+    for(let i=1;i<points.length;i++){
+      expose(world,terrain,terrain.passage(points[i-1],points[i],nav=>!ore.tiles.has(nav)),lead,true)
+    }
     tunnel.opened=end
   }
   world.orders=world.orders.filter(order=>{
     const tunnel=tunnels.get(order.id)
     return (tunnel&&tunnel.opened<tunnel.path.at(-1)!.distance)
-      ||order.cells.some(id=>(order.kind==='room'&&!world.cells[id].room)||needsMining(world,id))
+      ||order.cells.some(id=>(order.kind==='room'&&!world.cells[id].room)||needsMining(world,terrain,id))
   })
 }

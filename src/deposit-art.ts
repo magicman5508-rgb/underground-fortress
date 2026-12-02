@@ -1,7 +1,11 @@
 import type Phaser from 'phaser'
 import {depletionStage} from './geology.ts'
-import {patchScale,type DepositPatch} from './deposits.ts'
-import type {Point} from './tunnel.ts'
+import type {DepositPatch} from './deposits.ts'
+import {oreGround,oreUnits} from './ore-ground.ts'
+import {terrainFor,type World} from './world.ts'
+import {gridStep} from './terrain.ts'
+import {distance} from './tunnel.ts'
+
 
 const palettes=[
   {shadow:0x62442c,base:0xbd8234,facet:0xe6b853,light:0xffdf92}, // Gold
@@ -13,45 +17,51 @@ const palettes=[
 ]
 const seed=(id:number,i:number)=>((Math.imul(id+17,1597334677)^Math.imul(i+13,3812015801))>>>0)%1024/1024
 
-export function drawDeposit(g:Phaser.GameObjects.Graphics,patch:DepositPatch){
+export function drawDeposit(g:Phaser.GameObjects.Graphics,world:World,patch:DepositPatch){
   const {kind,at,vein,id}=patch
   const {x,y}=at
   const stage=depletionStage(vein)
   const palette=palettes[vein.ore]
   if(kind==='hint'){
     if(!stage)return
-    g.fillStyle(palette.light,.8).fillPoints([{x:x-3,y},{x:x+1,y:y-3},{x:x+4,y:y+1},{x,y:y+3}],true)
-    g.fillStyle(palette.facet,.65).fillCircle(x+6,y+3,1.5)
+    g.fillStyle(palette.light,.7).fillPoints([{x:x-3,y},{x:x+1,y:y-3},{x:x+4,y:y+1},{x,y:y+3}],true)
+    g.fillStyle(palette.facet,.55).fillCircle(x+6,y+3,1.4)
     return
   }
-  const radius=(25+seed(id,9)*7)*patchScale[stage]
-  const phase=seed(id,11)*Math.PI*2
-  const edge=Array.from({length:7},(_,i)=>{
-    const angle=i*Math.PI*2/7+phase
-    const span=radius*(.75+seed(id,i)*.31)
-    return {x:x+Math.cos(angle)*span,y:y+Math.sin(angle)*span*.86}
-  })
-  if(!stage){
-    g.fillStyle(0x332830,.8).fillPoints(edge,true)
-    g.lineStyle(1.5,0x98735e,.6).strokePoints(edge,true)
-    g.lineBetween(x-4,y+3,x+4,y-3).lineBetween(x+1,y+5,x+6,y)
-    return
+  const terrain=terrainFor(world),ore=oreGround(world,terrain)
+  const nodes=ore.cells.get(id)??[]
+  const solid=new Set(nodes.filter(nav=>oreUnits(world,nav,ore.tiles.get(nav))>0))
+  const opacity=(p:{x:number;y:number})=>Math.max(.16,Math.min(1,(82-distance(p,patch.source))/39))
+  for(const nav of solid){
+    const p=terrain.point(nav)
+    const tile=ore.tiles.get(nav)!
+    const amount=oreUnits(world,nav,tile)
+    const shade=Math.sin(p.x*.07+p.y*.1)+Math.cos(p.x*.14-p.y*.065)
+    const color=shade>-.45?palette.base:palette.shadow
+    g.fillStyle(color,opacity(p)).fillRect(p.x-3,p.y-3,gridStep,gridStep)
+    if(amount<tile.units){
+      g.fillStyle(palette.shadow,.72).fillTriangle(p.x-3,p.y-3,p.x+3,p.y+1,p.x-2,p.y+3)
+    }
   }
-  g.fillStyle(palette.base).fillPoints(edge,true)
-  g.lineStyle(2.7,palette.shadow).strokePoints(edge,true)
-  const facet=(points:Point[],color:number,opacity:number)=>g.fillStyle(color,opacity).fillPoints(points,true)
-  const core={x:x-radius*.08,y:y-radius*.19}
-  for(let i=0;i<edge.length;i++){
-    const a=edge[i],b=edge[(i+1)%edge.length]
-    const light=(a.y+b.y)/2<y+radius*.15
-    facet([a,b,core],light?palette.facet:palette.shadow,.25+seed(id,i+24)*.45)
-  }
-  const gem=(gx:number,gy:number,r:number)=>{
-    facet([{x:gx-r,y:gy+1},{x:gx+1,y:gy-r*.65},{x:gx+r,y:gy-1},{x:gx-1,y:gy+r*.57}],palette.light,.75)
-  }
-  gem(x-radius*.25,y-radius*.29,radius*.28)
-  if(stage>=2)gem(x+radius*.32,y+radius*.1,radius*.19)
-  if(vein.ore===5){
-    g.lineStyle(1.6,palette.light).lineBetween(x-4,y,x+4,y).lineBetween(x,y-5,x,y+5)
+  for(const nav of solid){
+    const p=terrain.point(nav),left=p.x-3,top=p.y-3
+    const grain=seed(nav,1),light=opacity(p)
+    if(grain>.7){
+      g.fillStyle(grain>.91?palette.light:palette.facet,light*.74)
+        .fillPoints([{x:left+.5,y:top+4.4},{x:left+2.8,y:top+1.2},{x:left+5.6,y:top+2.1}],true)
+    }
+    const wide=grain>.82&&[nav+1,nav+terrain.columns,nav+terrain.columns+1].every(node=>solid.has(node))
+    if(wide){
+      const tip=left+6+seed(nav,9)*3
+      const side=top+7+seed(nav,4)*3
+      g.fillStyle(palette.shadow,light*.8).fillPoints([{x:left+.4,y:top+7},{x:tip,y:top+.7},{x:left+11.5,y:side},
+        {x:left+7,y:top+11},{x:left+2,y:top+10}],true)
+      g.fillStyle(palette.facet,light*.85).fillPoints([{x:left+.5,y:top+7},{x:tip,y:top+.8},
+        {x:left+10.5,y:side-2},{x:left+4,y:top+8.2}],true)
+      g.fillStyle(palette.light,light*.7).fillTriangle(left+2,top+6,tip,top+1,left+8,top+3)
+    }
+    if(vein.ore===5){
+      g.lineStyle(1,palette.light,.9).lineBetween(p.x-2,p.y,p.x+2,p.y).lineBetween(p.x,p.y-2,p.x,p.y+2)
+    }
   }
 }
