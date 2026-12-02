@@ -4,6 +4,7 @@ import {type World,buildTerrain,cellCenter,columns,ground,rows,soilAt,soilResour
 import {distance} from './tunnel.ts'
 
 export const saveKey='underground-fortress-v5'
+export const backupKey='underground-fortress-run-backup'
 export const previousSaveKey='underground-fortress-v3'
 type OldWorld=Omit<World,'version'|'oreMined'|'oreBaseline'|'oreExcluded'|'soilRemainder'>&{version:3}
 
@@ -14,6 +15,20 @@ function isWorldShape(data:unknown):data is OldWorld|World{
     &&Array.isArray(w.veins)&&Array.isArray(w.workers)&&Array.isArray(w.tunnels)
     &&Array.isArray(w.orders)&&Array.isArray(w.stock)&&Array.isArray(w.ingots)
     &&Number.isFinite(w.time)&&Number.isInteger(w.tribute)&&w.tribute>=0
+}
+
+function currentWorld(data:unknown):World|null{
+  return isWorldShape(data)&&data.version===5&&data.oreMined&&Array.isArray(data.oreExcluded)&&Number.isInteger(data.soilRemainder)
+    ?data:null
+}
+
+export function writeRound(storage:Pick<Storage,'setItem'>,world:World,key=saveKey){
+  storage.setItem(key,JSON.stringify(world))
+}
+
+export function readBackup(storage:Pick<Storage,'getItem'>):World|null{
+  try{return currentWorld(JSON.parse(storage.getItem(backupKey)??'null'))}
+  catch{return null}
 }
 
 export function migrateV3(source:OldWorld):World{
@@ -56,8 +71,8 @@ export function readGame(storage:Pick<Storage,'getItem'>):{world:World|null;noti
     const data=storage.getItem(saveKey)
     current=data!==null
     if(current){
-      const parsed:unknown=JSON.parse(data!)
-      if(isWorldShape(parsed)&&parsed.version===5&&parsed.oreMined&&Array.isArray(parsed.oreExcluded)&&Number.isInteger(parsed.soilRemainder))return {world:parsed}
+      const world=currentWorld(JSON.parse(data!))
+      if(world)return {world}
       return {world:null,protect:true,notice:'v0.5 저장을 읽을 수 없습니다. 기존 저장을 보호하기 위해 이 회차의 자동 저장을 멈췄습니다.'}
     }
     const old=storage.getItem(previousSaveKey)

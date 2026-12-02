@@ -42,3 +42,19 @@ dialog{width:min(730px,92vw);max-height:91dvh;padding:0;border:1px solid #806953
 #deposit-meter::-webkit-meter-optimum-value{background:#9ce1cf}
 
 @media(max-width:760px){.badge{padding-inline:4px}.badge i{display:none}}
+
+.brand-block{flex:none;line-height:1.05}
+.build-info{display:grid;gap:2px;margin-top:3px;font-size:10px;white-space:nowrap}
+#build-label{font-family:ui-monospace,monospace;color:#f5d8ab}
+#save-format{color:#d0c5b6;font-size:10px}
+.update-notice{padding:5px 7px;border:1px solid #806953;border-radius:8px;background:#242633f5;text-align:center}
+.update-notice small{display:block}
+.update-notice small:empty{display:none}
+.update-notice small:not(:empty){padding:4px 2px 1px}
+main>.update-notice{position:absolute;top:10px;left:50%;transform:translateX(-50%);width:max-content;max-width:48%;z-index:2}
+.update-notice button{max-width:100%;white-space:normal}
+dialog>.update-notice{margin:8px 12px 0}
+@media(max-height:410px){
+  .brand{font-size:15px}
+  .build-info{margin-top:2px;gap:1px}
+}
