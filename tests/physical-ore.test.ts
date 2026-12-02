@@ -1,19 +1,21 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {addRoom,addTunnel,buildTerrain,cellCenter,createWorld,digRate,ground,idAt,miningTarget,soilAt,soilResource,soilUnitsPerLoad,terrainFor,tick,tunnelBlockers,type World} from '../src/world.ts'
+import {addBoreOrder,addMineOrder,addRoom,addTunnel,cancelOrder,isDigOrder,orePileCapacity,oreProductionSeconds,setOrderPaused,buildTerrain,cellCenter,createWorld,digRate,ground,idAt,miningTarget,soilResource,soilUnitsPerLoad,terrainFor,tick,tunnelBlockers,type World} from '../src/world.ts'
 import {distanceFromEntrance,entranceClearance} from '../src/geology.ts'
-import {oreGround,oreUnits,solidOre} from '../src/ore-ground.ts'
+import {balanceOreReserves,oreGround,oreUnits,oreUnitsPerTile,solidOre} from '../src/ore-ground.ts'
 import {dayLength,legacyKey,nextTribute,payTribute,tributeSchedule} from '../src/expedition.ts'
-import {distance,pointOn} from '../src/tunnel.ts'
-import {readGame,saveKey,previousSaveKey} from '../src/save.ts'
+import {distance} from '../src/tunnel.ts'
+import {readGame,saveKey,previousSaveKey,v5SaveKey} from '../src/save.ts'
 
 const entrance=cellCenter(idAt(19,5))
-function fixture():World {
+function fixture(slots=1):World {
   const world=structuredClone(createWorld(()=>.35))
   world.cells.forEach(cell=>cell.vein=null)
   const anchor=idAt(19,8)
   world.cells[anchor].vein=0
-  world.veins=[{id:0,ore:1,size:1,initial:72,remaining:72,discovered:false,anchor}]
+  world.veins=[{id:0,ore:1,size:1,initial:0,remaining:0,discovered:false,anchor}]
+  world.oreBaseline=[slots]
+  balanceOreReserves(world,terrainFor(world))
   return world
 }
 const steps=(w:World,seconds:number)=>{
@@ -30,37 +32,90 @@ const solidCount=(world:World)=>[...oreGround(world,terrainFor(world)).tiles].fi
 const soilTotal=(world:World)=>world.stock[soilResource]+world.cells.reduce((sum,cell)=>sum+cell.pile[soilResource],0)
   +world.workers.reduce((sum,w)=>sum+(w.load?.type===soilResource?w.load.count:0),0)
 
-test('the drawn path stops at ore, miners stand in open air, and the same order resumes after mining',()=>{
-  const world=fixture(),terrain=terrainFor(world)
-  const ore=oreGround(world,terrain)
+test('a neutral miner takes 25 game seconds per unit and 100 units must be mined before a tile opens',()=>{
+  const world=fixture(),terrain=terrainFor(world),ore=oreGround(world,terrain)
+  const nav=ore.veins[0][0]
+  const miner=world.workers[0]
+  miner.profile.perks=[];miner.profile.traits=[]
+  world.teams[0].leader=null
+  world.workers[1].team=null
+  world.workers[2].team=null
+  world.tribute=99 // Leave enough simulated time for a full production campaign.
+  assert.ok(addTunnel(world,[entrance,cellCenter(idAt(19,10))],'t3'))
+  const tunnel=world.tunnels[0],dig=tunnel.id
+  assert.ok(until(world,90,()=>miningTarget(miner)===nav))
+  assert.equal(oreProductionSeconds,25)
+  assert.equal(oreUnitsPerTile,100)
+  assert.equal(world.veins[0].remaining,100)
+  assert.equal(terrain.open[miner.at],1)
+  assert.ok(distance(terrain.point(miner.at),terrain.point(nav))<=18.4)
+  assert.ok(tunnelBlockers(world,tunnel).length>0)
+  assert.ok(world.orders.some(o=>o.kind==='mine'&&o.vein===0))
+  const opened=tunnel.opened
+  steps(world,24.90)
+  assert.equal(world.veins[0].remaining,100)
+  steps(world,.05)
+  assert.equal(world.veins[0].remaining,99)
+  assert.equal(terrain.open[nav],0)
+  assert.equal(oreUnits(world,nav,ore.tiles.get(nav)),99)
+  assert.ok(until(world,190,()=>miner.status.includes('적치 공간 가득 참')))
+  assert.equal(world.cells[world.veins[0].anchor].pile[1],orePileCapacity)
+  steps(world,40)
+  assert.equal(world.veins[0].remaining,100-orePileCapacity)
+  world.workers[2].team=4
+  let sold=0
+  for(let i=0;i<12000&&world.veins[0].remaining;i++){
+    tick(world,.25)
+    if(world.stock[1]>=12){sold+=world.stock[1];world.stock[1]=0}
+  }
+  assert.ok(sold>0)
+  assert.equal(world.veins[0].remaining,0)
+  assert.equal(world.oreMined[nav],100)
+  assert.equal(terrain.open[nav],1)
+  assert.equal(tunnelBlockers(world,tunnel).length,0)
+  assert.equal(tunnel.opened,opened)
+  assert.ok(world.orders.some(o=>isDigOrder(o)&&o.id===dig&&o.waiting))
+  assert.equal(sold+world.stock[1]+world.cells.reduce((n,c)=>n+c.pile[1],0)+world.workers.reduce((n,w)=>n+(w.load?.type===1?w.load.count:0),0),100)
+})
+
+test('two exposed production sites receive work instead of starving the later discovery',()=>{
+  const world=structuredClone(fixture(4))
+  const other=idAt(21,8)
+  world.cells[other].vein=1
+  world.veins.push({id:1,ore:2,size:1,initial:0,remaining:0,discovered:false,anchor:other})
+  world.oreBaseline=[4,4]
+  balanceOreReserves(world,terrainFor(world))
+  world.tribute=1
+  const east=cellCenter(idAt(21,5))
+  assert.ok(addTunnel(world,[entrance,cellCenter(idAt(19,9))],'w5'))
+  assert.ok(addTunnel(world,[east,cellCenter(idAt(21,9))],'w6'))
+  assert.ok(until(world,220,()=>world.stock[1]>=2&&world.stock[2]>=2))
+  assert.ok(world.orders.some(o=>o.kind==='mine'&&o.vein===0))
+  assert.ok(world.orders.some(o=>o.kind==='mine'&&o.vein===1))
+})
+
+test('explicit bore work retains the geometry until its last units and then resumes the same tunnel',()=>{
+  const world=fixture(),terrain=terrainFor(world),ore=oreGround(world,terrain)
+  const nav=ore.veins[0][0]
+  world.oreMined[nav]=98
+  world.veins[0].remaining=2
   assert.ok(addTunnel(world,[entrance,cellCenter(idAt(19,10))],'t3'))
   const tunnel=world.tunnels[0]
-  const order=world.orders[0]
-  assert.ok(until(world,65,()=>tunnelBlockers(world,tunnel).length>0))
+  assert.ok(until(world,70,()=>world.orders.some(o=>isDigOrder(o)&&o.id===tunnel.id&&o.waiting)))
   const stopped=tunnel.opened
-  const before=world.veins[0].remaining
-  const blocked=tunnelBlockers(world,tunnel)
-  assert.ok(blocked.every(nav=>solidOre(world,ore,nav)&&!terrain.open[nav]))
-  assert.ok(!terrain.has(cellCenter(idAt(19,8))))
-  tick(world,.05)
+  const automatic=world.orders.find(o=>o.kind==='mine')!
+  assert.ok(setOrderPaused(world,automatic.id,true))
+  steps(world,26)
+  assert.equal(world.veins[0].remaining,2)
   assert.equal(tunnel.opened,stopped)
-  assert.ok(world.workers.some(w=>w.status.includes('광맥으로 굴착 중단')))
-  assert.ok(until(world,12,()=>{
-    const targets=world.workers.map(miningTarget).filter(nav=>nav!==undefined)
-    assert.equal(new Set(targets).size,targets.length)
-    return world.workers.some(w=>{
-      const nav=miningTarget(w)
-      return nav!==undefined&&terrain.open[w.at]===1&&distance(terrain.point(w.at),terrain.point(nav))<=18.4
-    })
-  }))
-  assert.ok(until(world,10,()=>world.veins[0].remaining<before))
-  const solid=solidCount(world)
-  assert.ok(until(world,30,()=>solidCount(world)<solid))
-  assert.equal([...ore.tiles].reduce((sum,[nav,tile])=>sum+oreUnits(world,nav,tile),0),world.veins[0].remaining)
-  assert.ok(Object.entries(world.oreMined).some(([nav])=>terrain.open[+nav]===1))
-  assert.ok(until(world,110,()=>tunnel.opened>stopped+45))
-  assert.equal(tunnel.id,order.id)
-  for(const [nav,tile] of ore.tiles)if(oreUnits(world,nav,tile)>0)assert.equal(terrain.open[nav],0)
+  assert.equal(terrain.open[nav],0)
+  assert.ok(addBoreOrder(world,tunnel.id))
+  assert.ok(until(world,40,()=>world.veins[0].remaining===1))
+  assert.equal(terrain.open[nav],0)
+  assert.equal(tunnel.opened,stopped)
+  assert.ok(until(world,42,()=>world.veins[0].remaining===0))
+  assert.equal(terrain.open[nav],1)
+  assert.ok(until(world,40,()=>tunnel.opened>stopped+12))
   assert.ok(world.workers.every(w=>terrain.open[w.at]===1&&(w.next===null||terrain.open[w.next]===1)))
 })
 
@@ -79,16 +134,38 @@ test('an independent freehand detour and hauling advance while the main path is 
   assert.ok(until(world,100,()=>terrain.has(end)))
 })
 
-test('a room order cannot fill through reserved ore before the tile is mined',()=>{
-  const world=fixture(), terrain=terrainFor(world)
+test('a blocked personal tunnel leaves its miner available for a team detour',()=>{
+  const world=fixture()
+  world.workers[1].team=null
+  const end=cellCenter(idAt(19,10))
+  assert.ok(addTunnel(world,[entrance,end],'w5'))
+  const blocked=world.tunnels[0]
+  assert.ok(until(world,75,()=>world.orders.some(o=>isDigOrder(o)&&o.waiting)))
+  const before=blocked.opened
+  assert.ok(addTunnel(world,[entrance,{x:entrance.x-50,y:entrance.y+50},{x:entrance.x-55,y:entrance.y+120},end],'all'))
+  assert.ok(until(world,165,()=>terrainFor(world).has(end)))
+  assert.equal(blocked.opened,before)
+})
+
+test('room excavation pauses, resumes and cancels without opening solid ore or restoring completed soil',()=>{
+  const world=fixture(),terrain=terrainFor(world)
   const anchor=world.veins[0].anchor
   assert.ok(addRoom(world,[idAt(19,6),idAt(19,7),anchor],'t3'))
-  assert.ok(until(world,100,()=>world.veins[0].discovered))
+  const order=world.orders[0]
+  steps(world,9)
+  assert.ok(setOrderPaused(world,order.id,true))
+  const snapshot=terrain.open.slice()
+  steps(world,25)
+  assert.deepEqual(terrain.open,snapshot)
+  assert.ok(setOrderPaused(world,order.id,false))
+  assert.ok(until(world,90,()=>world.veins[0].discovered))
+  assert.ok(world.cells[idAt(19,7)].room)
   assert.equal(world.cells[anchor].room,false)
+  assert.ok(cancelOrder(world,order.id))
+  assert.equal(world.orders.some(o=>o.id===order.id),false)
+  assert.ok(terrain.has(cellCenter(idAt(19,7))))
   const ore=oreGround(world,terrain)
   for(const nav of ore.cells.get(anchor)!)if(solidOre(world,ore,nav))assert.equal(terrain.open[nav],0)
-  assert.ok(until(world,150,()=>world.cells[anchor].room))
-  assert.equal(world.veins[0].remaining,0)
 })
 
 test('earth uses exactly one fifth of the old rate and overlapping cuts generate no extra soil',()=>{
@@ -143,32 +220,56 @@ test('tribute uses warehouse stock, continues beyond day 20 and freezes the run 
   assert.equal(world.time,22*dayLength)
 })
 
-test('save round-trip restores removed ore, routes, soil and tribute; legacy v3 is left intact',()=>{
-  const world=fixture(), terrain=terrainFor(world)
+test('saved work keeps pause, progress, ore reserves and open geometry, and cancelling leaves the tunnel',()=>{
+  const world=fixture()
   assert.ok(addTunnel(world,[entrance,cellCenter(idAt(19,10))],'t3'))
-  const initialSolid=solidCount(world)
-  assert.ok(until(world,85,()=>solidCount(world)<initialSolid))
-  world.stock[soilResource]+=30
-  assert.ok(payTribute(world))
+  const digId=world.tunnels[0].id
+  assert.ok(until(world,75,()=>world.orders.some(o=>isDigOrder(o)&&o.waiting)))
+  const mineId=world.orders.find(o=>o.kind==='mine')!.id
+  assert.ok(until(world,20,()=>world.workers.some(w=>(w.mining?.work??0)>2)))
+  assert.ok(setOrderPaused(world,mineId,true))
+  assert.ok(setOrderPaused(world,digId,true))
   const data=new Map([[saveKey,JSON.stringify(world)],[legacyKey,'historic worker']])
   const storage={getItem:(id:string)=>data.get(id)??null}
   const copy=readGame(storage).world!
   assert.deepEqual(copy,world)
-  assert.deepEqual(terrainFor(copy).open,terrain.open)
-  assert.equal(solidCount(copy),solidCount(world))
+  assert.deepEqual(terrainFor(copy).open,terrainFor(world).open)
+  const opened=copy.tunnels[0].opened
+  steps(copy,40)
+  assert.equal(copy.veins[0].remaining,100)
+  assert.equal(copy.tunnels[0].opened,opened)
+  assert.ok(setOrderPaused(copy,mineId,false))
+  assert.ok(until(copy,30,()=>copy.veins[0].remaining===99))
+  assert.ok(addBoreOrder(copy,digId))
+  assert.ok(cancelOrder(copy,digId))
+  assert.equal(copy.orders.some(o=>o.kind==='bore'),false)
+  assert.equal(copy.tunnels[0].opened,opened)
   assert.equal(data.get(legacyKey),'historic worker')
-  const old={...world,version:3,stock:world.stock.slice(0,6)}
-  const oldJson=JSON.stringify(old)
-  data.set(previousSaveKey,oldJson)
-  data.delete(saveKey)
-  const moved=readGame(storage)
-  assert.ok(moved.world)
-  assert.equal(moved.world.version,5)
-  assert.deepEqual(moved.world.tunnels,world.tunnels)
-  assert.deepEqual(moved.world.veins,world.veins)
-  assert.deepEqual(buildTerrain(world,false).open,terrainFor(moved.world).open)
-  assert.equal(data.get(previousSaveKey),oldJson)
+})
+
+test('v5 migration preserves cleared nodes and assets while expanding remaining physical tiles',()=>{
+  const world=fixture(2),ore=oreGround(world,terrainFor(world))
+  const [cleared,solid]=ore.veins[0]
+  const old={...world,version:5,oreMined:{[cleared]:1},veins:[{...world.veins[0],initial:2,remaining:1,discovered:true}]}
+  const original=JSON.stringify(old)
+  const data=new Map([[v5SaveKey,original],[legacyKey,'historic worker']])
+  const storage={getItem:(id:string)=>data.get(id)??null}
+  const migrated=readGame(storage).world!
+  const terrain=terrainFor(migrated)
+  assert.equal(migrated.version,6)
+  assert.equal(migrated.veins[0].initial,200)
+  assert.equal(migrated.veins[0].remaining,100)
+  assert.equal(terrain.open[cleared],1)
+  assert.equal(terrain.open[solid],0)
+  assert.deepEqual(migrated.stock,old.stock)
+  assert.equal(data.get(v5SaveKey),original)
   assert.equal(data.get(legacyKey),'historic worker')
+  const v3={...old,version:3,stock:world.stock.slice(0,6)}
+  data.delete(v5SaveKey)
+  data.set(previousSaveKey,JSON.stringify(v3))
+  const moved=readGame(storage).world!
+  assert.equal(moved.version,6)
+  assert.deepEqual(buildTerrain(world,false).open,terrainFor(moved).open)
   data.set(saveKey,'malformed')
   assert.equal(readGame(storage).protect,true)
 })

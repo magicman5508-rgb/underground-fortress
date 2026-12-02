@@ -2,8 +2,10 @@ import {cellCenter,cellSize,columns,rows,ground,idAt,soilAt,xAt,yAt,type World} 
 import {type Terrain} from './terrain.ts'
 import {distance,tunnelRadius,type Point} from './tunnel.ts'
 
+export const oreUnitsPerTile=100
+
 type OreTile={vein:number;units:number}
-type OreGround={tiles:Map<number,OreTile>;cells:Map<number,number[]>}
+type OreGround={tiles:Map<number,OreTile>;cells:Map<number,number[]>;veins:number[][]}
 const grounds=new WeakMap<World,OreGround>()
 
 export function oreGround(world:World,terrain:Terrain):OreGround{
@@ -35,24 +37,41 @@ export function oreGround(world:World,terrain:Terrain):OreGround{
   })
   for(const vein of world.veins){
     const nodes=candidates[vein.id]
-    const amount=world.oreBaseline?.[vein.id]??vein.initial
-    if(!amount||!nodes.length)continue
+    const slots=world.oreBaseline?.[vein.id]??(vein.ore===5?3:nodes.length)
+    if(!slots||!nodes.length){candidates[vein.id]=[];continue}
     const center=cellCenter(vein.anchor)
     nodes.sort((a,b)=>distance(center,terrain.point(a))-distance(center,terrain.point(b))||a-b)
-    const count=Math.min(nodes.length,amount)
-    const share=Math.floor(amount/count),remainder=amount%count
+    const count=Math.min(nodes.length,slots)
+    candidates[vein.id]=nodes.slice(0,count)
     for(let i=0;i<count;i++){
       const nav=nodes[i]
-      tiles.set(nav,{vein:vein.id,units:share+(i<remainder?1:0)})
+      tiles.set(nav,{vein:vein.id,units:oreUnitsPerTile})
       const id=soilAt(terrain.point(nav))
       let list=cells.get(id)
       if(!list){list=[];cells.set(id,list)}
       list.push(nav)
     }
   }
-  const result={tiles,cells}
+  const result={tiles,cells,veins:candidates}
   grounds.set(world,result)
   return result
+}
+
+export function balanceOreReserves(world:World,terrain:Terrain,upgradeLegacy=false){
+  const ore=oreGround(world,terrain)
+  for(const vein of world.veins){
+    const nodes=ore.veins[vein.id]
+    if(upgradeLegacy&&nodes.length){
+      const oldCapacity=world.oreBaseline![vein.id]
+      const quotient=Math.floor(oldCapacity/nodes.length),remainder=oldCapacity%nodes.length
+      nodes.forEach((nav,index)=>{
+        const mined=world.oreMined[nav]??0
+        if(mined>=quotient+(index<remainder?1:0))world.oreMined[nav]=oreUnitsPerTile
+      })
+    }
+    vein.initial=nodes.length*oreUnitsPerTile
+    vein.remaining=nodes.reduce((sum,nav)=>sum+oreUnits(world,nav,ore.tiles.get(nav)),0)
+  }
 }
 
 export const oreUnits=(world:World,nav:number,tile:OreTile|undefined)=>tile?tile.units-(world.oreMined[nav]??0):0

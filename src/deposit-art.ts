@@ -39,8 +39,9 @@ export function drawDeposit(g:Phaser.GameObjects.Graphics,world:World,patch:Depo
     const shade=Math.sin(p.x*.07+p.y*.1)+Math.cos(p.x*.14-p.y*.065)
     const color=shade>-.45?palette.base:palette.shadow
     g.fillStyle(color,opacity(p)).fillRect(p.x-3,p.y-3,gridStep,gridStep)
-    if(amount<tile.units){
-      g.fillStyle(palette.shadow,.72).fillTriangle(p.x-3,p.y-3,p.x+3,p.y+1,p.x-2,p.y+3)
+    const worn=Math.floor(4*(tile.units-amount)/tile.units)
+    if(worn){
+      g.fillStyle(palette.shadow,worn*.15).fillTriangle(p.x-3,p.y-3,p.x+3,p.y+1,p.x-2,p.y+3)
     }
   }
   for(const nav of solid){

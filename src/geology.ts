@@ -4,10 +4,10 @@ export type Vein={id:number;ore:number;size:number;initial:number;remaining:numb
 export const dreamChance=.005
 
 const depositTypes=[
-  {size:[11,18],reserve:[1600,3200]}, // Gold
-  {size:[17,26],reserve:[700,1500]},  // Iron
-  {size:[13,22],reserve:[520,1100]},  // Copper
-  {size:[20,32],reserve:[900,1800]},  // Coal
+  {size:[11,18]}, // Gold
+  {size:[17,26]},  // Iron
+  {size:[13,22]},  // Copper
+  {size:[20,32]},  // Coal
 ]
 export function depletionStage(vein:Vein){
   if(vein.remaining<=0)return 0
@@ -67,8 +67,7 @@ export function generateVeins(random:()=>number){
       frontier.delete(next)
       grow(next)
     }
-    const initial=type?integer(type.reserve[0],type.reserve[1]):3
-    veins.push({id,ore,size,initial,remaining:initial,discovered:false,anchor})
+    veins.push({id,ore,size,initial:0,remaining:0,discovered:false,anchor})
   }
   // Reserve reachable early belts before adding deeper districts.
   add(1,18,22,10,12)
