@@ -1,3 +1,4 @@
+import {forgeReady,forgeWidth} from './facilities.ts'
 import {housingCells,housingReady,housingTypes} from './organization.ts'
 import Phaser from 'phaser'
 import {cellSize as size,columns,rows,surface,origin,depot,idAt,xAt,yAt,oreColors,isDigOrder,miningSite,miningTarget,terrainFor,ground,starterPassage,soilAt,type World} from './world.ts'
@@ -28,7 +29,7 @@ export class MineMap extends Phaser.Scene {
   private terrainKey=''
   private depositKey=''
   private lastWorld?:World
-  constructor(private world:()=>World,private changed:()=>void,private selectDeposit:(id:number|null)=>void,private inspectHousing:(anchor:number)=>void){super('mine')}
+  constructor(private world:()=>World,private changed:()=>void,private selectDeposit:(id:number|null)=>void,private inspectHousing:(anchor:number)=>void,private inspectForge:()=>void=()=>{}){super('mine')}
   create(){
     this.terrain=this.add.graphics()
     this.excavation=this.add.graphics()
@@ -83,7 +84,14 @@ export class MineMap extends Phaser.Scene {
       if(inside&&this.mode==='pan'&&this.tapStart&&this.fingers.size===1&&distance(this.tapStart,p)<8){
         const world=this.world()
         const point=this.worldPoint(p)
-        const housing=world.housing.find(h=>housingCells(h.anchor,h.kind).includes(soilAt(point)))
+        const forge=world.forge
+        if(forge&&this.hitsSurface(point,forge.anchor,forgeWidth,1)){
+          this.inspectForge();this.tapStart=null;this.fingers.delete(p.id);return
+        }
+        const housing=world.housing.find(h=>{
+          const type=housingTypes[h.kind]
+          return h.surface?this.hitsSurface(point,h.anchor,type.width,type.height):housingCells(h.anchor,h.kind).includes(soilAt(point))
+        })
         if(housing){this.inspectHousing(housing.anchor);this.tapStart=null;this.fingers.delete(p.id);return}
         const vein=point.y>=ground?depositHit(depositLayout(world),point,6/this.cameras.main.zoom):undefined
         this.selectDeposit(vein?.id??null)
@@ -227,10 +235,29 @@ export class MineMap extends Phaser.Scene {
       g.fillStyle(0x302630).fillRect(x-3,y-3,6,6)
     }
   }
+  private hitsSurface(point:Point,anchor:number,width:number,height:number){
+    const x=xAt(anchor)*size
+    return point.x>=x&&point.x<x+width*size&&point.y>=ground-height*size-10&&point.y<=ground
+  }
+  private drawSurfaceBuilding(g:Phaser.GameObjects.Graphics,anchor:number,width:number,height:number,ready:boolean,forge=false){
+    const x=xAt(anchor)*size+3,y=ground-height*size,w=width*size-6
+    if(!ready){
+      g.lineStyle(2,0xd8ac70,.9).strokeRoundedRect(x,y+4,w,height*size-5,4)
+      g.fillStyle(0xb58152,.8).fillRect(x+2,ground-8,w-4,6)
+      return
+    }
+    g.fillStyle(forge?0x765753:0x45635d).fillRoundedRect(x,y+7,w,height*size-8,4)
+    g.fillStyle(forge?0x54424a:0x6f8585).fillTriangle(x-2,y+9,x+w/2,y-7,x+w+2,y+9)
+    g.fillStyle(forge?0xca814e:0xb7d7bf).fillRoundedRect(x+10,y+15,14,9,2)
+    g.fillStyle(forge?0x553640:0x34454a).fillRoundedRect(x+w-23,ground-17,15,17,2)
+    if(forge)g.fillStyle(0x5f565b).fillRect(x+w-18,y-7,9,17)
+  }
   private drawPlans(world:World){
     const g=this.plans.clear()
+    if(world.forge)this.drawSurfaceBuilding(g,world.forge.anchor,forgeWidth,1,forgeReady(world.forge),true)
     for(const lodging of world.housing){
       const type=housingTypes[lodging.kind]
+      if(lodging.surface){this.drawSurfaceBuilding(g,lodging.anchor,type.width,type.height,housingReady(lodging));continue}
       const x=xAt(lodging.anchor)*size,y=yAt(lodging.anchor)*size
       g.fillStyle(housingReady(lodging)?0x3d685c:0x775c45,.9)
         .fillRoundedRect(x+3,y+3,type.width*size-6,type.height*size-6,6)

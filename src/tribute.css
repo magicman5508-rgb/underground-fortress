@@ -1,0 +1,9 @@
+.location>.tribute-warning[hidden]{display:none}
+.location>.tribute-warning{
+  max-width:min(45vw, 280px);margin-top:5px;padding-top:4px;
+  border-top:1px solid #a68255;white-space:normal;line-height:1.3;color:#ffe2af
+}
+.location.danger>.tribute-warning{color:#ffc0a4}
+.tribute-panel-warning{
+  padding:6px 8px;border:1px solid #a68255;border-radius:6px;background:#39322e;color:#ffdaa2
+}

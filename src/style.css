@@ -100,7 +100,7 @@ details>*+*{margin-top:6px}
 .org-unassigned strong{color:#ffdda4}
 .org-nav{display:flex;gap:6px}
 .org-nav button{flex:1;min-width:0;background:#303949;border-color:#626d81}
-.org-nav button:nth-child(n+4){background:#223447;border-color:#568299;color:#d1efff}
+.org-nav button[aria-expanded]{background:#223447;border-color:#568299;color:#d1efff}
 .org-nav button.org-tool-active{background:#315163;border-color:#95d1e2}
 .org-transfer,.org-add-part{border:1px solid var(--org-border);border-radius:7px;background:var(--org-surface)}
 .org-dashboard [hidden]{display:none}
@@ -162,4 +162,64 @@ details>*+*{margin-top:6px}
   .org-stat{padding-inline:6px}
   .org-stat>strong{font-size:14px}
   .org-nav button{padding-inline:5px;font-size:12px}
+}
+
+/* Separate workforce directory, officer cards and training bench. */
+#panel:has(.workforce-board){width:min(854px,96vw)}
+.org-nav{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}
+.org-nav button{padding-inline:4px}
+.workforce-board{display:grid;gap:8px;color:#fff3e4}
+.workforce-board :is(button,select){min-height:40px}
+.workforce-board :is(button,select):focus-visible{outline:2px solid #ffe0a9;outline-offset:2px}
+.workforce-board button{white-space:normal}
+.workforce-board select{min-width:0;max-width:100%;text-overflow:ellipsis}
+.workforce-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.workforce-nav button[aria-current=page]{background:#315163;border-color:#95d1e2;color:#e0f6ff}
+.workforce-tools,.workforce-pages{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.workforce-tools>p{font-weight:750;font-size:13px;margin-right:auto}
+.workforce-tools>select{max-width:min(100%,290px)}
+.workforce-pages{font-size:12px;color:#e3d7c7}
+.workforce-pages:empty{display:none}
+.workforce-pages button{padding-inline:9px}
+.workforce-workers{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.workforce-worker,.workforce-detail,.workforce-training-head,.workforce-result-option{
+  background:#282f3e;border:1px solid #586278;border-radius:8px;padding:8px;min-width:0
+}
+.workforce-worker{display:grid;align-content:start;gap:4px;border-top:2px solid #89c7b8;overflow-wrap:anywhere}
+.workforce-worker h3{font-size:15px;line-height:1.1}
+.workforce-team{font-size:12px;color:#ded4c6}
+.workforce-status{font-size:12px;font-weight:750;color:#b8f4df}
+.workforce-unassigned{border-top-color:#d9a965}
+.workforce-unassigned .workforce-status{color:#ffdda4}
+.workforce-split{display:grid;grid-template-columns:minmax(155px,.8fr) minmax(0,2fr);align-items:start;gap:8px}
+.workforce-officer-list{display:grid;gap:5px;align-content:start}
+.workforce-officer{display:grid;gap:3px;text-align:left;min-width:0;padding:6px 8px;background:#293342}
+.workforce-officer[aria-pressed=true]{border-color:#9ce1cf;background:#293e48}
+.workforce-identity,.workforce-detail,.workforce-head{display:grid;gap:5px;min-width:0}
+.workforce-name{display:flex;align-items:center;flex-wrap:wrap;gap:5px}
+.workforce-name strong{font-size:15px;overflow-wrap:anywhere}
+.workforce-rarity{display:inline-flex;align-items:center;border:1px solid var(--rarity);color:var(--rarity);border-radius:5px;padding:1px 5px;font-size:11px;font-weight:800}
+.workforce-role,.workforce-head p,.workforce-training-actions small{font-size:12px;color:#ded4c6;overflow-wrap:anywhere}
+.workforce-detail .option-list{grid-template-columns:repeat(2,minmax(0,1fr))}
+.workforce-detail .option-detail>strong{font-size:12px;overflow-wrap:anywhere}
+.workforce-detail .option-detail>small{font-size:11px}
+.workforce-detail h3{font-size:14px;color:#c6e8f2;margin-top:3px}
+.workforce-controls :is(button,select){font-size:12px}
+.workforce-empty{padding:10px;color:#ded4c6}
+.workforce-pending{color:#ffdda4!important;font-weight:800}
+.workforce-training-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.workforce-training-slots{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}
+.workforce-training-slots>button{display:grid;align-content:start;gap:4px;min-width:0;min-height:65px;text-align:left;padding:6px;overflow-wrap:anywhere}
+.workforce-training-slots>button span{font-size:12px}
+.workforce-training-slots>button strong{color:#9ce1cf}
+.workforce-training-slots>button[aria-pressed=true]{background:#294650;border-color:#9ce1cf;opacity:1}
+.workforce-result{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.workforce-result-option{display:grid;gap:3px;overflow-wrap:anywhere}
+.workforce-result-option:last-child{border-color:#9ce1cf}
+.workforce-training-actions button{min-height:42px}
+@media(max-width:560px){
+  .org-nav{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .workforce-workers{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .workforce-split{grid-template-columns:minmax(116px,.7fr) minmax(0,1.5fr)}
+  .workforce-detail .option-list{grid-template-columns:1fr}
 }

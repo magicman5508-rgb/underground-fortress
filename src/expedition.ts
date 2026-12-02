@@ -1,10 +1,14 @@
+import {queueSmelting} from './facilities.ts'
 import type {Profile, Perk} from './recruit.ts'
 import {rarities} from './recruit.ts'
-import {soilResource,type World} from './world.ts'
+import {resources,soilResource,type World} from './world.ts'
 import {newOfficer,reserveCount,reserveLimit,type Officer} from './organization.ts'
 
+// This export and the original schedule remain stable for pre-v2 saves.
 export const dayLength=60
-export const tributeSchedule=[
+export const roundDayLength=(world:World)=>world.rulesVersion===2?150:dayLength
+type TributeDue={day:number;soil:number;ironOre?:number;ingots:number[]}
+export const tributeSchedule:TributeDue[]=[
   {day:5, soil:30, ingots:[0,0,0]},
   {day:8, soil:50, ingots:[0,5,0]},
   {day:11, soil:0, ingots:[0,10,5]},
@@ -13,25 +17,37 @@ export const tributeSchedule=[
   {day:20, soil:0, ingots:[5,30,25]},
 ]
 export const ingotNames=['금괴','철괴','구리괴']
-export function nextTribute(world:World){
+export function nextTribute(world:World):TributeDue{
+  if(world.rulesVersion===2&&world.tribute===1)return {day:8,soil:50,ironOre:5,ingots:[0,0,0]}
   if(world.tribute<tributeSchedule.length)return tributeSchedule[world.tribute]
   const step=world.tribute-(tributeSchedule.length-1)
   return {day:20+step*3,soil:0,ingots:[5+2*step,30+10*step,25+8*step]}
 }
-export const currentDay=(world:World)=>Math.floor(world.time/dayLength)+1
-export const timeRemaining=(world:World)=>{
-  const next=nextTribute(world)
-  return Math.max(0,(next.day-1)*dayLength-world.time)
+const tributeDeadline=(world:World)=>(nextTribute(world).day-1)*roundDayLength(world)
+export const currentDay=(world:World)=>Math.floor(world.time/roundDayLength(world))+1
+export const timeRemaining=(world:World)=>Math.max(0,tributeDeadline(world)-world.time)
+type TributeCost={inventory:number[];index:number;name:string;required:number}
+function tributeCosts(world:World,due:TributeDue):TributeCost[]{
+  return [
+    {inventory:world.stock,index:soilResource,name:resources[soilResource],required:due.soil},
+    {inventory:world.stock,index:1,name:resources[1],required:due.ironOre??0},
+    ...due.ingots.map((required,index)=>({inventory:world.ingots,index,name:ingotNames[index],required})),
+  ].filter(item=>item.required>0)
 }
 export type TributeRequirement={name:string;required:number;available:number;missing:number}
 export type TributeReport={day:number;resources:TributeRequirement[]}
 export function tributeReport(world:World):TributeReport{
   const due=nextTribute(world)
-  const resources=[
-    {name:'흙',required:due.soil,available:world.stock[soilResource]},
-    ...due.ingots.map((required,i)=>({name:ingotNames[i],required,available:world.ingots[i]})),
-  ].filter(item=>item.required>0).map(item=>({...item,missing:Math.max(0,item.required-item.available)}))
+  const resources=tributeCosts(world,due).map(({inventory,index,name,required})=>{
+    const available=inventory[index]
+    return {name,required,available,missing:Math.max(0,required-available)}
+  })
   return {day:due.day,resources}
+}
+export function tributeWarning(world:World):TributeReport|null{
+  if(world.over)return null
+  const remaining=timeRemaining(world)
+  return remaining>0&&remaining<=roundDayLength(world)+1e-8?tributeReport(world):null
 }
 export function advanceClock(world:World,dt:number,simulate?:(elapsed:number)=>void){
   if(world.over)return false
@@ -41,7 +57,7 @@ export function advanceClock(world:World,dt:number,simulate?:(elapsed:number)=>v
     const remaining=timeRemaining(world)
     const reached=left+1e-8>=remaining
     const elapsed=Math.min(left,remaining)
-    world.time=reached?Math.max(world.time,(nextTribute(world).day-1)*dayLength):world.time+elapsed
+    world.time=reached?Math.max(world.time,tributeDeadline(world)):world.time+elapsed
     if(elapsed>0)simulate?.(elapsed)
     if(!reached)return true
     // Deliveries completed in the final simulation interval count at this deadline.
@@ -55,16 +71,16 @@ export function advanceClock(world:World,dt:number,simulate?:(elapsed:number)=>v
   return true
 }
 export function payTribute(world:World){
-  const next=nextTribute(world)
-  if(world.over||world.stock[soilResource]<next.soil||!next.ingots.every((count,i)=>world.ingots[i]>=count))return false
-  world.stock[soilResource]-=next.soil
-  next.ingots.forEach((count,i)=>world.ingots[i]-=count)
+  const costs=tributeCosts(world,nextTribute(world))
+  if(world.over||costs.some(({inventory,index,required})=>inventory[index]<required))return false
+  for(const {inventory,index,required} of costs)inventory[index]-=required
   world.tribute++
   if(world.tribute===1)discoverRelic(world,0)
   if(world.tribute===2)discoverRelic(world,1)
   return true
 }
 export function smelt(world:World,type:number,count:number){
+  if(world.rulesVersion===2)return queueSmelting(world,type,count)
   if(world.over||!Number.isInteger(type)||type<0||type>2||!Number.isSafeInteger(count)||count<1||world.stock[type]<count||world.stock[3]<count)return false
   world.stock[type]-=count
   world.stock[3]-=count

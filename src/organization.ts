@@ -1,5 +1,6 @@
 import {hasRelic,pickaxeBonus} from './expedition.ts'
 import {recruit,type Profile} from './recruit.ts'
+import {surfaceFits} from './facilities.ts'
 import {addWorker,cancelOrder,soilResource,xAt,yAt,idAt,columns,rows,type World,type Worker,type Team} from './world.ts'
 
 export const teamLimit=20
@@ -15,7 +16,7 @@ export const oreJobs:Partial<Record<Job,number>>={gold:0,iron:1,copper:2,coal:3}
 export type Position='leader'|`part:${number}`|`team:${number}`
 export type Officer={id:number;name:string;profile:Profile;position:Position|null;locked:boolean;pickaxe:number|null;legacy:boolean}
 export type Candidate={id:number;name:string;profile:Profile}
-export type Housing={id:number;anchor:number;kind:number;progress:number}
+export type Housing={id:number;anchor:number;kind:number;progress:number;surface?:true}
 export const housingTypes=[
   {name:'소형 숙소',beds:4,width:2,height:1,soil:8,stone:2,iron:0,coins:25,seconds:25},
   {name:'중형 숙소',beds:8,width:3,height:2,soil:18,stone:5,iron:2,coins:60,seconds:45},
@@ -133,6 +134,8 @@ export function housingCells(anchor:number,kind:number){
   return Array.from({length:type.width*type.height},(_,i)=>idAt(xAt(anchor)+i%type.width,yAt(anchor)+Math.floor(i/type.width)))
 }
 export function housingFits(world:World,anchor:number,kind:number){
+  const type=housingTypes[kind]
+  if(world.rulesVersion===2)return !!type&&surfaceFits(world,anchor,type.width)
   const cells=housingCells(anchor,kind)
   if(!cells.length||cells.some(id=>!world.cells[id]?.room))return false
   const used=new Set(world.housing.flatMap(h=>housingCells(h.anchor,h.kind)))
@@ -145,7 +148,7 @@ export function buildHousing(world:World,anchor:number,kind:number){
   world.stock[4]-=type.stone
   world.ingots[1]-=type.iron
   world.coins-=type.coins
-  world.housing.push({id:world.serial++,anchor,kind,progress:0})
+  world.housing.push({id:world.serial++,anchor,kind,progress:0,...(world.rulesVersion===2?{surface:true as const}:{})})
   return true
 }
 export function removeHousing(world:World,id:number){
