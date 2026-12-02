@@ -1,7 +1,8 @@
 import {surfaceChoices} from './facilities.ts'
+import {officerPortrait} from './officer-portrait.ts'
 import {options,rarities,train,trainingCost,resolveTraining,type Profile} from './recruit.ts'
 import {equipmentOptions,equip,ingotNames,materials,nextTribute,snapshot,type Legacy,type Pickaxe} from './expedition.ts'
-import {soilResource,xAt,yAt,type World} from './world.ts'
+import {resources,soilResource,xAt,yAt,type World} from './world.ts'
 import {appoint,batchSizes,bestDuty,buildHousing,cardsMissing,comparisons,discardCards,dismiss,drawCards,hireWorkers,
   housingCapacity,housingFits,housingOccupancy,housingReady,housingTypes,jobNames,jobsFor,keepCard,moveWorkers,
   officerAt,optionActive,positionName,positions,profileEffect,removeHousing,removePart,removeTeam,reserveCount,
@@ -35,6 +36,26 @@ const dutyLabel=(profile:Profile)=>{
 }
 export const pickTitle=(pick:Pickaxe)=>materials[pick.material].name+' 곡괭이 · '+rarities[pick.rarity].name
 export const pickDetail=(pick:Pickaxe)=>pick.perks.map(perk=>equipmentOptions[perk.id]+' +'+perk.value+'%').join(' · ')
+
+// Keep the visible rarity label: card borders and ranks are not color-only cues.
+function collectible(card:Pick<Officer,'id'|'name'|'profile'>,role:string,variant:'roster'|'candidate'|'detail',waiting=false){
+  const tier=rarities[card.profile.rarity]
+  const frame=node('span',undefined,'guild-card guild-card-'+variant)
+  frame.style.setProperty('--guild-rarity',tier.color)
+  const identity=node('span',undefined,'guild-card-identity')
+  const name=node('strong',card.name,'guild-card-name')
+  const rank=node('span',tier.name,'guild-card-rarity')
+  const roleLabel=node('span',role,'guild-card-role')
+  const badges=node('span',undefined,'guild-card-badges')
+  badges.append(rank)
+  const pips=node('span','◆'.repeat(card.profile.rarity+1),'guild-card-pips')
+  pips.setAttribute('aria-hidden','true')
+  badges.append(pips)
+  if(waiting)badges.append(node('span','결과 대기','guild-card-pending'))
+  identity.append(name,badges,roleLabel)
+  frame.append(officerPortrait(card.id),identity)
+  return frame
+}
 
 function profileView(profile:Profile){
   const list=node('div',undefined,'option-list')
@@ -207,6 +228,17 @@ export function management(api:{
         actions.append(plus,minus,renameTeam,deleteTeam)
         if(job.disabled)manage.append(node('small','고정 작업 · '+jobNames[jobId]))
         else manage.append(labeled('작업 종류',job))
+        if(part.role==='haul'){
+          const priorities:[string,string][]=[['','자동 · 가까운 적치물부터'],...resources.map((name,index)=>[String(index),name] as [string,string])]
+          const priority=select('운반 우선 자원',priorities,team.haulPriority===undefined?'':String(team.haulPriority))
+          priority.dataset.orgFocus='haul-'+team.id
+          priority.onchange=()=>{
+            if(priority.value==='')delete team.haulPriority
+            else team.haulPriority=Number(priority.value)
+            commit(org)
+          }
+          manage.append(labeled('운반 우선 자원',priority))
+        }
         manage.append(actions)
         detail.append(manage)
         group.append(detail)
@@ -362,10 +394,9 @@ export function management(api:{
     const officer=currentIndex>=0&&Math.floor(currentIndex/workforcePageSize)===officerPage?available[currentIndex]:available[officerPage*workforcePageSize]
     for(const candidate of available.slice(officerPage*workforcePageSize,(officerPage+1)*workforcePageSize)){
       const item=action('',()=>{if(officerId!==candidate.id)trainingSlot=null;officerId=candidate.id;officers()})
-      item.append(officerIdentity(w,candidate))
+      item.append(collectible(candidate,positionName(w,candidate.position)+(candidate.locked?' · 잠금':''),'roster',!!candidate.profile.pending))
       item.classList.add('workforce-officer')
       item.setAttribute('aria-pressed',String(candidate.id===officer?.id))
-      if(candidate.profile.pending)item.append(node('small','재훈련 결과 대기','workforce-pending'))
       list.append(item)
     }
     list.append(pagination(available.length,officerPage,page=>{officerPage=page;officers()}))
@@ -377,7 +408,8 @@ export function management(api:{
     const detail=node('section',undefined,'workforce-detail')
     detail.setAttribute('aria-label','선택한 직책자 상세')
     const officerHead=node('div',undefined,'workforce-head')
-    officerHead.append(officerIdentity(w,officer),node('p','추천 직무 · '+dutyLabel(profile)))
+    officerHead.append(collectible(officer,positionName(w,officer.position)+(officer.locked?' · 잠금':''),'detail',!!profile.pending),
+      node('p','추천 직무 · '+dutyLabel(profile)))
     detail.append(officerHead)
     const slots=positions(w)
     const seat=select('임명할 직책',[['','미임명'],...slots.map(s=>[s.id,s.name+(officerAt(w,s.id)?.locked?' · 잠금':'')] as [string,string])],officer.position??'')
@@ -505,11 +537,12 @@ export function management(api:{
     for(const card of w.cards){
       const tier=rarities[card.profile.rarity]
       const box=node('div',undefined,'candidate-card')
-      box.style.borderColor=tier.color
+      box.style.setProperty('--guild-rarity',tier.color)
+      box.classList.toggle('candidate-selected',cardId===card.id)
       const info=action('',()=>{cardId=card.id;recruitment(true)})
       info.setAttribute('aria-label',card.name+' '+tier.name+' 카드 상세')
-      info.append(node('span',card.name,'card-name'),node('strong',tier.name),node('small',dutyLabel(card.profile)),node('small','신규 후보'))
-      info.style.color=tier.color
+      info.setAttribute('aria-pressed',String(cardId===card.id))
+      info.append(collectible(card,dutyLabel(card.profile),'candidate'))
       const chosen=node('label',undefined,'card-check')
       const check=node('input')
       check.type='checkbox';check.checked=markedCards.has(card.id)
@@ -549,10 +582,10 @@ export function management(api:{
       const old=position?officerAt(w,position):undefined
       const record=found.find(entry=>entry.slot.id===position)
       const next=node('div',undefined,'stack')
-      next.append(node('strong','신규 · '+card.name),profileView(card.profile))
+      next.append(node('strong','신규 후보'),collectible(card,dutyLabel(card.profile),'detail'),profileView(card.profile))
       const previous=node('div',undefined,'stack')
-      previous.append(node('strong',old?'기존 · '+displayName(old):'비교 직책자 없음'))
-      if(old)previous.append(profileView(old.profile))
+      previous.append(node('strong',old?'기존 직책자':'비교 직책자 없음'))
+      if(old)previous.append(collectible(old,positionName(w,old.position),'detail'),profileView(old.profile))
       if(record)previous.append(node('small',record.duty.label+' · 예상 효율 '+percent(record.before-1)+' → '+percent(record.after-1)+' · 차이 '+percent(record.delta)))
       apply.textContent=old?'기존 직책자 교체':position?'보유 후 임명':'예비 보유'
       apply.disabled=!!old?.locked||!position&&reserveCount(w)>=reserveLimit
