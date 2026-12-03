@@ -69,7 +69,7 @@ test('two projects get crews, several builders share housing, and progress survi
 test('a small surface site has four spaces and releases reassigned workers',()=>{
   const world=campaign()
   for(const w of world.workers)w.team=8
-  assert.ok(buildHousing(world,idAt(23,surface),0))
+  assert.ok(buildHousing(world,idAt(25,surface),0))
   const housing=world.housing[0]
   until(world,()=>hammers(world).length===4)
   assert.equal(new Set(hammers(world).map(w=>w.at)).size,4)

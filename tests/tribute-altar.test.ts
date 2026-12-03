@@ -12,10 +12,10 @@ test('reserved soil and metals stay unavailable to construction, recruitment and
   const w=createCampaignWorld(()=>.35)
   w.stock[6]=30;w.stock[4]=18;w.ingots[1]=4
   assert.equal(spendable(w,6),0)
-  assert.equal(buildHousing(w,idAt(23,surface),0),false)
+  assert.equal(buildHousing(w,idAt(25,surface),0),false)
   assert.equal(upgradeWarehouse(w),false)
   w.stock[6]=42
-  assert.equal(buildHousing(w,idAt(23,surface),0),true)
+  assert.equal(buildHousing(w,idAt(25,surface),0),true)
   assert.equal(w.stock[6],30)
   w.tribute=1
   w.stock[1]=5
@@ -78,14 +78,14 @@ test('the deadline collects from both places and records exact missing amounts w
   }
 })
 
-test('a larger altar has a dedicated two-tile plot and keeps older neighboring buildings intact',()=>{
+test('a larger altar has a dedicated four-tile plot and keeps older neighboring buildings intact',()=>{
   const w=createCampaignWorld(()=>.35)
-  assert.deepEqual(altarSite(w),{anchor:idAt(21,surface),width:2})
-  assert.ok(!housingSurfacePlots(w,0).includes(idAt(22,surface)))
+  assert.deepEqual(altarSite(w),{anchor:idAt(21,surface),width:4})
+  assert.ok(!housingSurfacePlots(w,0).includes(idAt(24,surface)))
   w.housing.push({id:100,anchor:idAt(22,surface),kind:0,progress:25,surface:true})
   const before=structuredClone(w.housing)
   assert.notEqual(altarSite(w).anchor,idAt(21,surface))
-  assert.equal(altarSite(w).width,2)
+  assert.equal(altarSite(w).width,4)
   assert.deepEqual(w.housing,before)
 })
 

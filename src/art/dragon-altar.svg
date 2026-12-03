@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="288" height="216" viewBox="0 0 144 108">
+ <defs>
+  <linearGradient id="stone" x2="0" y2="1"><stop stop-color="#6a546e"/><stop offset=".48" stop-color="#3b304b"/><stop offset="1" stop-color="#231e31"/></linearGradient>
+  <linearGradient id="face" x2="1" y2="1"><stop stop-color="#837077"/><stop offset=".48" stop-color="#514457"/><stop offset="1" stop-color="#322841"/></linearGradient>
+  <linearGradient id="gold" x2="0" y2="1"><stop stop-color="#fff1af"/><stop offset=".3" stop-color="#eac276"/><stop offset=".66" stop-color="#b07140"/><stop offset="1" stop-color="#78432d"/></linearGradient>
+  <linearGradient id="red" x2="0" y2="1"><stop stop-color="#be4d61"/><stop offset="1" stop-color="#622d47"/></linearGradient>
+  <radialGradient id="halo"><stop stop-color="#f8ac66" stop-opacity=".52"/><stop offset="1" stop-color="#f89662" stop-opacity="0"/></radialGradient>
+  <linearGradient id="ruby" x2="1" y2="1"><stop stop-color="#ffaf9f"/><stop offset=".45" stop-color="#e3536f"/><stop offset="1" stop-color="#782b51"/></linearGradient>
+  <g id="pillar">
+   <path d="M0 92h27l-3-8-4-2 2-49 4-4-3-6H4l-3 6 4 4 2 49-4 2Z" fill="url(#stone)" stroke="#271e2d" stroke-width="2" stroke-linejoin="round"/>
+   <path d="M7 34h13l-2 49H9Z" fill="url(#face)"/>
+   <path d="M8 36l2 44m8-44-2 44M12 38l1 41" stroke="#cc9f77" stroke-opacity=".52" stroke-width=".8"/>
+   <path d="M4 26h19l2 4H2zm2 7h15v2H6zm2 14h12v3H8zM5 85h17l2 4H3z" fill="url(#gold)"/>
+   <path d="M8 52h12l-1 23-5 4-5-4Z" fill="url(#red)" stroke="#d49463" stroke-width=".75"/>
+   <path d="m14 58 3.5 5.5-3.5 5.5-3.5-5.5Z" fill="#efc689"/>
+   <path d="M0 92h27l-1 5H1Z" fill="url(#gold)" stroke="#3a2831" stroke-width="1"/>
+  </g>
+  <g id="chain" fill="#f5ca75" opacity=".86">
+   <circle cx="0" cy="0" r="1.2"/><circle cx="4" cy="3" r="1"/><circle cx="8" cy="5" r="1"/><circle cx="12" cy="6.5" r="1.1"/><circle cx="16" cy="7" r="1.4"/>
+  </g>
+ </defs>
+ <ellipse cx="72" cy="103" rx="70" ry="5" fill="#211c29" opacity=".65"/>
+ <ellipse cx="72" cy="48" rx="55" ry="47" fill="url(#halo)"/>
+ <!-- The stone arch and carved red canopy are behind the offering table. -->
+ <path d="M22 86V44l7-18 13-12 30-10 30 10 13 12 7 18v42Z" fill="url(#stone)" stroke="#352332" stroke-width="3" stroke-linejoin="round"/>
+ <path d="M27 73V43l9-17 12-9 24-8 24 8 12 9 9 17v30" fill="none" stroke="url(#gold)" stroke-width="2"/>
+ <path d="M35 73V45l11-15 26-11 26 11 11 15v28Z" fill="#242136" stroke="#aa795e" stroke-width="1.5"/>
+ <path d="M41 30q31 19 62 0l-1 20-11-7-7 9-12-6-12 6-7-9-11 7Z" fill="url(#red)" stroke="#d5a06c" stroke-width="1.2"/>
+ <path d="M46 34q26 14 52 0M49 38q23 11 46 0" fill="none" stroke="#f2bb71" stroke-opacity=".48"/>
+ <circle cx="72" cy="43" r="12" fill="#5b354c" stroke="#d4a369"/>
+ <path d="M64 47q12-2 8-9l-4 2 2-6 5 3 4-4-1 5q7 9-5 13l2-3Z" fill="url(#gold)"/>
+ <circle cx="76.5" cy="40" r=".7" fill="#532744"/>
+ <path d="M63 16l9-14 9 14-9 8Z" fill="url(#gold)" stroke="#8b5338" stroke-width="1.2"/>
+ <path d="m72 7 5 8-5 5-5-5Z" fill="url(#ruby)"/><path d="m72 7 1 8-6 0Z" fill="#ffc49d" opacity=".9"/>
+ <use href="#pillar" x="7"/><use href="#pillar" transform="translate(137 0) scale(-1 1)"/>
+ <path d="M7 25h27l-4-5h-5l-3-6h-5l-3 6h-4zm103 0h27l-4-5h-4l-3-6h-5l-3 6h-5z" fill="url(#gold)" stroke="#623d35" stroke-width="1"/>
+ <use href="#chain" x="31" y="55"/><use href="#chain" transform="translate(113 55) scale(-1 1)"/>
+ <path d="m47 62 2 5-2 3-2-3zm50 0 2 5-2 3-2-3z" fill="#ffd28a"/>
+ <!-- Broad stepped platform and gilded Offering dais. -->
+ <path d="M7 96h130l4 6v4H3v-4Z" fill="url(#stone)" stroke="#251e31" stroke-width="1.6"/>
+ <path d="M8 97h128l3 4H5Z" fill="url(#gold)"/>
+ <path d="M30 89h84l6 7H24Z" fill="url(#stone)" stroke="#2b2335"/>
+ <path d="M34 88h76l4 3H30Z" fill="url(#gold)"/>
+ <path d="M39 67h66l-6 21H45Z" fill="url(#face)" stroke="#2c2335" stroke-width="1.6"/>
+ <path d="M45 70h54l-5 15H50Z" fill="url(#red)" stroke="#bd895f" stroke-width=".8"/>
+ <path d="M34 63h76l3 5H31Z" fill="url(#gold)" stroke="#704c41" stroke-width="1"/>
+ <path d="M40 62h64l4 3H36Z" fill="#ad796d" stroke="#edc393" stroke-width="1"/>
+ <path d="M54 79h11m14 0h11" stroke="#f0c88a" opacity=".8"/>
+ <path d="m72 71 7 7-7 7-7-7Z" fill="url(#gold)"/><path d="m72 74 4 4-4 4-4-4Z" fill="url(#ruby)"/>
+ <path d="M5 70h26l-4 6H9Z M113 70h26l-4 6h-18Z" fill="url(#gold)" stroke="#664135" stroke-width="1"/>
+ <path d="M11 69h14m94 0h14" stroke="#ffd98d" stroke-width="1.1"/>
+ <path d="M25 99h9m18 3h9m22 0h9m18-3h9" stroke="#f7d99c" stroke-opacity=".7" stroke-width="1"/>
+</svg>

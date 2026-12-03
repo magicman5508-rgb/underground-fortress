@@ -1,5 +1,6 @@
 import {stockFraction,undergroundWarehouseReady,undergroundWarehouseSeconds,visibleWarehouseFloors,warehouseBaseHeight,warehouseCapacity,warehouseCombinedCapacity,warehouseFillColors,warehouseFloorHeight,warehouseHeight,warehouseIngotCapacity,warehouseIngotColors,warehouseLevel,warehouseRoofHeight,warehouseStored,warehouseTargetRatio} from './warehouse.ts'
 import {altarSite,forgeConstructionWork,forgeLot,forgeLotWidth,forgeMapActivity,forgeReady,forgeSize,stoneRecipeType} from './facilities.ts'
+import altarArtwork from './art/dragon-altar.svg?url'
 import {altarBadge,drawAltarBadgeIcon,drawTribute,tributeTop} from './tribute-art.ts'
 import {ingotNames,materials} from './expedition.ts'
 import {housingCells,housingPlot,housingReady,housingTypes} from './organization.ts'
@@ -45,6 +46,7 @@ export class MineMap extends Phaser.Scene {
   private sparks!:Phaser.GameObjects.Graphics
   private plans!:Phaser.GameObjects.Graphics
   private constructionLabels:Phaser.GameObjects.Text[]=[]
+  private altarArt?:Phaser.GameObjects.Image
   private altarHud?:{container:Phaser.GameObjects.Container;ink:Phaser.GameObjects.Graphics;labels:Phaser.GameObjects.Text[];key:string;width:number}
   private forgeBadge?:{container:Phaser.GameObjects.Container;icon:Phaser.GameObjects.Graphics;text:Phaser.GameObjects.Text;key:string}
   private terrainKey=''
@@ -52,12 +54,14 @@ export class MineMap extends Phaser.Scene {
   private lastWorld?:World
   private buildingPreview?:{plots:ReadonlySet<number>;selected?:number;width:number;height:number;isForge:boolean;underground:boolean}
   constructor(private world:()=>World,private changed:()=>void,private selectDeposit:(id:number|null)=>void,private inspectHousing:(anchor:number)=>void,private inspectForge:()=>void=()=>{},private chooseBuildingPlot:(anchor:number)=>void=()=>{},private inspectWarehouse:()=>void=()=>{},private paused:()=>boolean=()=>false,private inspectTribute:()=>void=()=>{},private selectExcavation:(id:number|undefined)=>void=()=>{}){super('mine')}
+  preload(){this.load.svg('dragon-altar',altarArtwork,{width:288,height:216})}
   create(){
     this.drawLandscape()
     this.excavation=this.add.graphics()
     this.deposits=this.add.graphics()
     this.surfaceArt=this.add.graphics()
     this.warehouseArt=this.add.graphics()
+    this.altarArt=this.add.image(0,0,'dragon-altar').setOrigin(.5,1).setVisible(false)
     this.plans=this.add.graphics()
     this.actorLayer=this.add.container()
     this.workerActors=[]
@@ -183,7 +187,7 @@ export class MineMap extends Phaser.Scene {
   }
   resetView(){
     const camera=this.cameras.main
-    const y=this.world().specializedRoles?Math.min(8.4*size,ground+(camera.height/2-62)/camera.zoom):8.4*size
+    const y=this.world().specializedRoles?Math.min(8.4*size,ground+(camera.height/2-119)/camera.zoom):8.4*size
     camera.centerOn(22*size,y);this.zoom(0)
   }
   focusWarehouse(){
@@ -478,13 +482,13 @@ export class MineMap extends Phaser.Scene {
     const signature=[badge.kind,...badge.items.flatMap(item=>[item.index,item.ingot,item.amount])].join('/')
     if(!this.altarHud){
       const ink=this.add.graphics()
-      this.altarHud={container:this.add.container(x,ground-68,[ink]).setDepth(5),ink,labels:[],key:'',width:0}
+      this.altarHud={container:this.add.container(x,ground-tributeTop-12,[ink]).setDepth(5),ink,labels:[],key:'',width:0}
     }
     const hud=this.altarHud,c=this.cameras.main
     const scale=Math.max(1,.88/c.zoom)
     const cameraTop=c.scrollY+c.height/2-c.height/(2*c.zoom)
     const pin=()=>{
-      const above=ground-68
+      const above=ground-tributeTop-12
       const crowded=above-26*scale<cameraTop+4/c.zoom
       const half=hud.width*scale/2
       const rightEdge=c.scrollX+c.width/2+c.width/(2*c.zoom)
@@ -523,9 +527,10 @@ export class MineMap extends Phaser.Scene {
   private drawPlans(world:World){
     const g=this.plans.clear()
     if(world.specializedRoles){
-      const {anchor,width}=altarSite(world)
-      drawTribute(g,world,(xAt(anchor)+width/2)*size,ground,width*size)
-    }
+      const {anchor,width}=altarSite(world),x=(xAt(anchor)+width/2)*size
+      this.altarArt?.setPosition(x,ground).setDisplaySize(width*size,tributeTop).setVisible(true)
+      drawTribute(g,world,x,ground,width*size)
+    }else this.altarArt?.setVisible(false)
     let labelIndex=0
     const showProgress=(anchor:number,width:number,top:number,progress:number,seconds:number)=>{
       let label=this.constructionLabels[labelIndex]

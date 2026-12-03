@@ -25,7 +25,7 @@ test('batch recruitment charges each new worker at their own tier without partia
 
 test('specialist lodging costs match availability and debit, preserving the occupied building rules',()=>{
   const w=createCampaignWorld(()=>.35)
-  const place=idAt(24,surface)
+  const place=idAt(25,surface)
   assert.deepEqual(housingBuildCost(w,0),{soil:12,stone:4,iron:0})
   assert.deepEqual(housingBuildCost(w,1),{soil:24,stone:8,iron:3})
   assert.deepEqual(housingBuildCost(w,2),{soil:42,stone:14,iron:7})

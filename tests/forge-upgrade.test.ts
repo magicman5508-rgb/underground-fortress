@@ -25,7 +25,7 @@ test('a dedicated four-cell lot blocks lodging even before the small forge; it g
     assert.ok(!housingSurfacePlots(world,0).includes(lot+i))
   }
   assert.equal(housingFits(world,lot-1,1),false)
-  assert.ok(buildHousing(world,idAt(23,surface),0))
+  assert.ok(buildHousing(world,idAt(25,surface),0))
   assert.ok(buildForge(world,lot))
   assert.equal(buildForge(world,lot),false)
   assert.equal(upgradeForge(world),false)

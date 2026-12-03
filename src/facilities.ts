@@ -49,9 +49,9 @@ export function altarSite(world:World){
     const cells=surfaceCells(anchor,width)
     return cells.length>0&&cells.every(cell=>Math.abs(cell-depot)>1&&Math.abs(cell-origin)>1&&!occupied(cell))
   }
-  if(fits(tributeAltarAnchor,2))return {anchor:tributeAltarAnchor,width:2}
+  if(fits(tributeAltarAnchor,4))return {anchor:tributeAltarAnchor,width:4}
   // Keep existing surface buildings in saved rounds; move the altar to the closest clear lot.
-  for(const width of [2,1])for(const anchor of surfaceChoices(width).sort((a,b)=>Math.abs(a-tributeAltarAnchor)-Math.abs(b-tributeAltarAnchor))){
+  for(const width of [4,3,2,1])for(const anchor of surfaceChoices(width).sort((a,b)=>Math.abs(a-tributeAltarAnchor)-Math.abs(b-tributeAltarAnchor))){
     if(fits(anchor,width))return {anchor,width}
   }
   return {anchor:idAt(0,surface),width:1}

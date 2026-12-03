@@ -27,23 +27,31 @@ function drawStack(g:Phaser.GameObjects.Graphics,items:TributeStack[],x:number,y
   })
 }
 
-export const tributeTop=52
+export const tributeTop=108
+const tributeShelf=46
+function drawBrazier(g:Phaser.GameObjects.Graphics,x:number,y:number,time:number,phase:number){
+  const lift=Math.sin(time*7+phase)*3, sway=Math.sin(time*5+phase)*2
+  g.fillStyle(0xffa354,.17).fillEllipse(x,y-7,23,23)
+  g.fillStyle(0xef6f52,.92).fillPoints([{x:x-6,y},{x:x-7,y:y-6},{x:x-2,y:y-11},{x:x+sway,y:y-19+lift},
+    {x:x+4,y:y-9},{x:x+6,y:y-13-lift/2},{x:x+7,y:y-5},{x:x+4,y}],true)
+  g.fillStyle(0xffbc66).fillTriangle(x-4,y,x+sway,y-13+lift,x+5,y)
+  g.fillStyle(0xffe3a2).fillTriangle(x-2,y,x+1,y-7,x+3,y)
+  for(let i=0;i<3;i++){
+    const progress=(time*.53+i*.31+phase*.09)%1
+    const dx=Math.sin(progress*5+i)*5
+    g.fillStyle(i===1?0xffe1a1:0xffab65,(1-progress)*.68).fillCircle(x+dx,y-11-progress*25,1.1-progress*.45)
+  }
+}
 export function drawTribute(g:Phaser.GameObjects.Graphics,world:World,x:number,y:number,width:number){
-  const half=width/2-2
-  g.fillStyle(0x372d3b).fillRoundedRect(x-half,y-14,2*half,14,4)
-  g.fillStyle(0x8a6677).fillRoundedRect(x-half+2,y-12,2*half-4,8,3)
-  g.fillStyle(0x4b3848).fillRoundedRect(x-half+6,y-35,2*half-12,24,4)
-  g.fillStyle(0x9b6974).fillRoundedRect(x-half+9,y-33,2*half-18,18,3)
-  g.fillStyle(0x432e3b).fillRoundedRect(x-half+2,y-43,2*half-4,12,3)
-  g.fillStyle(0xc2997e).fillRoundedRect(x-half+4,y-44,2*half-8,8,3)
-  g.fillStyle(0xf3c480,.82).fillRect(x-half+7,y-42,2*half-14,2)
-  g.fillStyle(0xf2ba73).fillPoints([{x,y:y-29},{x:x+7,y:y-22},{x,y:y-15},{x:x-7,y:y-22}],true)
-  if(half>20)g.fillStyle(0xf8b278).fillCircle(x-half+5,y-45,3).fillCircle(x+half-5,y-45,3)
-
+  const sx=width/144
+  if(width>=72){
+    drawBrazier(g,x-54*sx,y-37,world.time,0)
+    drawBrazier(g,x+54*sx,y-37,world.time,2)
+  }
   const past=world.tributeCollected,elapsed=past?world.time-past.at:Infinity,motion=tributeFlight(elapsed)
-  drawStack(g,past&&motion&&!motion.picked?past.items:altarItems(world),x,y-43)
+  drawStack(g,past&&motion&&!motion.picked?past.items:altarItems(world),x,y-tributeShelf)
   if(!past||!motion)return
-  const px=x+motion.x,py=y+motion.y-30,f=motion.facing
+  const px=x+motion.x,py=y+motion.y-34,f=motion.facing
   const flap=(1+Math.sin(elapsed*20))/2,wing=13+flap*18
   g.fillStyle(0x472737).fillTriangle(px-f*28,py-4,px-f*4,py+2,px-f*11,py+5)
   g.fillStyle(0x913c44).fillEllipse(px,py,35,13)
