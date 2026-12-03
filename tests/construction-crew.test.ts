@@ -58,24 +58,24 @@ test('two projects get crews, several builders share housing, and progress survi
   const oldForge=forge.progress,oldHousing=housing.progress
   tick(world,1)
   assert.ok(Math.abs(forge.progress-oldForge-2)<1e-8)
-  assert.ok(Math.abs(housing.progress-oldHousing-2)<1e-8)
+  assert.ok(Math.abs(housing.progress-oldHousing-0.8)<1e-8)
   const loaded=readGame({getItem:()=>JSON.stringify(world)}).world!
   assert.equal(loaded.housing[0].progress,housing.progress)
   const done=()=>loaded.housing[0].progress===housingTypes[0].seconds&&loaded.forge!.progress===forgeSize(loaded.forge!).seconds
-  until(loaded,done,35)
+  until(loaded,done,45)
   assert.equal(hammers(loaded).length,0)
 })
 
 test('a small surface site has four spaces and releases reassigned workers',()=>{
   const world=campaign()
   for(const w of world.workers)w.team=8
-  assert.ok(buildHousing(world,idAt(23,surface),0))
+  assert.ok(buildHousing(world,idAt(25,surface),0))
   const housing=world.housing[0]
   until(world,()=>hammers(world).length===4)
   assert.equal(new Set(hammers(world).map(w=>w.at)).size,4)
   const before=housing.progress
   tick(world,1)
-  assert.ok(Math.abs(housing.progress-before-4)<1e-8)
+  assert.ok(Math.abs(housing.progress-before-1.6)<1e-8)
   for(const w of crew(world))w.team=null
   const paused=housing.progress
   tick(world,1)

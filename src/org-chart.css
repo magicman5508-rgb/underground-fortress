@@ -158,3 +158,31 @@
 .org-chart-toolbar{flex-wrap:wrap}
 .org-chart-shortcuts{display:flex;align-items:center;gap:6px}
 .org-chart-shortcuts .org-roster-shortcut{min-height:42px;padding-inline:12px;border-color:#759aaf;background:#2d4858;color:#e1f5ff}
+
+.org-compare-toolbar,.org-compare-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:7px}
+.org-compare-toolbar{background:#252f43;border:1px solid #607895;border-radius:9px;padding:7px}
+.org-compare-toolbar .guild-card{min-width:122px}
+.org-compare-toolbar>strong{color:#e4f3ff}
+.org-appointment-mode .org-appointment-choice[aria-pressed="true"]{outline:2px solid #ffd78f;outline-offset:0;background-color:#433a31}
+.org-appointment-mode .org-team-toggle::after{content:none}
+.org-appointment-mode .org-position-note{grid-column:1/-1;color:#ffce92}
+.org-appointment-mode .org-team>.org-staff-icons{justify-content:center;padding:2px}
+.org-compare-panel{display:grid;gap:8px;min-width:0;padding:9px;border:1px solid #957e59;border-radius:10px;background:#262e3e}
+.org-compare-head h3{scroll-margin-top:68px}
+.org-compare-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.org-compare-officer{display:grid;align-content:start;gap:5px;min-width:0;padding:6px;border:1px solid #515d72;border-radius:8px;background:#212938}
+.org-compare-officer .guild-card{min-width:0}
+.org-compare-officer summary,.org-compare-effects summary{cursor:pointer;padding:7px 3px;color:#c2daed}
+.org-compare-vacant{padding:13px 5px;text-align:center;color:#bac5d3}
+.org-compare-effects{display:grid;gap:3px}
+.org-compare-effect{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(50px,auto);align-items:center;gap:6px;padding:5px;border-bottom:1px solid #444e62;font-size:12px}
+.org-compare-effect .loss{color:#ffabab;text-align:right}
+.org-compare-effect .gain{color:#b0ecb9;text-align:right}
+.org-compare-actions{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.org-compare-actions button{min-height:42px}
+.org-compare-actions .primary{min-width:70px}
+.org-compare-note{color:#ecd2a8}
+@media(max-width:520px){
+  .org-compare-toolbar>strong{order:2;width:100%}
+  .org-compare-officer .workforce-options{grid-template-columns:minmax(0,1fr)}
+}

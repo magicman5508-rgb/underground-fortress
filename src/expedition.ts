@@ -73,15 +73,23 @@ export function stageTribute(world:World,item:TributeStack){
   else world.tributeAltar.items.push({...item,count})
   return true
 }
+export function tributeAltarStatus(world:World){
+  return tributeCosts(nextTribute(world)).map(cost=>{
+    const {index,ingot,required}=cost
+    const placed=staged(world,index,ingot)
+    const inStorage=(ingot?world.ingots:world.stock)[index]
+    const needed=Math.max(0,required-placed)
+    const waiting=Math.min(needed,inStorage)
+    return {...cost,placed,inStorage,waiting,missing:needed-waiting}
+  })
+}
 export type TributeRequirement={name:string;required:number;available:number;missing:number;staged?:number}
 export type TributeReport={day:number;resources:TributeRequirement[]}
 export function tributeReport(world:World):TributeReport{
   const due=nextTribute(world)
-  const resources=tributeCosts(due).map(({index,ingot,name,required})=>{
-    const onAltar=staged(world,index,ingot)
-    const available=(ingot?world.ingots:world.stock)[index]+onAltar
-    return {name,required,available,missing:Math.max(0,required-available),...(onAltar?{staged:onAltar}:{})}
-  })
+  const resources=tributeAltarStatus(world).map(({name,required,placed,inStorage,missing})=>(
+    {name,required,available:inStorage+placed,missing,...(placed?{staged:placed}:{})}
+  ))
   return {day:due.day,resources}
 }
 export function tributeRequirementText(report:TributeReport){

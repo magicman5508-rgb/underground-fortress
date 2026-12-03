@@ -1,21 +1,21 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {altarItems,payTribute,spendable,stageTribute,tributeReport} from '../src/expedition.ts'
-import {buildHousing,drawCards} from '../src/organization.ts'
-import {queueSmelting,upgradeForge} from '../src/facilities.ts'
-import {upgradeWarehouse} from '../src/warehouse.ts'
+import {buildHousing,drawCards,housingSurfacePlots} from '../src/organization.ts'
+import {altarSite,queueSmelting,upgradeForge} from '../src/facilities.ts'
+import {upgradeWarehouse,warehouseStored} from '../src/warehouse.ts'
 import {readGame} from '../src/save.ts'
 import {carriedTribute,cellCenter,createCampaignWorld,depot,idAt,soilResource,surface,terrainFor,tick} from '../src/world.ts'
-import {tributeFlight} from '../src/tribute-art.ts'
+import {altarBadge,tributeFlight} from '../src/tribute-art.ts'
 
 test('reserved soil and metals stay unavailable to construction, recruitment and smelting',()=>{
   const w=createCampaignWorld(()=>.35)
   w.stock[6]=30;w.stock[4]=18;w.ingots[1]=4
   assert.equal(spendable(w,6),0)
-  assert.equal(buildHousing(w,idAt(23,surface),0),false)
+  assert.equal(buildHousing(w,idAt(25,surface),0),false)
   assert.equal(upgradeWarehouse(w),false)
   w.stock[6]=42
-  assert.equal(buildHousing(w,idAt(23,surface),0),true)
+  assert.equal(buildHousing(w,idAt(25,surface),0),true)
   assert.equal(w.stock[6],30)
   w.tribute=1
   w.stock[1]=5
@@ -76,4 +76,33 @@ test('the deadline collects from both places and records exact missing amounts w
       assert.equal(w.tributeFailure?.resources[0].missing,1)
     }else assert.equal(w.stock[6],amount-30)
   }
+})
+
+test('a larger altar has a dedicated four-tile plot and keeps older neighboring buildings intact',()=>{
+  const w=createCampaignWorld(()=>.35)
+  assert.deepEqual(altarSite(w),{anchor:idAt(21,surface),width:4})
+  assert.ok(!housingSurfacePlots(w,0).includes(idAt(24,surface)))
+  w.housing.push({id:100,anchor:idAt(22,surface),kind:0,progress:25,surface:true})
+  const before=structuredClone(w.housing)
+  assert.notEqual(altarSite(w).anchor,idAt(21,surface))
+  assert.equal(altarSite(w).width,4)
+  assert.deepEqual(w.housing,before)
+})
+
+test('the altar badge distinguishes actual shortage, available delivery and staged goods; warehouse counts omit placed tribute',()=>{
+  const w=createCampaignWorld(()=>.35)
+  w.tribute=2;w.stock.fill(0);w.ingots=[0,7,3]
+  assert.deepEqual(altarBadge(w).items.map(i=>[i.name,i.amount]),[['철괴',3],['구리괴',2]])
+  assert.equal(altarBadge(w).kind,'short')
+  assert.ok(stageTribute(w,{index:1,ingot:true,count:5}))
+  assert.equal(warehouseStored(w),5)
+  assert.equal(altarItems(w)[0].count,5)
+  assert.equal(tributeReport(w).resources[0].missing,3)
+  w.ingots[1]+=3;w.ingots[2]+=2
+  assert.equal(altarBadge(w).kind,'waiting')
+  assert.deepEqual(altarBadge(w).items.map(i=>[i.name,i.amount]),[['철괴',5],['구리괴',5]])
+  assert.ok(stageTribute(w,{index:1,ingot:true,count:5}))
+  assert.ok(stageTribute(w,{index:2,ingot:true,count:5}))
+  assert.equal(warehouseStored(w),0)
+  assert.equal(altarBadge(w).kind,'ready')
 })

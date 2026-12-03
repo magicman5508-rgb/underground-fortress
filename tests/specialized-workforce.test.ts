@@ -108,7 +108,7 @@ test('only construction specialists build surface lodging and the first new lodg
   const builders=w.workers.filter(worker=>worker.team===8)
   for(const worker of builders)worker.team=null
   w.stock[soilResource]=50;w.stock[4]=8
-  assert.ok(buildHousing(w,idAt(23,surface),0))
+  assert.ok(buildHousing(w,idAt(25,surface),0))
   advance(w,40)
   assert.equal(w.housing[0].progress,0)
   for(const worker of builders)worker.team=8

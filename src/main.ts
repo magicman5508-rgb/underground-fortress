@@ -3,14 +3,18 @@ import {buildHousing,canAffordHousing,housingBuildCost,housingCapacity,ensureFor
 import Phaser from 'phaser'
 import {idleActivity,teamActivity,waitingTeamsFirst} from './team-activity.ts'
 import {MineMap} from './map.ts'
+import {tunnelPlans} from './excavation-hit.ts'
+import './excavation-hit.css'
 import {addBoreOrder,assignMineOrder,addTunnel,cancelOrder,isDigOrder,setOrderPaused,setOrderTarget,columns,rows,createCampaignWorld,miningAccess,miningSite,tunnelAllowed,resources,takeOreDiscoveries,teamsForOrder,tick,xAt,yAt,surface,workerToolWork,type Order,type World} from './world.ts'
 import {options,rarities} from './recruit.ts'
-import {acknowledgeTributePopup,autoWorkerTools,buildAltar,craft,currentDay,hasRelic,ingotNames,legacyKey,materials,earlyTributeTickets,payTribute,relics,resurrect,setRelic,smelt,snapshot,roundDayLength,showTributePopup,spendable,timeRemaining,tributeReport,tributeRequirementText,tributeWarning,type Legacy,type TributeReport} from './expedition.ts'
+import {acknowledgeTributePopup,altarItems,autoWorkerTools,buildAltar,craft,currentDay,hasRelic,ingotNames,legacyKey,materials,earlyTributeTickets,payTribute,relics,resurrect,setRelic,smelt,snapshot,roundDayLength,showTributePopup,spendable,timeRemaining,tributeReport,tributeRequirementText,tributeWarning,type Legacy,type TributeReport} from './expedition.ts'
 import {soilResource as buildingSoilResource} from './world.ts'
 import {availableForgePlots,buildForge,cancelForgeOrder,type ForgeOrder,forgeConstructionWork,forgeLevel,forgeSpeed,forgeUpgrade,upgradeForge,forgeLoad,forgeOutputFull,queueStone,soilPerStone,stoneRecipeAvailability,forgeReady,forgeSize,forgeSizes,forgeSupplyCounts,queueLimit,requiresForgeCrew,smeltingWorkers,supplyWorkers} from './facilities.ts'
 import {backupKey,readBackup,readGame,writeRound} from './save.ts'
 import {management,pickDetail,pickTitle} from './management.ts'
 import './style.css'
+import './toolbar.css'
+import {paintToolbar} from './toolbar-art.ts'
 import './org-chart.css'
 import './recruit-reveal.css'
 import './work-board.css'
@@ -73,6 +77,7 @@ function persist(show=false){
   return true
 }
 window.addEventListener('fortress:before-update',event=>{if(!persist())event.preventDefault()})
+let selectedExcavation:number|undefined
 const scene=new MineMap(()=>world,()=>{
   const show=scene.hasDraft
   if(show&&el('confirm').hidden){
@@ -81,7 +86,7 @@ const scene=new MineMap(()=>world,()=>{
     for(const team of teamsForOrder(world,'tunnel')) select.add(new Option(team.name,'t'+team.id))
   }
   el('confirm').hidden=!show
-},selectDeposit,anchor=>manage.housing(anchor),forge,anchor=>selectBuildingPlot(anchor),market,()=>paused,expedition)
+},selectDeposit,anchor=>manage.housing(anchor),forge,anchor=>selectBuildingPlot(anchor),market,()=>paused,expedition,selectExcavation)
 new Phaser.Game({type:Phaser.AUTO,parent:'canvas',scene,scale:{mode:Phaser.Scale.RESIZE},render:{antialias:true,pixelArt:false},backgroundColor:'#9bb5bd',audio:{noAudio:true}})
 for(const mode of ['pan','dig','mine'] as const) el(mode==='mine'?'ore-mine':mode).onclick=()=>{
   leaveBuildingPlacement();scene.mode=mode;scene.clearDraft()
@@ -96,6 +101,36 @@ for(const mode of ['pan','dig','mine'] as const) el(mode==='mine'?'ore-mine':mod
 }
 el('plus').onclick=()=>scene.zoom(.24)
 el('minus').onclick=()=>scene.zoom(-.2)
+function selectExcavation(id:number|undefined){
+  selectedExcavation=id
+  refreshExcavationSelection()
+}
+function refreshExcavationSelection(){
+  if(selectedExcavation===undefined){el('excavation-selection').hidden=true;return}
+  const plan=world.over?undefined:[...tunnelPlans(world)].find(item=>item.order.id===selectedExcavation)
+  if(!plan){
+    scene.setExcavationSelection(undefined)
+    return
+  }
+  const {tunnel,length}=plan
+  const progress=Math.floor(100*tunnel.opened/(tunnel.opened+length))
+  const state=plan.state==='paused'?'일시정지 · ':plan.state==='boring'?'관통 중 · ':''
+  const info=el('excavation-progress'),label=state+progress+'%'
+  if(info.textContent!==label)info.textContent=label
+  el('excavation-selection').hidden=false
+}
+el('close-excavation').onclick=()=>scene.setExcavationSelection(undefined)
+el('cancel-excavation').onclick=()=>{
+  const id=selectedExcavation
+  if(id===undefined)return
+  const active=!world.over&&[...tunnelPlans(world)].some(item=>item.order.id===id)
+  scene.setExcavationSelection(undefined)
+  if(active&&cancelOrder(world,id)){
+    persist()
+    message('남은 굴착을 취소했어요.')
+    hud()
+  }
+}
 el('cancel').onclick=()=>scene.clearDraft()
 el('apply').onclick=()=>{
   const target=el<HTMLSelectElement>('target').value
@@ -126,6 +161,7 @@ function button(text:string,action:()=>void,kind?:string) {
   return b
 }
 function show(title:string){
+  scene.setExcavationSelection(undefined)
   leaveBuildingPlacement()
   el('panel-title').textContent=title
   el('close').hidden=world.over
@@ -176,13 +212,17 @@ function market(){
       feedback('창고를 '+warehouseLevel(world)+'층으로 증축했습니다.')
     }else feedback('증축에 필요한 흙과 석재를 확인하세요.')
   },'primary'))
-  body.append(summary,grid,ingotGrid,upgrades,button('지하 창고 건설',warehouseConstruction))
+  const staged=make('section',undefined,'warehouse-tribute-staged')
+  staged.setAttribute('aria-label','제단에 보관 중인 공물')
+  staged.hidden=true
+  body.append(summary,grid,ingotGrid,staged,upgrades,button('지하 창고 건설',warehouseConstruction))
   refreshWarehouse()
 }
 function refreshWarehouse(){
   const summary=body.querySelector<HTMLElement>('.warehouse-usage')
   if(!summary)return
-  const level=warehouseLevel(world),countUnderground=undergroundWarehouseCount(world),signature=[level,countUnderground,world.tribute,world.over,...world.stock,...world.ingots].join('/')
+  const altar=altarItems(world)
+  const level=warehouseLevel(world),countUnderground=undergroundWarehouseCount(world),signature=[level,countUnderground,world.tribute,world.over,...world.stock,...world.ingots,...altar.flatMap(({index,ingot,count})=>[index,ingot,count])].join('/')
   if(summary.dataset.signature===signature)return
   summary.dataset.signature=signature
   const caps=[...warehouseCapacity(world),...warehouseIngotCapacity(world)]
@@ -197,6 +237,19 @@ function refreshWarehouse(){
     row.querySelector('.warehouse-target')!.textContent=state+' · '+percent+'%'
     row.querySelector<HTMLElement>('.warehouse-chart')!.style.setProperty('--fill',percent+'%')
   })
+  const staged=body.querySelector<HTMLElement>('.warehouse-tribute-staged')
+  if(staged){
+    staged.hidden=!altar.length
+    staged.replaceChildren(make('strong','제단 · 창고 재고 제외'),...altar.map(({index,ingot,count})=>{
+      const icon=ingot?ingotIcon(index):resourceIcon(index)
+      const name=(ingot?ingotNames:resources)[index]
+      const chip=make('span',undefined,'tribute-material')
+      chip.setAttribute('role','img');chip.setAttribute('aria-label',name+' '+count+'개')
+      chip.title=name+' '+count+'개'
+      chip.append(icon,make('b',String(count)))
+      return chip
+    }))
+  }
   const cost=warehouseUpgradeCost(world)
   const upgrade=body.querySelector<HTMLButtonElement>('.warehouse-upgrade button')!
   const canAfford=Boolean(cost&&spendable(world,buildingSoilResource)>=cost.soil&&world.stock[4]>=cost.stone)
@@ -1096,7 +1149,8 @@ function startNewRound(){
   persist()
   message('이전 회차를 백업하고 새 회차를 시작했습니다.')
 }
-el('org').onclick=manage.org;el('market').onclick=market;el('forge').onclick=forge;el('recruit').onclick=()=>manage.recruitment()
+paintToolbar(el('game-tools'))
+el('org').onclick=manage.org;el('roster').onclick=manage.officers;el('market').onclick=market;el('forge').onclick=forge;el('recruit').onclick=()=>manage.recruitment()
 el('expedition').onclick=expedition
 el('work').onclick=()=>workOrders()
 el('construction').onclick=construction
@@ -1317,6 +1371,7 @@ function refreshOreNotice(){
   persist()
 }
 function hud(){
+  if(selectedExcavation!==undefined)refreshExcavationSelection()
   refreshBuildingPlacement()
   refreshOreNotice()
   const work=panel.open?body.querySelector<HTMLElement>('.work-board'):null

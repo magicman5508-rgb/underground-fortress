@@ -4,7 +4,7 @@ import {officerPortrait} from './officer-portrait.ts'
 import {options,rarities,train,trainingCost,trainingResource,resolveTraining,type Profile} from './recruit.ts'
 import {autoWorkerTools,equipmentOptions,equip,ingotNames,materials,spendable,snapshot,type Legacy,type Pickaxe} from './expedition.ts'
 import {resources,xAt,yAt,type World} from './world.ts'
-import {addTeam,changeTeamJob,applyStarterRoster,planStarterRoster,nextTeamName,shownTeamEffects,teamCategories,teamPresets,appoint,batchSizes,bestDuty,buildHousing,cardsMissing,comparisons,discardCards,dismiss,hireWorkers,recruitToRoster,reserveSlots,storePendingCards,
+import {addTeam,changeTeamJob,applyStarterRoster,planStarterRoster,nextTeamName,shownTeamEffects,teamCategories,teamPresets,appoint,appointmentImpact,batchSizes,bestDuty,buildHousing,cardsMissing,comparisons,discardCards,dismiss,hireWorkers,recruitToRoster,reserveSlots,storePendingCards,
   canAffordHousing,canRemoveHousing,housingBuildCost,housingCapacity,housingFits,housingOccupancy,housingPlot,housingReady,housingSurfacePlots,housingTypes,jobNames,jobsFor,keepCard,moveWorkers,
   officerAt,optionActive,positionName,positions,profileEffect,removeHousing,removePart,removeTeam,reserveCount,
   reserveLimit,teamCanDig,teamCanMine,teamJob,teamLimit,teamSize,traitActive,workerHireCost,type Officer,type Position,type Job,type RecruitPayment} from './organization.ts'
@@ -138,7 +138,8 @@ export function management(api:{
   let quickStaffFocus:string|undefined
   let revealSettingsOnRender=false
 
-  function org(){
+  function org(){renderOrg()}
+  function renderOrg(candidateId?:number,target?:Position){
     const dialog=body.closest('dialog')
     const returning=!!body.querySelector('.org-dashboard')
     const scrollTop=returning?dialog?.scrollTop??0:0
@@ -148,8 +149,9 @@ export function management(api:{
       openedPart=undefined;openedTeams.clear();openedPartMenus.clear();addingTeam=undefined
       orgToolsOpen=orgLeaderOpen=false
     }
-    show('조직도')
-    const w=world(), unassigned=teamSize(w,null), tools=autoWorkerTools(w)
+    const w=world(),candidate=w.officers.find(o=>o.id===candidateId)
+    show(candidate?'조직도 · 직책 임명':'조직도')
+    const unassigned=teamSize(w,null),tools=candidate?new Map<number,Pickaxe>():autoWorkerTools(w)
     const dashboard=node('section',undefined,'org-dashboard')
     const stat=(label:string,value:string,kind='')=>{
       const item=node('div',undefined,'org-stat'+(kind?' '+kind:''))
@@ -174,7 +176,7 @@ export function management(api:{
       button.dataset.orgFocus=id
       return button
     }
-    if(w.specializedRoles&&orgToolsOpen){
+    if(!candidate&&w.specializedRoles&&orgToolsOpen){
       const preset=planStarterRoster(w)
       if(preset.change||preset.reason){
         const applyPreset=action('광산 기본 편성',()=>{
@@ -202,7 +204,26 @@ export function management(api:{
     shortcuts.append(roster,managementToggle)
     toolbar.append(workforce,shortcuts)
     toolsPanel.append(navigation)
-    dashboard.append(toolbar,toolsPanel)
+    if(candidate){
+      dashboard.classList.add('org-appointment-mode')
+      const header=node('div',undefined,'org-compare-toolbar')
+      header.append(collectible(candidate,positionName(w,candidate.position),'detail'),
+        node('strong','임명할 자리를 선택하세요'),
+        action('명부로',()=>switchTo(officers)))
+      dashboard.append(header)
+    }else dashboard.append(toolbar,toolsPanel)
+
+    const choosePosition=(button:HTMLButtonElement,slot:Position)=>{
+      if(!candidate)return
+      const current=officerAt(w,slot)
+      button.classList.add('org-appointment-choice')
+      button.removeAttribute('aria-expanded')
+      button.removeAttribute('aria-controls')
+      button.setAttribute('aria-pressed',String(slot===target))
+      button.setAttribute('aria-label',positionName(w,slot)+' · '+displayName(current)+(current?.locked?' · 잠금':''))
+      button.onclick=()=>renderOrg(candidate.id,slot)
+      if(current?.locked)button.append(node('small','잠금','org-position-note'))
+    }
 
     const assignment=(position:Position,label:string)=>{
       const incumbent=officerAt(w,position)
@@ -251,8 +272,10 @@ export function management(api:{
     if(!general)rootToggle.append(node('span','총괄 리더','org-chart-leader-label'))
     const leaderPanel=node('div',undefined,'org-chart-leader-panel')
     leaderPanel.id='org-chart-leader';leaderPanel.hidden=!orgLeaderOpen
-    if(orgLeaderOpen)leaderPanel.append(assignment('leader','총괄 리더'))
-    root.append(rootToggle,leaderPanel)
+    if(!candidate&&orgLeaderOpen)leaderPanel.append(assignment('leader','총괄 리더'))
+    choosePosition(rootToggle,'leader')
+    root.append(rootToggle)
+    if(!candidate)root.append(leaderPanel)
     const hierarchy=node('div',undefined,'org-chart-branches')
     hierarchy.style.setProperty('--org-columns',String(Math.max(1,w.parts.length)))
     if(w.parts.length===1)hierarchy.classList.add('org-chart-single')
@@ -278,7 +301,7 @@ export function management(api:{
       const teams=w.teams.filter(t=>t.part===part.id)
       const total=teams.reduce((sum,t)=>sum+teamSize(w,t.id),0)
       const partLeader=officerAt(w,`part:${part.id}`)
-      const active=openedPart===part.id
+      const active=!candidate&&openedPart===part.id
       const branch=node('section',undefined,'org-chart-branch org-role-'+part.role)
       branch.setAttribute('aria-label',part.name)
       const partToggle=toolToggle('',settings.id,active,()=>{
@@ -294,6 +317,7 @@ export function management(api:{
       const partName=node('strong',part.name,'org-chart-part-name')
       const partCount=node('small',teams.length+'팀 · '+total+'명','org-chart-part-count')
       partToggle.append(symbol,partName,partCount,organizationSlot('파트장',partLeader))
+      choosePosition(partToggle,`part:${part.id}`)
       branch.append(partToggle)
       hierarchy.append(branch)
       const card=node('article',undefined,'org-part org-role-'+part.role)
@@ -335,7 +359,7 @@ export function management(api:{
         const members=teamSize(w,team.id),jobId=teamJob(w,team)??jobsFor(part.role,w.specializedRoles)[0]
         const leader=officerAt(w,`team:${team.id}`)
         const detail=node('section',undefined,'org-team')
-        const teamOpen=openedTeams.has(team.id)
+        const teamOpen=!candidate&&openedTeams.has(team.id)
         const toggle=toolToggle('',settings.id,teamOpen,()=>{
           openedPart=undefined;openedTeams.clear();openedPartMenus.clear();addingTeam=undefined
           if(!teamOpen){
@@ -349,6 +373,12 @@ export function management(api:{
         const title=node('span',undefined,'org-team-title')
         title.append(organizationArt(jobId),node('strong',team.name))
         toggle.append(title,organizationSlot('팀장',leader))
+        if(candidate){
+          choosePosition(toggle,`team:${team.id}`)
+          detail.append(toggle,staffIcons(members,team.name+' 인부 '+members+'명'))
+          group.append(detail)
+          continue
+        }
         const staff=node('div',undefined,'org-team-staff')
         staff.setAttribute('role','group')
         staff.setAttribute('aria-label',team.name+' 인원')
@@ -471,9 +501,23 @@ export function management(api:{
       }
       card.append(footer)
     }
+    if(candidate&&target&&positions(w).some(slot=>slot.id===target)){
+      const comparison=appointmentPanel(w,candidate,target,()=>{
+        body.querySelector<HTMLElement>('.org-appointment-choice[aria-pressed="true"]')?.focus()
+      })
+      dashboard.append(comparison)
+      requestAnimationFrame(()=>{
+        if(!comparison.isConnected)return
+        comparison.querySelector('h3')?.focus({preventScroll:true})
+        if(dialog){
+          const headHeight=dialog.querySelector('.panel-head')?.getBoundingClientRect().height??0
+          dialog.scrollTop+=comparison.getBoundingClientRect().top-dialog.getBoundingClientRect().top-headHeight-6
+        }
+      })
+    }
     body.append(dashboard)
-    if(revealSettingsOnRender){revealSettingsOnRender=false;revealSettings()}
-    if(returning&&focused){
+    if(!candidate&&revealSettingsOnRender){revealSettingsOnRender=false;revealSettings()}
+    if(!candidate&&returning&&focused){
       const next=dashboard.querySelector<HTMLElement>('[data-org-focus="'+CSS.escape(focused)+'"]')
       if(next?.matches(':disabled')){
         const alternate=next.closest('.org-team-staff')?.querySelector<HTMLButtonElement>('button:not(:disabled)')
@@ -483,6 +527,68 @@ export function management(api:{
       }else next?.focus({preventScroll:true})
     }
     dialog?.scrollTo(0,scrollTop)
+  }
+
+  function appointmentPanel(w:World,candidate:Officer,target:Position,back:()=>void){
+    const current=officerAt(w,target),title=positionName(w,target)
+    const panel=node('section',undefined,'org-compare-panel')
+    panel.setAttribute('aria-label','직책 후보 비교')
+    const heading=node('h3',title)
+    heading.tabIndex=-1
+    const head=node('div',undefined,'org-compare-head')
+    const actions=node('div',undefined,'org-compare-actions')
+    actions.append(action('자리 다시 보기',back))
+    head.append(heading,actions)
+    panel.append(head)
+    const cards=node('div',undefined,'org-compare-cards')
+    const identity=(label:string,person?:Officer)=>{
+      const box=node('section',undefined,'org-compare-officer')
+      box.append(node('small',label))
+      if(person){
+        box.append(collectible(person,positionName(w,person.position),'detail',!!person.profile.pending))
+        const optionsPane=node('details')
+        optionsPane.append(node('summary','능력 옵션 5개'),profileView(person.profile))
+        box.append(optionsPane)
+      }else box.append(node('strong','공석','org-compare-vacant'))
+      return box
+    }
+    cards.append(identity('현재',current),identity('임명 후보',candidate))
+    panel.append(cards)
+    const impact=appointmentImpact(w,candidate,target)
+    if(impact){
+      const changes=node('div',undefined,'org-compare-effects')
+      changes.append(node('strong','작업 효과 변화'))
+      const lines=(rows:typeof impact,place:HTMLElement)=>{
+        for(const entry of rows){
+          const {team,label,before,after,delta,unit}=entry
+          const measure=unit==='load'?before+' → '+after+'개/회':percent(before-1)+' → '+percent(after-1)
+          const row=node('div',undefined,'org-compare-effect')
+          row.append(node('span',team.name+' · '+label),node('b',measure),node('small',percent(delta),delta<0?'loss':'gain'))
+          place.append(row)
+        }
+      }
+      if(!impact.length)changes.append(node('small','바뀌는 작업 보너스 없음'))
+      lines(impact.slice(0,3),changes)
+      if(impact.length>3){
+        const all=node('details')
+        all.append(node('summary','다른 변화 '+(impact.length-3)+'개'))
+        lines(impact.slice(3),all);changes.append(all)
+      }
+      panel.append(changes)
+    }
+    const note=w.over?'회차가 끝났어요.':current===candidate?'현재 이 자리에 임명되어 있어요.':current?.locked
+      ?'잠긴 직책자는 교체할 수 없어요.':current
+      ?current.name+' → '+positionName(w,candidate.position):''
+    if(note)head.after(node('small',note,'org-compare-note'))
+    const apply=action(current&&current!==candidate?'교체':'임명',()=>{
+      if(appoint(w,candidate,target)){
+        commit(()=>renderOrg(candidate.id,target))
+        feedback(candidate.name+' · '+title+' 임명 완료')
+      }
+    },!impact)
+    apply.classList.add('primary')
+    actions.append(apply)
+    return panel
   }
 
   const workforcePageSize=12
@@ -555,15 +661,14 @@ export function management(api:{
     officerHead.append(collectible(officer,positionName(w,officer.position)+(officer.locked?' · 잠금':''),'detail',!!profile.pending),
       node('p','추천 직무 · '+dutyLabel(profile)))
     detail.append(officerHead)
-    const slots=positions(w)
-    const seat=select('임명할 직책',[['','미임명'],...slots.map(s=>[s.id,s.name+(officerAt(w,s.id)?.locked?' · 잠금':'')] as [string,string])],officer.position??'')
     const controls=node('div',undefined,'row workforce-controls')
-    controls.append(seat,action('직책 적용',()=>{
-      const target=seat.value as Position||null
-      const incumbent=target?officerAt(w,target):undefined
-      if(incumbent&&incumbent!==officer&&!confirm(displayName(incumbent)+'와 직책을 교체할까요?'))return
-      if(appoint(w,officer,target))commit(officers);else feedback('예비 슬롯과 잠긴 직책자를 확인하세요.')
-    }),action(officer.locked?'잠금 해제':'잠금',()=>{
+    const openChart=action('조직도에서 임명',()=>renderOrg(officer.id),w.over)
+    openChart.classList.add('primary')
+    controls.append(openChart)
+    if(officer.position)controls.append(action('해임',()=>{
+      if(confirm(officer.name+'을 예비 명부로 보낼까요?')&&appoint(w,officer,null))commit(officers)
+    },officer.locked||reserveSlots(w)===0||w.over))
+    controls.append(action(officer.locked?'잠금 해제':'잠금',()=>{
       officer.locked=!officer.locked;commit(officers)
     }),action('해고',()=>{
       if(confirm(officer.name+'을 해고할까요? 곡괭이는 창고로 돌아갑니다.')&&dismiss(w,officer))commit(officers)

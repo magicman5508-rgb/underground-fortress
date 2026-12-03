@@ -38,3 +38,6 @@
   .warehouse-ingot .warehouse-chart{height:41px}
   .warehouse-upgrade{padding-block:5px}
 }
+
+.warehouse-tribute-staged{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:6px 8px;border:1px solid #847051;border-radius:8px;background:#333044;color:#f1d6a4}
+.warehouse-tribute-staged[hidden]{display:none}
