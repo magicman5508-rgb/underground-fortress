@@ -154,3 +154,7 @@
 .recruit-art-actions .recruit-art-costs{justify-content:center;gap:2px}
 .recruit-art-actions button:disabled{opacity:.72}
 @media(max-width:450px){.recruit-art-grid{grid-template-columns:1fr}}
+
+.org-chart-toolbar{flex-wrap:wrap}
+.org-chart-shortcuts{display:flex;align-items:center;gap:6px}
+.org-chart-shortcuts .org-roster-shortcut{min-height:42px;padding-inline:12px;border-color:#759aaf;background:#2d4858;color:#e1f5ff}

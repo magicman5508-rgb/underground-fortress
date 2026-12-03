@@ -28,6 +28,7 @@ function currentWorld(raw:string|null):World|null{
   if(!current)return null
   // Old balances no longer have any in-game use. Keep the rest of the round intact.
   delete world.coins
+  if(!Number.isSafeInteger(world.recruitTickets)||(world.recruitTickets??0)<0)delete world.recruitTickets
   if(!isWarehouseLevel(world.warehouseLevel))delete world.warehouseLevel
   if(!Array.isArray(world.undergroundWarehouses))delete world.undergroundWarehouses
   else {

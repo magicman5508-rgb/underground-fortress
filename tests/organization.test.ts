@@ -120,7 +120,7 @@ test('slot exclusivity, transfer, vacancy and additive 10/30/50 weights with a 1
   assert.ok(appoint(w,w.officers[0],null))
   assert.equal(efficiency(w,3,iron),1)
   assert.equal(w.workers.length,4)
-  assert.equal(w.officers.filter(o=>o.position===null).length,reserveLimit)
+  assert.equal(w.officers.filter(o=>o.position===null).length,3)
   for(const officer of w.officers){
     officer.profile.perks=[16,20,21,23,59].map(id=>({id,value:70}))
   }
@@ -184,7 +184,7 @@ test('replacement estimates use the actual team formula; locks, capacity and pla
   assert.ok(keepCard(w,candidate.id,'leader',true))
   assert.equal(w.pickaxes.length,1)
   assert.ok(w.officers.every(o=>o.pickaxe===null))
-  for(const c of w.cards.slice(0,3))assert.ok(keepCard(w,c.id))
+  for(let i=0;i<reserveLimit;i++)newOfficer(w,'예비 '+i,profile(10))
   assert.equal(keepCard(w,w.cards[0].id),false)
   assert.ok(keepCard(w,w.cards[0].id,'team:3'))
 })

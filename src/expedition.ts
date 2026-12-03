@@ -27,6 +27,7 @@ export function nextTribute(world:World):TributeDue{
 const tributeDeadline=(world:World)=>(nextTribute(world).day-1)*roundDayLength(world)
 export const currentDay=(world:World)=>Math.floor(world.time/roundDayLength(world))+1
 export const timeRemaining=(world:World)=>Math.max(0,tributeDeadline(world)-world.time)
+export const earlyTributeTickets=(world:World)=>world.over?0:Math.floor(timeRemaining(world)/60)
 export type TributeStack={index:number;ingot:boolean;count:number}
 export type TributeAltar={stage:number;items:TributeStack[]}
 export type TributeCollection={at:number;items:TributeStack[]}
@@ -126,7 +127,9 @@ export function payTribute(world:World){
     balance:Math.max(0,cost.required-staged(world,cost.index,cost.ingot)),
   }))
   if(world.over||costs.some(({inventory,index,balance})=>inventory[index]<balance))return false
+  const reward=earlyTributeTickets(world)
   for(const {inventory,index,balance} of costs)inventory[index]-=balance
+  if(reward>0)world.recruitTickets=Math.min(Number.MAX_SAFE_INTEGER,(world.recruitTickets??0)+reward)
   if(world.specializedRoles)world.tributeCollected={at:world.time,items:costs.map(({index,ingot,required})=>({index,ingot,count:required}))}
   delete world.tributeAltar
   world.tribute++

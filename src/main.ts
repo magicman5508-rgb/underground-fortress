@@ -5,13 +5,14 @@ import {idleActivity,teamActivity,waitingTeamsFirst} from './team-activity.ts'
 import {MineMap} from './map.ts'
 import {addBoreOrder,assignMineOrder,addTunnel,cancelOrder,isDigOrder,setOrderPaused,setOrderTarget,columns,rows,createCampaignWorld,miningAccess,miningSite,tunnelAllowed,resources,takeOreDiscoveries,teamsForOrder,tick,xAt,yAt,surface,workerToolWork,type Order,type World} from './world.ts'
 import {options,rarities} from './recruit.ts'
-import {acknowledgeTributePopup,autoWorkerTools,buildAltar,craft,currentDay,hasRelic,ingotNames,legacyKey,materials,payTribute,relics,resurrect,setRelic,smelt,snapshot,roundDayLength,showTributePopup,spendable,timeRemaining,tributeReport,tributeRequirementText,tributeWarning,type Legacy,type TributeReport} from './expedition.ts'
+import {acknowledgeTributePopup,autoWorkerTools,buildAltar,craft,currentDay,hasRelic,ingotNames,legacyKey,materials,earlyTributeTickets,payTribute,relics,resurrect,setRelic,smelt,snapshot,roundDayLength,showTributePopup,spendable,timeRemaining,tributeReport,tributeRequirementText,tributeWarning,type Legacy,type TributeReport} from './expedition.ts'
 import {soilResource as buildingSoilResource} from './world.ts'
 import {availableForgePlots,buildForge,cancelForgeOrder,type ForgeOrder,forgeConstructionWork,forgeLevel,forgeSpeed,forgeUpgrade,upgradeForge,forgeLoad,forgeOutputFull,queueStone,soilPerStone,stoneRecipeAvailability,forgeReady,forgeSize,forgeSizes,forgeSupplyCounts,queueLimit,requiresForgeCrew,smeltingWorkers,supplyWorkers} from './facilities.ts'
 import {backupKey,readBackup,readGame,writeRound} from './save.ts'
 import {management,pickDetail,pickTitle} from './management.ts'
 import './style.css'
 import './org-chart.css'
+import './recruit-reveal.css'
 import './work-board.css'
 import './ore-discovery.css'
 import './tribute.css'
@@ -740,12 +741,14 @@ function refreshTributeNotice(warning:TributeReport|null){
 }
 function refreshExpeditionTribute(card:HTMLElement,warning:TributeReport|null){
   const report=warning??tributeReport(world)
-  const signature=JSON.stringify([report,!!warning])
+  const reward=earlyTributeTickets(world)
+  const signature=JSON.stringify([report,!!warning,reward,world.recruitTickets??0])
   if(card.dataset.signature===signature)return
   card.dataset.signature=signature
   card.replaceChildren(make('p',report.day+'일 차 공물'))
   if(warning)card.append(make('p',tributeWarningCopy(warning),'tribute-panel-warning'))
   card.append(tributeDetails(report))
+  if(!world.over)card.append(make('small','지금 납부 시 뽑기권 +'+reward+'장 · 보유 '+(world.recruitTickets??0)+'장','tribute-ticket-reward'))
 }
 function expedition(){
   show('드래곤 공물과 탐사')
@@ -756,12 +759,14 @@ function expedition(){
   body.append(tribute)
   row.append(button('지금 공물 납부',()=>{
     const missing=tributeReport(world).resources.filter(item=>item.missing>0)
+    const tickets=world.recruitTickets??0
     if(!payTribute(world)){
       expedition()
       feedback(missing.length?'창고 부족 · '+missing.map(item=>item.name+' '+item.missing+'개').join(' · '):'종료된 회차에서는 공물을 납부할 수 없습니다.')
       return
     }
-    commit(expedition);feedback('공물을 납부했습니다.')
+    const reward=(world.recruitTickets??0)-tickets
+    commit(expedition);feedback(reward?'공물 납부 · 직책자 뽑기권 +'+reward+'장':'공물을 납부했습니다.')
   },'primary'))
   row.append(button('새로고침',expedition))
   body.append(row,make('small','공물은 창고에서 먼저 따로 떼고, 운반팀이 제단에 쌓습니다. 마감에는 제단과 창고의 공물을 자동 납부합니다. 현장 적치물은 제외됩니다. 1배속에서 하루는 '+roundDayLength(world)+'초입니다.'))

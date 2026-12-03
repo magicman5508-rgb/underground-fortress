@@ -4,7 +4,7 @@ import {surfaceCells,surfaceChoices,surfaceFits} from './facilities.ts'
 import {addWorker,cancelOrder,soilResource,xAt,yAt,idAt,columns,rows,surface,type World,type Worker,type Team,type Part,type Role} from './world.ts'
 
 export const teamLimit=20
-export const reserveLimit=3
+export const reserveLimit=50
 export const organizationCap=1
 export const equipmentShare=.25
 export const workerCost={stone:1}
@@ -84,13 +84,33 @@ export function cardsMissing(world:World,count:BatchSize){
   return world.ingots.map((_,i)=>Math.max(0,count-spendable(world,i,true)))
 }
 const cardNames=['서진','태오','하린','민재','예린','지후','수아','도윤','유나','지민','소율','준호']
-export function drawCards(world:World,count:BatchSize,random=Math.random){
-  if(world.over||!batchSizes.includes(count)||world.cards.length||cardsMissing(world,count).some(Boolean))return false
-  world.cards=Array.from({length:count},()=>{
+function rollCards(world:World,count:BatchSize,random:()=>number):Candidate[]{
+  return Array.from({length:count},()=>{
     const id=world.serial++
     return {id,name:cardNames[id%cardNames.length]+' '+id,profile:recruit(random)}
   })
+}
+// Kept for compatibility with the pre-roster candidate flow.
+export function drawCards(world:World,count:BatchSize,random=Math.random){
+  if(world.over||!batchSizes.includes(count)||world.cards.length||cardsMissing(world,count).some(Boolean))return false
+  world.cards=rollCards(world,count,random)
   world.ingots=world.ingots.map(amount=>amount-count)
+  return true
+}
+export const reserveSlots=(world:World)=>Math.max(0,reserveLimit-reserveCount(world))
+export type RecruitPayment='ingots'|'tickets'
+export function recruitToRoster(world:World,count:BatchSize,payment:RecruitPayment,random=Math.random):Officer[]|null{
+  if(world.over||!batchSizes.includes(count)||reserveSlots(world)<count||world.cards.length)return null
+  if(payment==='tickets'?(world.recruitTickets??0)<count:cardsMissing(world,count).some(Boolean))return null
+  const batch:Officer[]=rollCards(world,count,random).map(card=>({...card,position:null,locked:false,pickaxe:null,legacy:false}))
+  if(payment==='tickets')world.recruitTickets=(world.recruitTickets??0)-count
+  else world.ingots=world.ingots.map(amount=>amount-count)
+  world.officers.push(...batch)
+  return batch
+}
+export function storePendingCards(world:World){
+  if(world.over||!world.cards.length||reserveSlots(world)<world.cards.length)return false
+  for(const card of [...world.cards])keepCard(world,card.id)
   return true
 }
 export function keepCard(world:World,id:number,position:Position|null=null,replace=false){
