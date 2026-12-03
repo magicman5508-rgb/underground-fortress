@@ -16,6 +16,7 @@ function fieldStatus(worker:Pick<Worker,'status'|'load'|'forgeCargo'>){
   if(worker.forgeCargo)return '제련 자재 운반 중'
   if(status==='제련 보급 대기'||status==='제련 자재 도착 대기')return status
   if(status==='제련 자재를 받으러 창고로 이동')return '창고로 이동'
+  if(status.includes('공물'))return '공물 운반'
   if(load||status.includes('운반')||status==='하차 완료')return '운반 중'
   if(status.includes('이동'))return '현장 이동'
   if(status==='수거할 적치물 없음')return '적치물 대기'

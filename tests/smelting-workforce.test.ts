@@ -9,7 +9,7 @@ const advance=(world:World,seconds:number,stop=()=>false)=>{
   for(let i=0;i<seconds*10&&!stop();i++)tick(world,.1)
 }
 function readyForge(world:World,kind:number){
-  world.stock[soilResource]=50
+  world.stock[soilResource]=80
   world.stock[4]=10
   assert.ok(buildForge(world,availableForgePlots(world,kind)[0],kind))
   const forge=world.forge!

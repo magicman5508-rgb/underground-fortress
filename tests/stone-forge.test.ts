@@ -25,7 +25,7 @@ test('stone fabrication protects the next tribute and waits for an actual courie
   for(let i=0;i<2400&&!loaded.stock[4];i++)tick(loaded,.05)
   assert.equal(loaded.stock[4],1)
   assert.equal(loaded.forge!.queue.length,0)
-  assert.equal(loaded.stock[soilResource],30)
+  assert.equal(loaded.stock[soilResource]+(loaded.tributeAltar?.items[0]?.count??0),30)
   assert.equal(loaded.stock[3],5)
   assert.deepEqual(loaded.ingots,[0,0,0])
 })

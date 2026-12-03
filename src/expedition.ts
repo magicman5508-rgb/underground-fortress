@@ -27,21 +27,60 @@ export function nextTribute(world:World):TributeDue{
 const tributeDeadline=(world:World)=>(nextTribute(world).day-1)*roundDayLength(world)
 export const currentDay=(world:World)=>Math.floor(world.time/roundDayLength(world))+1
 export const timeRemaining=(world:World)=>Math.max(0,tributeDeadline(world)-world.time)
-type TributeCost={inventory:number[];index:number;name:string;required:number}
-function tributeCosts(world:World,due:TributeDue):TributeCost[]{
+export const earlyTributeTickets=(world:World)=>world.over?0:Math.floor(timeRemaining(world)/60)
+export type TributeStack={index:number;ingot:boolean;count:number}
+export type TributeAltar={stage:number;items:TributeStack[]}
+export type TributeCollection={at:number;items:TributeStack[]}
+type TributeCost={index:number;ingot:boolean;name:string;required:number}
+function tributeCosts(due:TributeDue):TributeCost[]{
   return [
-    {inventory:world.stock,index:soilResource,name:resources[soilResource],required:due.soil},
-    {inventory:world.stock,index:1,name:resources[1],required:due.ironOre??0},
-    ...due.ingots.map((required,index)=>({inventory:world.ingots,index,name:ingotNames[index],required})),
+    {index:soilResource,ingot:false,name:resources[soilResource],required:due.soil},
+    {index:1,ingot:false,name:resources[1],required:due.ironOre??0},
+    ...due.ingots.map((required,index)=>({index,ingot:true,name:ingotNames[index],required})),
   ].filter(item=>item.required>0)
 }
-export type TributeRequirement={name:string;required:number;available:number;missing:number}
+export function altarItems(world:World){
+  return world.tributeAltar?.stage===world.tribute?world.tributeAltar.items:[]
+}
+const staged=(world:World,index:number,ingot:boolean)=>altarItems(world).find(item=>item.index===index&&item.ingot===ingot)?.count??0
+export const tributeReserve=(world:World,index:number,ingot=false)=>{
+  if(!world.specializedRoles)return 0
+  const due=nextTribute(world)
+  const needed=ingot?due.ingots[index]??0:index===soilResource?due.soil:index===1?due.ironOre??0:0
+  return Math.max(0,needed-staged(world,index,ingot))
+}
+export function spendable(world:World,index:number,ingot=false){
+  return Math.max(0,(ingot?world.ingots:world.stock)[index]-tributeReserve(world,index,ingot))
+}
+export function altarLoad(world:World,max:number,claimed:ReadonlyMap<number,number>):TributeStack|undefined{
+  if(!world.specializedRoles)return
+  for(const cost of tributeCosts(nextTribute(world))){
+    const {index,ingot}=cost,inventory=ingot?world.ingots:world.stock
+    // Reservations reduce what's left to claim, but do not reduce a worker's carrying capacity.
+    const remaining=Math.min(inventory[index],tributeReserve(world,index,ingot))-(claimed.get(tributeCargoKey(cost))??0)
+    if(remaining>0)return {index,ingot,count:Math.min(max,remaining)}
+  }
+}
+export const tributeCargoKey=(stack:Pick<TributeStack,'index'|'ingot'>)=>stack.index+(stack.ingot?10:0)
+export function stageTribute(world:World,item:TributeStack){
+  const inventory=item.ingot?world.ingots:world.stock
+  const count=Math.min(item.count,inventory[item.index],tributeReserve(world,item.index,item.ingot))
+  if(!Number.isSafeInteger(count)||count<=0||world.over)return false
+  if(world.tributeAltar?.stage!==world.tribute)world.tributeAltar={stage:world.tribute,items:[]}
+  const saved=world.tributeAltar.items.find(entry=>tributeCargoKey(entry)===tributeCargoKey(item))
+  inventory[item.index]-=count
+  if(saved)saved.count+=count
+  else world.tributeAltar.items.push({...item,count})
+  return true
+}
+export type TributeRequirement={name:string;required:number;available:number;missing:number;staged?:number}
 export type TributeReport={day:number;resources:TributeRequirement[]}
 export function tributeReport(world:World):TributeReport{
   const due=nextTribute(world)
-  const resources=tributeCosts(world,due).map(({inventory,index,name,required})=>{
-    const available=inventory[index]
-    return {name,required,available,missing:Math.max(0,required-available)}
+  const resources=tributeCosts(due).map(({index,ingot,name,required})=>{
+    const onAltar=staged(world,index,ingot)
+    const available=(ingot?world.ingots:world.stock)[index]+onAltar
+    return {name,required,available,missing:Math.max(0,required-available),...(onAltar?{staged:onAltar}:{})}
   })
   return {day:due.day,resources}
 }
@@ -83,9 +122,16 @@ export function advanceClock(world:World,dt:number,simulate?:(elapsed:number)=>v
   return true
 }
 export function payTribute(world:World){
-  const costs=tributeCosts(world,nextTribute(world))
-  if(world.over||costs.some(({inventory,index,required})=>inventory[index]<required))return false
-  for(const {inventory,index,required} of costs)inventory[index]-=required
+  const costs=tributeCosts(nextTribute(world)).map(cost=>({...cost,
+    inventory:cost.ingot?world.ingots:world.stock,
+    balance:Math.max(0,cost.required-staged(world,cost.index,cost.ingot)),
+  }))
+  if(world.over||costs.some(({inventory,index,balance})=>inventory[index]<balance))return false
+  const reward=earlyTributeTickets(world)
+  for(const {inventory,index,balance} of costs)inventory[index]-=balance
+  if(reward>0)world.recruitTickets=Math.min(Number.MAX_SAFE_INTEGER,(world.recruitTickets??0)+reward)
+  if(world.specializedRoles)world.tributeCollected={at:world.time,items:costs.map(({index,ingot,required})=>({index,ingot,count:required}))}
+  delete world.tributeAltar
   world.tribute++
   if(world.tribute===1)discoverRelic(world,0)
   if(world.tribute===2)discoverRelic(world,1)
@@ -93,7 +139,7 @@ export function payTribute(world:World){
 }
 export function smelt(world:World,type:number,count:number){
   if(world.rulesVersion===2)return queueSmelting(world,type,count)
-  if(world.over||!Number.isInteger(type)||type<0||type>2||!Number.isSafeInteger(count)||count<1||world.stock[type]<count||world.stock[3]<count||warehouseIngotSpace(world,type)<count)return false
+  if(world.over||!Number.isInteger(type)||type<0||type>2||!Number.isSafeInteger(count)||count<1||spendable(world,type)<count||spendable(world,3)<count||warehouseIngotSpace(world,type)<count)return false
   world.stock[type]-=count
   world.stock[3]-=count
   world.ingots[type]+=count
@@ -108,14 +154,14 @@ export function snapshot(worker:Officer):Legacy {
   return {name:worker.name,profile}
 }
 export function buildAltar(world:World){
-  if(world.over||world.altar||world.stock[4]<6||world.ingots[1]<2)return false
+  if(world.over||world.altar||world.stock[4]<6||spendable(world,1,true)<2)return false
   world.stock[4]-=6
   world.ingots[1]-=2
   world.altar=true
   return true
 }
 export function resurrect(world:World,legacy:Legacy|null){
-  if(world.over||!world.altar||world.revived||!legacy||world.ingots[2]<1||reserveCount(world)>=reserveLimit)return false
+  if(world.over||!world.altar||world.revived||!legacy||spendable(world,2,true)<1||reserveCount(world)>=reserveLimit)return false
   world.ingots[2]--
   newOfficer(world,legacy.name,structuredClone(legacy.profile),true)
   world.revived=true
@@ -149,7 +195,7 @@ export function craft(world:World,material:number,random=Math.random){
   if(world.over||!recipe)return false
   if(world.forge||world.rulesVersion===2)return queuePickaxe(world,material,random)
   const stock=recipe.ore<3?world.ingots:world.stock
-  if(stock[recipe.ore]<recipe.cost)return false
+  if(spendable(world,recipe.ore,recipe.ore<3)<recipe.cost)return false
   stock[recipe.ore]-=recipe.cost
   world.pickaxes.push(rollPickaxe(world.serial++,material,random))
   return true

@@ -1,13 +1,14 @@
-import {stockFraction,warehouseBaseHeight,warehouseCapacity,warehouseCombinedCapacity,warehouseFillColors,warehouseFloorHeight,warehouseHeight,warehouseIngotCapacity,warehouseIngotColors,warehouseLevel,warehouseRoofHeight,warehouseStored,warehouseTargetRatio} from './warehouse.ts'
-import {forgeConstructionWork,forgeLot,forgeLotWidth,forgeMapActivity,forgeReady,forgeSize,stoneRecipeType} from './facilities.ts'
+import {stockFraction,undergroundWarehouseReady,undergroundWarehouseSeconds,visibleWarehouseFloors,warehouseBaseHeight,warehouseCapacity,warehouseCombinedCapacity,warehouseFillColors,warehouseFloorHeight,warehouseHeight,warehouseIngotCapacity,warehouseIngotColors,warehouseLevel,warehouseRoofHeight,warehouseStored,warehouseTargetRatio} from './warehouse.ts'
+import {altarPlot,forgeConstructionWork,forgeLot,forgeLotWidth,forgeMapActivity,forgeReady,forgeSize,stoneRecipeType} from './facilities.ts'
+import {drawTribute} from './tribute-art.ts'
 import {ingotNames,materials} from './expedition.ts'
 import {housingCells,housingPlot,housingReady,housingTypes} from './organization.ts'
 import Phaser from 'phaser'
-import {cellSize as size,columns,rows,surface,origin,depot,idAt,xAt,yAt,oreColors,isDigOrder,digPlanState,terrainFor,workerToolWork,ground,starterPassage,soilAt,type World} from './world.ts'
+import {cellSize as size,columns,rows,surface,origin,depot,carriedTribute,idAt,xAt,yAt,oreColors,isDigOrder,digPlanState,terrainFor,workerToolWork,ground,starterPassage,soilAt,type World} from './world.ts'
 import {depositHit,depositLayout} from './deposits.ts'
 import {drawDeposit} from './deposit-art.ts'
 import {oreGround,oreUnits} from './ore-ground.ts'
-import {createWorkerActor,prepareWorkerArt,professionOf,updateWorkerActor,workerPose,type WorkerActor} from './worker-art.ts'
+import {createWorkerActor,forgeMotion,prepareWorkerArt,professionOf,updateWorkerActor,workerPose,type WorkerActor} from './worker-art.ts'
 import {distance,pointOn,portion,trace,tunnelRadius,type Point} from './tunnel.ts'
 export type Mode='pan'|'dig'|'mine'
 const strata=[0x8a5744,0x754837,0x624051,0x53364b,0x433446,0x342e40]
@@ -35,6 +36,7 @@ export class MineMap extends Phaser.Scene {
   private surfaceArt!:Phaser.GameObjects.Graphics
   private warehouseArt!:Phaser.GameObjects.Graphics
   private warehouseKey=''
+  private warehouseFloorBadge?:Phaser.GameObjects.Text
   private actorLayer!:Phaser.GameObjects.Container
   private workerActors:WorkerActor[]=[]
   private sparks!:Phaser.GameObjects.Graphics
@@ -44,8 +46,8 @@ export class MineMap extends Phaser.Scene {
   private terrainKey=''
   private depositKey=''
   private lastWorld?:World
-  private buildingPreview?:{plots:ReadonlySet<number>;selected?:number;width:number;height:number;isForge:boolean}
-  constructor(private world:()=>World,private changed:()=>void,private selectDeposit:(id:number|null)=>void,private inspectHousing:(anchor:number)=>void,private inspectForge:()=>void=()=>{},private chooseBuildingPlot:(anchor:number)=>void=()=>{},private inspectWarehouse:()=>void=()=>{},private paused:()=>boolean=()=>false){super('mine')}
+  private buildingPreview?:{plots:ReadonlySet<number>;selected?:number;width:number;height:number;isForge:boolean;underground:boolean}
+  constructor(private world:()=>World,private changed:()=>void,private selectDeposit:(id:number|null)=>void,private inspectHousing:(anchor:number)=>void,private inspectForge:()=>void=()=>{},private chooseBuildingPlot:(anchor:number)=>void=()=>{},private inspectWarehouse:()=>void=()=>{},private paused:()=>boolean=()=>false,private inspectTribute:()=>void=()=>{}){super('mine')}
   create(){
     this.drawLandscape()
     this.excavation=this.add.graphics()
@@ -57,6 +59,7 @@ export class MineMap extends Phaser.Scene {
     this.workerActors=[]
     this.constructionLabels=[]
     this.forgeBadge=undefined
+    this.warehouseFloorBadge=undefined
     this.sparks=this.add.graphics()
     prepareWorkerArt(this)
     this.cameras.main.setBackgroundColor(0x9bb5bd)
@@ -107,19 +110,25 @@ export class MineMap extends Phaser.Scene {
         const point=this.worldPoint(p)
         if(this.buildingPreview){
           const column=Math.floor(point.x/size)
-          const anchor=[...this.buildingPreview.plots].filter(plot=>xAt(plot)===column).find(plot=>{
+          const anchor=this.buildingPreview.underground?soilAt(point):[...this.buildingPreview.plots].filter(plot=>xAt(plot)===column).find(plot=>{
             const base=ground-(surface-yAt(plot))*size
             return point.y>=base-size+5&&point.y<=base+7
           })
-          if(anchor!==undefined)this.chooseBuildingPlot(anchor)
+          if(anchor!==undefined&&this.buildingPreview.plots.has(anchor))this.chooseBuildingPlot(anchor)
           this.tapStart=null
           this.fingers.delete(p.id)
           return
+        }
+        if(this.mode==='pan'&&world.specializedRoles&&Math.abs(point.x-(xAt(altarPlot(world))+.5)*size)<22&&point.y>ground-36&&point.y<ground+5){
+          this.inspectTribute();this.tapStart=null;this.fingers.delete(p.id);return
         }
         const warehouseX=xAt(depot)*size+size/2
         const warehouseTop=ground-warehouseHeight(warehouseLevel(world))
         const warehouseEdge=point.y>=warehouseTop+warehouseRoofHeight?49:(point.y-warehouseTop)*53/warehouseRoofHeight
         if(this.mode==='pan'&&Math.abs(point.x-warehouseX)<=warehouseEdge&&point.y<=ground){
+          this.inspectWarehouse();this.tapStart=null;this.fingers.delete(p.id);return
+        }
+        if(this.mode==='pan'&&world.undergroundWarehouses?.some(site=>site.anchor===soilAt(point))){
           this.inspectWarehouse();this.tapStart=null;this.fingers.delete(p.id);return
         }
         const forge=world.forge
@@ -155,8 +164,8 @@ export class MineMap extends Phaser.Scene {
     camera.centerOn(xAt(depot)*size+size/2,ground-height/2)
     this.constrain()
   }
-  previewBuilding(plots:number[],selected:number|undefined,width:number,height:number,isForge:boolean,center=false){
-    this.buildingPreview={plots:new Set(plots),selected,width,height,isForge}
+  previewBuilding(plots:number[],selected:number|undefined,width:number,height:number,isForge:boolean,center=false,underground=false){
+    this.buildingPreview={plots:new Set(plots),selected,width,height,isForge,underground}
     if(center){
       const camera=this.cameras.main
       if(!camera)return
@@ -265,7 +274,7 @@ export class MineMap extends Phaser.Scene {
   }
   private drawWarehouse(world:World){
     const level=warehouseLevel(world)
-    const key=[level,world.tribute,...world.stock,...world.ingots].join('/')
+    const key=[level,warehouseCombinedCapacity(world),world.tribute,...world.stock,...world.ingots].join('/')
     if(this.warehouseKey===key)return
     this.warehouseKey=key
     const usage=stockFraction(warehouseStored(world),warehouseCombinedCapacity(world))
@@ -298,14 +307,20 @@ export class MineMap extends Phaser.Scene {
     g.fillStyle(0x272b36).fillRoundedRect(x-43,y-80,86,7,2)
     if(usage>0)g.fillStyle(usage>=warehouseTargetRatio?0xffd184:0x85e4bc).fillRect(x-42,y-79,84*usage,5)
     g.lineStyle(1,0xffe6b4).lineBetween(x-42+84*warehouseTargetRatio,y-80,x-42+84*warehouseTargetRatio,y-73)
-    for(let floor=1;floor<level;floor++){
+    const visible=Math.min(level,visibleWarehouseFloors)
+    for(let floor=1;floor<visible;floor++){
       const top=y-baseHeight-warehouseFloorHeight*floor
       g.fillStyle(0x382f2e).fillRect(x-49,top,98,warehouseFloorHeight+1)
       g.fillStyle(0xb48660).fillRect(x-45,top+3,90,16)
       for(let window=-1;window<=1;window++)g.fillStyle(0xf8d38b).fillRoundedRect(x+window*25-7,top+7,14,8,2)
     }
-    const roof=y-baseHeight-(level-1)*warehouseFloorHeight
+    const roof=y-baseHeight-(visible-1)*warehouseFloorHeight
     g.fillStyle(0x344755).fillTriangle(x-53,roof,x,roof-warehouseRoofHeight,x+53,roof)
+    if(level>visible){
+      this.warehouseFloorBadge??=this.add.text(x,0,'',{fontFamily:'system-ui, sans-serif',fontSize:'13px',
+        color:'#ffdf9e',backgroundColor:'#252833',padding:{x:4,y:2}}).setOrigin(.5).setDepth(2)
+      this.warehouseFloorBadge.setPosition(x,roof+9).setText(level+'층').setVisible(true)
+    }else this.warehouseFloorBadge?.setVisible(false)
   }
   private drawBaySymbol(g:Phaser.GameObjects.Graphics,x:number,y:number,ore:number,color:number){
     g.fillStyle(color)
@@ -357,11 +372,24 @@ export class MineMap extends Phaser.Scene {
       g.fillStyle(0xb58152,.8).fillRect(x+2,base-8,w-4,6)
       return
     }
-    g.fillStyle(forge?0x765753:0x45635d).fillRoundedRect(x,y+7,w,height*size-8,4)
-    g.fillStyle(forge?0x54424a:0x6f8585).fillTriangle(x-2,y+9,x+w/2,y-7,x+w+2,y+9)
-    g.fillStyle(forge?0xca814e:0xb7d7bf).fillRoundedRect(x+10,y+15,14,9,2)
-    g.fillStyle(forge?0x553640:0x34454a).fillRoundedRect(x+w-23,base-17,15,17,2)
-    if(forge)g.fillStyle(0x5f565b).fillRect(x+w-18,y-7,9,17)
+    if(forge){
+      // A cutaway: the crew sprites render over the recessed floor, not a solid facade.
+      g.fillStyle(0x77554d).fillRoundedRect(x,y+4,w,height*size-5,4)
+      g.fillStyle(0x332833).fillRect(x+5,y+10,w-10,height*size-14)
+      g.fillStyle(0x91675b).fillRect(x+5,base-9,w-10,6)
+      g.fillStyle(0x55404b).fillTriangle(x-2,y+9,x+w/2,y-7,x+w+2,y+9)
+      const stations=width===2?1:width===3?2:4
+      for(let i=0;i<stations;i++){
+        const spot=x+((i+.5)*w/stations)
+        g.fillStyle(0x7b5d59).fillRect(spot+7,base-13,12,4)
+        g.fillStyle(0xeca36c).fillRect(spot+9,base-16,7,3)
+      }
+      return
+    }
+    g.fillStyle(0x45635d).fillRoundedRect(x,y+7,w,height*size-8,4)
+    g.fillStyle(0x6f8585).fillTriangle(x-2,y+9,x+w/2,y-7,x+w+2,y+9)
+    g.fillStyle(0xb7d7bf).fillRoundedRect(x+10,y+15,14,9,2)
+    g.fillStyle(0x34454a).fillRoundedRect(x+w-23,base-17,15,17,2)
   }
   private drawForgeBadge(world:World){
     const state=forgeMapActivity(world,this.paused()),forge=world.forge
@@ -399,6 +427,7 @@ export class MineMap extends Phaser.Scene {
   }
   private drawPlans(world:World){
     const g=this.plans.clear()
+    if(world.specializedRoles)drawTribute(g,world,(xAt(altarPlot(world))+.5)*size,ground)
     let labelIndex=0
     const showProgress=(anchor:number,width:number,top:number,progress:number,seconds:number)=>{
       let label=this.constructionLabels[labelIndex]
@@ -449,6 +478,18 @@ export class MineMap extends Phaser.Scene {
         g.fillStyle(0x92a9a0).fillRoundedRect(x+9+i*size,y+17,19,10,2)
       }
     }
+    for(const site of world.undergroundWarehouses??[]){
+      const x=(xAt(site.anchor)+.5)*size,y=(yAt(site.anchor)+.5)*size
+      const ready=undergroundWarehouseReady(site)
+      g.fillStyle(ready?0x534538:0x302c33).fillRoundedRect(x-14,y-10,28,20,3)
+      g.lineStyle(1.5,ready?0xe2ba83:0xb69978).strokeRoundedRect(x-14,y-10,28,20,3)
+      if(ready)for(let i=0;i<3;i++){
+        const left=x-11+i*8
+        g.fillStyle([0xb98a5e,0x86979f,0xc9a26e][i]).fillRect(left,y-4,6,9)
+        g.fillStyle(0xf2d29f,.55).fillRect(left+1,y-3,4,2)
+      }
+      else showProgress(site.anchor,1,y-10,site.progress,undergroundWarehouseSeconds)
+    }
     for(let i=labelIndex;i<this.constructionLabels.length;i++)this.constructionLabels[i].setVisible(false)
     for(const order of world.orders){
       if(!isDigOrder(order))continue
@@ -474,14 +515,21 @@ export class MineMap extends Phaser.Scene {
       }
     }
     if(this.buildingPreview){
-      const {plots,selected,width,height,isForge}=this.buildingPreview
+      const {plots,selected,width,height,isForge,underground}=this.buildingPreview
       for(const anchor of plots){
         const x=xAt(anchor)*size,base=ground-(surface-yAt(anchor))*size
+        if(underground){
+          const picked=anchor===selected
+          g.fillStyle(picked?0x735e37:0x18382e,.92).fillRoundedRect(x+4,base-28,28,20,3)
+          g.lineStyle(picked?2:1, picked?0xffdf9e:0x9debd0,1).strokeRoundedRect(x+4,base-28,28,20,3)
+          g.fillStyle(picked?0xffdf9e:0xc4fae9,1).fillRect(x+13,base-23,10,10)
+          continue
+        }
         g.fillStyle(0x18382e,.92).fillRoundedRect(x+2,base-27,size-4,23,4)
         g.lineStyle(1,0x9debd0,1).strokeRoundedRect(x+2,base-27,size-4,23,4)
         g.fillStyle(0xc4fae9,1).fillTriangle(x+size/2,base-8,x+size/2-4,base-16,x+size/2+4,base-16)
       }
-      if(selected!==undefined){
+      if(selected!==undefined&&!underground){
         const level=surface-yAt(selected),base=ground-level*size,x=xAt(selected)*size,w=width*size
         this.drawSurfaceBuilding(g,selected,width,height,true,isForge,level)
         g.lineStyle(2,0xffdf9e,1).strokeRoundedRect(x+2,base-height*size+1,w-4,height*size-2,4)
@@ -521,10 +569,19 @@ export class MineMap extends Phaser.Scene {
       const team=worker.team===null?undefined:teams.get(worker.team)
       const role=professionOf(team?parts.get(team.part):undefined,team,worker,work?.kind==='mine')
       const {stride,facing,swing}=workerPose(world.time,worker,at,to,work)
+      const tribute=carriedTribute(world,worker)
       const cargo=worker.forgeCargo??worker.load
       const actor=this.workerActors[actorCount]??(this.workerActors[actorCount]=createWorkerActor(this,this.actorLayer))
       actorCount++
-      updateWorkerActor(actor,role,x,y,stride,facing,swing,cargo?.type)
+      updateWorkerActor(actor,role,x,y,stride,facing,swing,cargo?.type??tribute?.index,work?.kind==='smelt'&&work.recipe==='hammer')
+      if(work?.kind==='smelt'){
+        const motion=forgeMotion(world.time,worker.id,work.recipe)
+        if(motion.flash!==undefined){
+          const t=motion.flash,tipX=x+4+Math.cos(motion.angle)*15,tipY=y-12+Math.sin(motion.angle)*15
+          for(let i=0;i<3;i++)paintDot(g.fillStyle(i===1?0xffe8a3:0xffa155,1-t),
+            tipX+(i-1)*(2+t*8),tipY-t*(6+i*3),1.5-t*.6)
+        }
+      }
       if(work?.kind==='mine'){
         const face=work.aim
         const vein=world.veins[world.cells[work.cell].vein!]

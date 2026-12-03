@@ -1,0 +1,76 @@
+.recruit-payment{display:flex;gap:6px}
+.recruit-payment button{flex:1;min-height:42px}
+.recruit-payment [aria-pressed="true"]{background:#2d4858;color:#e1f5ff;border-color:#759aaf}
+.recruit-ticket-chip>span{font-size:16px}
+.tribute-ticket-reward{color:#f2d198}
+.recruit-reveal{
+  max-width:920px;margin:auto;position:relative;isolation:isolate;overflow:hidden;
+  padding:10px 12px 12px;border:1px solid #53627b;border-radius:14px;
+  background:radial-gradient(ellipse at 50% 45%,color-mix(in srgb,var(--reveal-color) 24%,#19203a),#121724 75%);
+}
+.reveal-status{text-align:center;margin:1px auto 7px;font-size:1.05rem;font-weight:800;color:#f6f0e5}
+.reveal-vault{height:clamp(105px,41vh,220px);display:grid;place-items:center;position:relative;perspective:500px}
+.reveal-vault[hidden],.reveal-results[hidden],.reveal-skip[hidden]{display:none}
+.reveal-vault::before{
+  content:"";position:absolute;width:min(85%,380px);height:90%;border-radius:50%;
+  background:radial-gradient(ellipse,color-mix(in srgb,var(--reveal-color) 55%,transparent),transparent 68%);
+  opacity:0;animation:reveal-glow 1.24s ease-out both
+}
+.reveal-crate{
+  position:relative;width:clamp(95px,16vw,142px);height:70px;border:3px solid #a5b3cc;border-radius:14px 14px 11px 11px;
+  background:linear-gradient(116deg,#4e5f7b 22%,transparent 23% 76%,#4e5f7b 77%),linear-gradient(#374763,#171f32);
+  box-shadow:inset 0 -7px #080e1c,0 10px 18px #0b1020aa;animation:reveal-crate 1.24s ease-in-out both;
+}
+.reveal-lid{
+  position:absolute;inset:-10px -4px auto;height:25px;border:3px solid #c4d1e8;border-radius:9px;
+  background:linear-gradient(#7185a5,#374761);box-shadow:0 3px 0 #242d43;
+  animation:reveal-lid 1.24s cubic-bezier(.2,.6,.22,1) both;
+}
+.reveal-lock{
+  position:absolute;left:50%;top:48%;width:23px;aspect-ratio:1;transform:translate(-50%,-50%) rotate(45deg);
+  border:2px solid #eee0bd;border-radius:3px;background:var(--reveal-color);box-shadow:0 0 18px var(--reveal-color);
+}
+.reveal-sparks{position:absolute;inset:50% auto auto 50%}
+.reveal-sparks i{
+  display:block;position:absolute;width:5px;height:14px;transform:rotate(var(--spark-angle)) translateY(0) scale(.3);
+  background:var(--reveal-color);border-radius:3px;box-shadow:0 0 12px var(--reveal-color);
+  opacity:0;animation:reveal-spark .6s .54s ease-out forwards
+}
+.reveal-skip{display:block;margin:4px auto 0;min-height:42px}
+.reveal-card-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr));gap:5px}
+.reveal-card-grid>button{
+  min-width:0;padding:0;background:none;border:0;text-align:left;min-height:44px;
+  animation:reveal-card .36s calc(var(--reveal-order)*37ms) ease-out both;
+}
+.reveal-card-grid .guild-card{min-width:0;height:100%;padding:4px}
+.reveal-card-grid .guild-card-role{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.reveal-actions{justify-content:center;margin-top:8px}
+.reveal-actions button{min-height:42px}
+@keyframes reveal-crate{
+  0%{transform:translateY(25px) scale(.75);opacity:0} 24%{transform:translateY(0) scale(1);opacity:1}
+  45%{transform:translateY(-7px) rotate(-3deg)} 62%{transform:translateY(-17px)} 100%{transform:translateY(4px) scale(.94);opacity:.75}
+}
+@keyframes reveal-lid{
+  0%,44%{transform:translateY(0)} 75%{transform:translate(28px,-52px) rotate(22deg);opacity:1}
+  100%{transform:translate(39px,-64px) rotate(30deg);opacity:0}
+}
+@keyframes reveal-glow{0%,39%{opacity:0;transform:scale(.5)} 64%{opacity:.85;transform:scale(1.2)} 100%{opacity:.26}}
+@keyframes reveal-spark{
+  5%{opacity:.9} 100%{transform:rotate(var(--spark-angle)) translateY(-110px) scale(.7);opacity:0}
+}
+@keyframes reveal-card{from{transform:translateY(12px) scale(.94);opacity:.25} to{transform:none;opacity:1}}
+@media(prefers-reduced-motion:reduce){.recruit-reveal *,.recruit-reveal *::before{animation:none!important}}
+.reveal-card-grid:has(>button:only-child){grid-template-columns:minmax(0,240px);justify-content:center}
+.reveal-card-grid>button:only-child .guild-card{min-height:72px;grid-template-columns:50px minmax(0,1fr);gap:8px;padding:7px}
+.reveal-card-grid>button:only-child .guild-portrait{width:50px;height:55px}
+.reveal-card-grid>button:only-child .guild-card-name{font-size:16px}
+.recruit-reveal{width:min(100%,640px);box-sizing:border-box}
+.reveal-vault::after{
+  content:"";position:absolute;inset:-8% 0 10%;pointer-events:none;
+  clip-path:polygon(12% 0,88% 0,54% 86%,46% 86%);
+  background:linear-gradient(transparent,color-mix(in srgb,var(--reveal-color) 44%,transparent));
+  animation:reveal-beam 1.24s ease-out both;
+}
+@keyframes reveal-beam{0%,49%{opacity:0} 64%{opacity:.78} 100%{opacity:0}}
+@media(prefers-reduced-motion:reduce){.reveal-vault::after{animation:none;opacity:0}}
+.reveal-vault{pointer-events:none}
