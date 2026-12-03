@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {addBoreOrder,addMineOrder,addRoom,addTunnel,cellCenter,createWorld,idAt,isDigOrder,takeOreDiscoveries,terrainFor,tick,type World} from '../src/world.ts'
+import {addBoreOrder,addMineOrder,addRoom,addTunnel,cancelOrder,cellCenter,createWorld,digPlanState,idAt,isDigOrder,setOrderPaused,takeOreDiscoveries,terrainFor,tick,type World} from '../src/world.ts'
 import {balanceOreReserves,oreGround} from '../src/ore-ground.ts'
 
 function setup(rulesVersion?:2,second?:number):World{
@@ -79,4 +79,27 @@ test('old rounds still auto-register sustained mining while existing manual bore
   assert.equal(world.orders.some(order=>order.kind==='bore'),false)
   assert.equal(world.veins[1].remaining,100)
   assert.deepEqual(takeOreDiscoveries(world),[{orderId:tunnel.id,veinId:0},{orderId:tunnel.id,veinId:1}])
+})
+
+test('canceling a bore hides the dotted extension immediately without removing an open tunnel',()=>{
+  const world=setup(2)
+  assert.ok(addTunnel(world,shaft(19,12),'w5'))
+  const [tunnel]=world.tunnels
+  const dig=world.orders.find(isDigOrder)!
+  assert.equal(digPlanState(dig,undefined),'digging')
+  assert.ok(through(world,110,()=>world.veins[0].discovered))
+  assert.equal(digPlanState(dig,undefined),undefined)
+  assert.ok(addBoreOrder(world,dig.id))
+  const bore=world.orders.find(o=>o.kind==='bore')!
+  assert.equal(digPlanState(dig,bore),'boring')
+  assert.ok(setOrderPaused(world,bore.id,true))
+  assert.equal(digPlanState(dig,bore),'paused')
+  const opened=tunnel.opened
+  assert.ok(cancelOrder(world,bore.id))
+  assert.equal(digPlanState(dig,world.orders.find(o=>o.kind==='bore')),undefined)
+  assert.ok(world.orders.includes(dig))
+  assert.ok(tunnel.opened>0)
+  assert.equal(tunnel.opened,opened)
+  assert.ok(addBoreOrder(world,dig.id))
+  assert.equal(digPlanState(dig,world.orders.find(o=>o.kind==='bore')),'boring')
 })

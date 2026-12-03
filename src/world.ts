@@ -1,5 +1,5 @@
 import {advanceSmelting,forgeBuildSeconds,forgeReady,type Forge} from './facilities.ts'
-import {crowdFactor,efficiency,founder,housingReady,housingTypes,hireWorkers,oreJobs,teamJob,type Candidate,type Housing,type Job,type Officer,type WorkContext} from './organization.ts'
+import {crowdFactor,efficiency,haulCapacity,founder,housingReady,housingTypes,hireWorkers,oreJobs,teamJob,type Candidate,type Housing,type Job,type Officer,type WorkContext} from './organization.ts'
 import {generateVeins,type Vein} from './geology.ts'
 import {balanceOreReserves,oreAhead,oreGround,oreUnits,solidOre} from './ore-ground.ts'
 import {Terrain,gridStep} from './terrain.ts'
@@ -19,14 +19,7 @@ export const stockLimit=storageCaps.reduce((sum,cap)=>sum+cap,0)
 export const soilResource=6
 export const soilUnitsPerLoad=3
 export const stoneUnitsPerLoad=12
-export const prices=[8,4,5,3,1,0,1]
-export function sellResource(world:World,type:number,count:number){
-  if(world.over||!prices[type]||!Number.isSafeInteger(count)||count<1||world.stock[type]<count)return false
-  world.stock[type]-=count
-  world.coins+=count*prices[type]
-  return true
-}
-type Role='mine'|'haul'|'build'
+export type Role='mine'|'dig'|'haul'|'build'
 export type Cell={room:boolean;vein:number|null;site:number|null;pile:number[];roomProgress:number}
 export type Part={id:number;name:string;role:Role}
 export type Team={id:number;name:string;part:number;job?:Job;haulPriority?:number}
@@ -37,11 +30,17 @@ export type MineOrder=Work&{kind:'mine';vein:number}
 export type BoreOrder=Work&{kind:'bore';digId:number;approvedVeins?:number[]}
 export type Order=DigOrder|MineOrder|BoreOrder
 export const isDigOrder=(order:Order):order is DigOrder=>order.kind==='tunnel'||order.kind==='room'
+export function digPlanState(order:DigOrder,bore:undefined|Work){
+  // A stopped excavation is still available in Work, but its unapproved
+  // extension is not an active map plan. Canceling a bore removes that plan.
+  if(order.waiting&&!bore)return undefined
+  return order.paused||bore?.paused?'paused':order.waiting?'boring':'digging'
+}
 export const oreProductionSeconds=25
 export const orePileCapacity=8
 export type World={
   version:7;rulesVersion?:2;forge?:Forge;officers:Officer[];cards:Candidate[];housing:Housing[];oreMined:Record<number,number>;oreExcluded:number[];oreBaseline?:number[];soilRemainder:number;stoneRemainder:number;cells:Cell[];veins:Vein[];workers:Worker[];parts:Part[];teams:Team[];orders:Order[];tunnels:Tunnel[]
-  stock:number[];ingots:number[];coins:number;serial:number;time:number;tribute:number;over:boolean;tributeFailure?:TributeReport
+  stock:number[];ingots:number[];serial:number;time:number;tribute:number;tributeNoticeSeen?:number;over:boolean;tributeFailure?:TributeReport
   altar:boolean;revived:boolean;pickaxes:Pickaxe[];relics:number[];activeRelics:number[]
 }
 const emptyPile=()=>resources.map(()=>0)
@@ -55,7 +54,7 @@ export function createWorld(random=Math.random,rulesVersion?:2):World {
     version:7,...(rulesVersion===2?{rulesVersion}:{}),officers:[],cards:[],housing:[],oreMined:{},oreExcluded:[],soilRemainder:0,stoneRemainder:0,cells,veins,workers:[],tunnels:[],
     parts:[{id:1,name:'광산파트',role:'mine'},{id:2,name:'운반파트',role:'haul'}],
     teams:[{id:3,name:'굴착팀',part:1,job:'mixed'},{id:4,name:'제1운반팀',part:2,job:'haul'}],
-    orders:[],stock:[0,0,0,5,0,0,0],ingots:[0,0,0],coins:130,serial:5,time:0,tribute:0,over:false,
+    orders:[],stock:[0,0,0,5,0,0,0],ingots:[0,0,0],serial:5,time:0,tribute:0,over:false,
     altar:false,revived:false,pickaxes:[],relics:[],activeRelics:[],
   }
   balanceOreReserves(world,terrainFor(world))
@@ -375,7 +374,7 @@ function haul(world:World,terrain:Terrain,w:Worker,routes:Map<number,number>,pil
   if(!pickup){w.status='수거할 적치물 없음';return}
   const {cell,site,type}=pickup
   if(site!==w.at){move(w,site,routes,'적치장으로 이동');return}
-  const amount=Math.min(space[type],cell.pile[type],Math.round(6*effective(world,w.team,{kind:'haul',ore:type})*(hasRelic(world,0)?1.5:1)))
+  const amount=Math.min(space[type],cell.pile[type],haulCapacity(world,effective(world,w.team,{kind:'haul',ore:type})))
   cell.pile[type]-=amount
   incoming[type]+=amount
   w.load={type,count:amount}

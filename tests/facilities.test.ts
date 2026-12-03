@@ -42,7 +42,6 @@ test('surface forge requires workers and consumes construction costs once; timed
   assert.ok(buildForge(world,anchor))
   assert.equal(world.stock[soilResource],50-forgeCost.soil)
   assert.equal(world.stock[4],10-forgeCost.stone)
-  assert.equal(world.coins,130-forgeCost.coins)
   assert.equal(buildForge(world,availableForgePlots(world)[0]),false)
   assert.equal(smelt(world,1,1),false)
   buildThrough(world,()=>forgeReady(world.forge!))

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {advanceClock,currentDay,nextTribute,payTribute,roundDayLength,timeRemaining,tributeReport,tributeWarning} from '../src/expedition.ts'
+import {acknowledgeTributePopup,advanceClock,currentDay,nextTribute,payTribute,roundDayLength,showTributePopup,timeRemaining,tributeReport,tributeRequirementText,tributeWarning} from '../src/expedition.ts'
 import {readGame,writeRound} from '../src/save.ts'
 import {createWorld,soilResource} from '../src/world.ts'
 
@@ -39,10 +39,12 @@ test('day-8 new tribute requires iron ore not ingots and does not change later q
     {name:'흙',required:50,available:50,missing:0},
     {name:'철광석',required:5,available:0,missing:5},
   ])
+  assert.equal(tributeRequirementText(tributeReport(world)),'흙 50 · 철광석 5')
   old.stock[soilResource]=50
   old.stock[1]=5
   assert.equal(payTribute(old),false)
   assert.equal(tributeReport(old).resources[1].name,'철괴')
+  assert.equal(tributeRequirementText(tributeReport(old)),'흙 50 · 철괴 5')
   old.ingots[1]=5
   assert.equal(payTribute(old),true)
   assert.equal(old.stock[1],5)
@@ -87,4 +89,23 @@ test('one-day warning is persistent per due stage, reflects live inventory, and 
   assert.equal(tributeWarning(loaded),null)
   assert.equal(loaded.tributeFailure?.resources[1].name,'철광석')
   assert.equal(loaded.tributeFailure?.resources[1].missing,2)
+})
+
+test('one-day popup is acknowledged only for its current deadline and does not reappear after reload',()=>{
+  const world=modern()
+  world.time=449.99
+  assert.equal(showTributePopup(world,tributeWarning(world)),false)
+  assert.equal(acknowledgeTributePopup(world),false)
+  advanceClock(world,.04)
+  assert.equal(showTributePopup(world,tributeWarning(world)),true)
+  assert.equal(acknowledgeTributePopup(world),true)
+  assert.equal(acknowledgeTributePopup(world),false)
+  const loaded=readGame({getItem:()=>JSON.stringify(world)}).world!
+  assert.equal(showTributePopup(loaded,tributeWarning(loaded)),false)
+  loaded.stock[soilResource]=30
+  assert.ok(payTribute(loaded))
+  loaded.time=900
+  assert.equal(showTributePopup(loaded,tributeWarning(loaded)),true)
+  assert.equal(tributeWarning(loaded)?.day,8)
+  assert.equal(tributeWarning(loaded)?.resources[1].missing,5)
 })
