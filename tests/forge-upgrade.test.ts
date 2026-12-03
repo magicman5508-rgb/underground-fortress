@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {availableForgePlots,buildForge,forgeConstructionWork,forgeLot,forgeReady,forgeSize,forgeUpgrade,upgradeForge} from '../src/facilities.ts'
+import {advanceSmelting,availableForgePlots,buildForge,cancelForgeOrder,forgeLevel,stoneRecipeType,forgeConstructionWork,forgeLot,forgeReady,forgeSize,forgeUpgrade,upgradeForge} from '../src/facilities.ts'
 import {buildHousing,housingFits,housingSurfacePlots,housingTypes} from '../src/organization.ts'
 import {readGame} from '../src/save.ts'
 import {createCampaignWorld,idAt,surface,tick,type World} from '../src/world.ts'
@@ -45,7 +45,7 @@ test('a dedicated four-cell lot blocks lodging even before the small forge; it g
   finish(world)
   assert.equal(forgeSize(forge).width,4)
   assert.equal(forge.anchor,lot)
-  assert.equal(forgeUpgrade(world),undefined)
+  assert.equal(forgeUpgrade(world)?.level,4)
 })
 
 test('a legacy adjacent lodging is intact when the forge relocates; clearing an upgrade preserves work and cargo',()=>{
@@ -78,4 +78,61 @@ test('a legacy adjacent lodging is intact when the forge relocates; clearing an 
   assert.equal(loaded.forge!.work,4.5)
   for(let i=0;i<450&&loaded.forge!.queue[0].pending;i++)tick(loaded,.05)
   assert.equal(loaded.forge!.queue[0].pending,0)
+})
+
+test('levels beyond the largest building improve actual production and leave active queues untouched',()=>{
+  const world=supplied()
+  world.workers=world.workers.filter(worker=>worker.team===8)
+  const at=availableForgePlots(world)[0]
+  assert.ok(buildForge(world,at,2))
+  finish(world)
+  const forge=world.forge!
+  forge.queue=[{type:1,count:4,id:771,pending:1}]
+  forge.work=4
+  const queue=structuredClone(forge.queue)
+  assert.ok(upgradeForge(world))
+  assert.equal(forgeLevel(forge),4)
+  assert.equal(forge.anchor,at)
+  assert.equal(forgeSize(forge).crew,4)
+  assert.deepEqual(forge.queue,queue)
+  assert.equal(forge.work,4)
+  advanceSmelting(world,1)
+  assert.equal(forge.work,4)
+  finish(world)
+  assert.equal(forge.work,4)
+  advanceSmelting(world,1)
+  assert.ok(Math.abs(forge.work-5.15)<1e-8)
+  world.stock[6]=120;world.stock[4]=18
+  assert.ok(upgradeForge(world))
+  finish(world)
+  assert.equal(forgeLevel(forge),5)
+  const before=forge.work
+  advanceSmelting(world,1)
+  assert.ok(Math.abs(forge.work-before-1.3)<1e-8)
+})
+
+test('cancelling a live batch refunds only unfinished items and clears in-flight supplies once',()=>{
+  const world=supplied()
+  const at=availableForgePlots(world)[0]
+  assert.ok(buildForge(world,at))
+  const f=world.forge!
+  f.progress=25
+  f.queue=[{type:1,count:3,pending:2,id:400},{type:stoneRecipeType,count:2,id:401}]
+  f.work=6.5
+  world.ingots[1]=1
+  world.workers[0].forgeCargo={order:400,type:1,count:1}
+  const queued=f.queue[1],soilBefore=world.stock[6]
+  assert.ok(cancelForgeOrder(world,queued))
+  assert.equal(world.stock[6],soilBefore+16)
+  assert.equal(f.work,6.5)
+  const active=f.queue[0],coal=world.stock[3]
+  assert.ok(upgradeForge(world))
+  assert.ok(cancelForgeOrder(world,active))
+  assert.equal(world.stock[1],3)
+  assert.equal(world.stock[3],coal+3)
+  assert.equal(world.ingots[1],1)
+  assert.equal(world.workers[0].forgeCargo,undefined)
+  assert.equal(f.work,0)
+  assert.equal(cancelForgeOrder(world,active),false)
+  assert.equal(world.stock[1],3)
 })

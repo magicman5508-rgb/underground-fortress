@@ -10,3 +10,9 @@
 
 .location>#tribute-cost-summary{margin-top:2px;color:#ffe0ac;letter-spacing:0;white-space:normal;line-height:1.3;font-size:12px;max-width:min(45vw,280px)}
 .location>#tribute-cost-summary[hidden]{display:none}
+
+#tribute-cost-summary{display:flex;gap:4px;flex-wrap:wrap}
+#tribute-cost-summary[hidden]{display:none}
+.tribute-material{display:inline-flex;gap:4px;align-items:center}
+.tribute-material svg{width:14px;height:14px;flex:none}
+#tribute-cost-summary .tribute-material{padding:2px 5px;border:1px solid #78644f;border-radius:5px;background:#23242f}

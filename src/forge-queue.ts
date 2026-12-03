@@ -2,10 +2,11 @@ import {pickaxePicture} from './forge-visual.ts'
 import {ingotNames,materials} from './expedition.ts'
 import {forgeLoad,forgeOrderReady,forgeProgressPercent,queueLimit,stoneRecipeType,type Forge,type ForgeOrder} from './facilities.ts'
 
-type QueueStatus={workers:number;onSite:number;couriers:number;inTransit:number;staffed:boolean;over:boolean;storageFull?:boolean}
+type QueueStatus={workers:number;onSite:number;couriers:number;inTransit:number;staffed:boolean;over:boolean;storageFull?:boolean;upgrading?:boolean}
 export function forgeQueueStatus(forge:Forge,status:QueueStatus){
   if(!forge.queue.length)return '예약된 제련이 없어요.'
   if(status.over)return '회차가 종료됐어요.'
+  if(status.upgrading)return '증축 중 · 예약과 제작 진행률 보존'
   if(status.storageFull)return forge.queue[0].type===stoneRecipeType?'석재 보관 칸 가득 참':'주괴 보관 칸 가득 참'
   if(!forgeOrderReady(forge.queue[0]))return status.couriers||status.inTransit?
     '제련 자재 도착 대기':'운반파트의 제련보급팀에 인부를 배치하세요.'
@@ -53,7 +54,7 @@ function stoneQueueIcon(){
   return svg
 }
 
-function tile(order:ForgeOrder){
+function tile(order:ForgeOrder,onCancel?:((order:ForgeOrder,label:string)=>void)){
   const node=make('li','forge-queue-tile')
   const stage=make('span','forge-queue-stage')
   const picture=make('div','forge-queue-icon')
@@ -66,11 +67,19 @@ function tile(order:ForgeOrder){
   progress.setAttribute('aria-label',name.textContent+' 다음 한 개 제작 진행률')
   const detail=make('small','forge-queue-detail')
   node.append(stage,picture,name,progress,detail)
-  return {node,stage,count,progress,detail}
+  const cancel=make('button','forge-queue-cancel')
+  if(onCancel){
+    cancel.type='button'
+    cancel.textContent='취소'
+    cancel.setAttribute('aria-label',name.textContent+' 예약 취소')
+    cancel.onclick=()=>onCancel(order,name.textContent??'제련')
+    node.append(cancel)
+  }
+  return {node,stage,count,progress,detail,cancel}
 }
 type Tile=ReturnType<typeof tile>
 
-export function forgeQueueView(){
+export function forgeQueueView(onCancel?:((order:ForgeOrder,label:string)=>void)){
   const section=make('section','forge-queue')
   section.setAttribute('aria-label','제련 대기열')
   const header=make('div','forge-queue-header')
@@ -98,7 +107,7 @@ export function forgeQueueView(){
     let layoutChanged=false
     for(const [order,entry] of visible)if(!keep.has(order)){entry.node.remove();layoutChanged=true}
     for(const [index,order] of forge.queue.entries()){
-      const entry=visible.get(order)??tile(order)
+      const entry=visible.get(order)??tile(order,onCancel)
       if(!visible.has(order)){list.append(entry.node);layoutChanged=true}
       cards.set(order,entry)
       const active=index===0
@@ -110,6 +119,7 @@ export function forgeQueueView(){
       else entry.node.removeAttribute('aria-current')
       text(entry.stage,active?'현재':index===1?'다음':String(index+1)+'번째')
       text(entry.count,'×'+order.count)
+      entry.cancel.disabled=status.over
       entry.progress.hidden=!active
       if(active&&entry.progress.value!==percent)entry.progress.value=percent
       text(entry.detail,active?(delivered?percent+'% · 다음 1개':'자재 도착 대기'):

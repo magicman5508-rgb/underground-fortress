@@ -54,9 +54,9 @@ test('tunnel and room orders reject non-digging teams and only diggers excavate 
   advance(w,16)
   assert.equal(w.tunnels[0].opened,0)
   for(const worker of diggers)worker.team=6
-  advance(w,130,()=>w.stock[soilResource]>=30)
+  advance(w,130,()=>w.stock[soilResource]+(w.tributeAltar?.items.find(x=>x.index===soilResource)?.count??0)>=30)
   assert.ok(w.tunnels[0].opened>0)
-  assert.ok(w.stock[soilResource]>=30)
+  assert.ok(w.stock[soilResource]+(w.tributeAltar?.items.find(x=>x.index===soilResource)?.count??0)>=30)
   assert.ok(w.workers.filter(worker=>worker.team===5).every(worker=>!worker.status.includes('굴착')))
   assert.ok(w.workers.filter(worker=>worker.team===8).every(worker=>!worker.status.includes('굴착')))
 })
@@ -107,7 +107,7 @@ test('only construction specialists build surface lodging and the first new lodg
   const w=createCampaignWorld(()=>.3)
   const builders=w.workers.filter(worker=>worker.team===8)
   for(const worker of builders)worker.team=null
-  w.stock[soilResource]=20;w.stock[4]=8
+  w.stock[soilResource]=50;w.stock[4]=8
   assert.ok(buildHousing(w,idAt(23,surface),0))
   advance(w,40)
   assert.equal(w.housing[0].progress,0)

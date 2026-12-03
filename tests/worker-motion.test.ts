@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {addMineOrder,addTunnel,cancelOrder,cellCenter,createCampaignWorld,idAt,miningSite,orePileCapacity,setOrderPaused,setOrderTarget,terrainFor,tick,workerToolWork,type World} from '../src/world.ts'
+import {ensureSmeltingOrganization,moveWorkers} from '../src/organization.ts'
+import {warehouseIngotCapacity} from '../src/warehouse.ts'
 import {balanceOreReserves} from '../src/ore-ground.ts'
-import {availableForgePlots,buildForge,forgeReady} from '../src/facilities.ts'
+import {availableForgePlots,buildForge,forgeReady,forgeSize,stoneRecipeType} from '../src/facilities.ts'
 import {workerPose} from '../src/worker-art.ts'
 
 const through=(world:World,seconds:number,until:()=>boolean)=>{
@@ -75,7 +77,7 @@ test('miners swing at reached ore and stop once the pile is full',()=>{
 
 test('construction starts motion only on site and stows the hammer on completion',()=>{
   const world=isolatedOre()
-  world.stock[6]=30;world.stock[4]=10
+  world.stock[6]=60;world.stock[4]=10
   assert.ok(buildForge(world,availableForgePlots(world)[0]))
   assert.ok(world.workers.every(w=>workerToolWork(w)===undefined))
   assert.ok(through(world,15,()=>world.workers.some(w=>workerToolWork(w)?.kind==='build')))
@@ -83,4 +85,44 @@ test('construction starts motion only on site and stows the hammer on completion
   assert.equal(builder.next,null)
   assert.ok(through(world,35,()=>forgeReady(world.forge!)))
   assert.equal(workerToolWork(builder),undefined)
+})
+
+test('only productive smelters work: travel, delivery wait, full stock and queue finish stow the tool',()=>{
+  const world=isolatedOre()
+  world.stock[6]=60;world.stock[4]=10
+  assert.ok(buildForge(world,availableForgePlots(world)[0]))
+  const forge=world.forge!
+  forge.progress=forgeSize(forge).seconds
+  ensureSmeltingOrganization(world)
+  const team=world.teams.find(t=>t.job==='smelt')!
+  assert.ok(moveWorkers(world,5,team.id,1))
+  const worker=world.workers.find(w=>w.team===team.id)!
+  const order={type:1,count:1,pending:1}
+  forge.queue.push(order)
+  tick(world,.05)
+  assert.equal(workerToolWork(worker),undefined)
+  assert.ok(through(world,15,()=>worker.status==='제련 자재 도착 대기'))
+  assert.equal(workerToolWork(worker),undefined)
+  order.pending=0
+  world.ingots[1]=warehouseIngotCapacity(world)[1]
+  tick(world,.05)
+  assert.equal(workerToolWork(worker),undefined)
+  assert.equal(forge.work,0)
+  world.ingots[1]=0
+  tick(world,.05)
+  const metal=workerToolWork(worker)
+  assert.equal(metal?.kind,'smelt')
+  assert.ok(metal?.kind==='smelt'&&metal.recipe==='metal')
+  const position=terrainFor(world).point(worker.at)
+  assert.notEqual(workerPose(.1,worker,position,position,metal).swing,workerPose(.25,worker,position,position,metal).swing)
+  forge.queue.push({type:stoneRecipeType,count:1})
+  forge.work=14.99
+  tick(world,.05)
+  assert.equal(world.ingots[1],1)
+  const hammer=workerToolWork(worker)
+  assert.ok(hammer?.kind==='smelt'&&hammer.recipe==='hammer')
+  forge.work=14.99
+  tick(world,.05)
+  assert.equal(forge.queue.length,0)
+  assert.equal(workerToolWork(worker),undefined)
 })

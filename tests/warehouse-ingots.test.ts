@@ -51,7 +51,7 @@ test('a full ingot bay pauses production without discarding work or consuming ex
   assert.equal(forgeOutputFull(w,w.forge.queue[0]),true)
   advanceSmelting(w,100)
   assert.equal(w.forge.work,.5)
-  w.stock[soilResource]=30
+  w.stock[soilResource]=60
   w.stock[4]=10
   assert.equal(upgradeWarehouse(w),true)
   assert.equal(forgeOutputFull(w,w.forge.queue[0]),false)

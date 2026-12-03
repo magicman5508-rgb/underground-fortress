@@ -43,3 +43,6 @@
 }
 
 .forge-build-options{display:grid;gap:6px;min-width:0}
+
+.forge-queue-cancel{min-height:36px;min-width:44px;padding:3px 6px;font-size:11px;color:#ffd2bd;background:#3f333d;border-color:#9f756d}
+.forge-queue-cancel:not(:disabled):hover{background:#593d44}

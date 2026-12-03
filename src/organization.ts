@@ -1,4 +1,4 @@
-import {hasRelic,pickaxeBonus} from './expedition.ts'
+import {hasRelic,pickaxeBonus,spendable} from './expedition.ts'
 import {recruit,type Profile} from './recruit.ts'
 import {surfaceCells,surfaceChoices,surfaceFits} from './facilities.ts'
 import {addWorker,cancelOrder,soilResource,xAt,yAt,idAt,columns,rows,surface,type World,type Worker,type Team,type Part,type Role} from './world.ts'
@@ -40,7 +40,7 @@ export function housingBuildCost(world:Pick<World,'specializedRoles'>,kind:numbe
 }
 export function canAffordHousing(world:World,kind:number){
   const cost=housingBuildCost(world,kind)
-  return !!cost&&!world.over&&world.stock[soilResource]>=cost.soil&&world.stock[4]>=cost.stone&&world.ingots[1]>=cost.iron
+  return !!cost&&!world.over&&spendable(world,soilResource)>=cost.soil&&world.stock[4]>=cost.stone&&spendable(world,1,true)>=cost.iron
 }
 
 export function founder(id:number):Officer{
@@ -81,7 +81,7 @@ export function dismiss(world:World,officer:Officer){
   return true
 }
 export function cardsMissing(world:World,count:BatchSize){
-  return world.ingots.map(amount=>Math.max(0,count-amount))
+  return world.ingots.map((_,i)=>Math.max(0,count-spendable(world,i,true)))
 }
 const cardNames=['서진','태오','하린','민재','예린','지후','수아','도윤','유나','지민','소율','준호']
 export function drawCards(world:World,count:BatchSize,random=Math.random){

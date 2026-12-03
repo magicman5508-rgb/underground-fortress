@@ -5,9 +5,9 @@ import {idleActivity,teamActivity,waitingTeamsFirst} from './team-activity.ts'
 import {MineMap} from './map.ts'
 import {addBoreOrder,assignMineOrder,addTunnel,cancelOrder,isDigOrder,setOrderPaused,setOrderTarget,columns,rows,createCampaignWorld,miningAccess,miningSite,tunnelAllowed,resources,takeOreDiscoveries,teamsForOrder,tick,xAt,yAt,surface,workerToolWork,type Order,type World} from './world.ts'
 import {options,rarities} from './recruit.ts'
-import {acknowledgeTributePopup,autoWorkerTools,buildAltar,craft,currentDay,hasRelic,ingotNames,legacyKey,materials,payTribute,relics,resurrect,setRelic,smelt,snapshot,roundDayLength,showTributePopup,timeRemaining,tributeReport,tributeRequirementText,tributeWarning,type Legacy,type TributeReport} from './expedition.ts'
+import {acknowledgeTributePopup,autoWorkerTools,buildAltar,craft,currentDay,hasRelic,ingotNames,legacyKey,materials,payTribute,relics,resurrect,setRelic,smelt,snapshot,roundDayLength,showTributePopup,spendable,timeRemaining,tributeReport,tributeRequirementText,tributeWarning,type Legacy,type TributeReport} from './expedition.ts'
 import {soilResource as buildingSoilResource} from './world.ts'
-import {availableForgePlots,buildForge,forgeConstructionWork,forgeUpgrade,upgradeForge,forgeLoad,forgeOutputFull,queueStone,soilPerStone,stoneRecipeAvailability,forgeReady,forgeSize,forgeSizes,forgeSupplyCounts,queueLimit,requiresForgeCrew,smeltingWorkers,supplyWorkers} from './facilities.ts'
+import {availableForgePlots,buildForge,cancelForgeOrder,type ForgeOrder,forgeConstructionWork,forgeLevel,forgeSpeed,forgeUpgrade,upgradeForge,forgeLoad,forgeOutputFull,queueStone,soilPerStone,stoneRecipeAvailability,forgeReady,forgeSize,forgeSizes,forgeSupplyCounts,queueLimit,requiresForgeCrew,smeltingWorkers,supplyWorkers} from './facilities.ts'
 import {backupKey,readBackup,readGame,writeRound} from './save.ts'
 import {management,pickDetail,pickTitle} from './management.ts'
 import './style.css'
@@ -22,7 +22,7 @@ import {pickaxePicture} from './forge-visual.ts'
 import './forge-visual.css'
 import {buildingPicture,type BuildingPicture} from './building-art.ts'
 import './building-cards.css'
-import {stockPercent,upgradeWarehouse,warehouseIngotSpace,warehouseFillColors,warehouseCapacity,warehouseCombinedCapacity,warehouseIngotCapacity,warehouseLevel,warehouseMaxLevel,warehouseStored,warehouseTarget,warehouseUpgradeCost} from './warehouse.ts'
+import {stockPercent,upgradeWarehouse,warehouseIngotSpace,warehouseFillColors,warehouseCapacity,warehouseCombinedCapacity,warehouseIngotCapacity,warehouseLevel,warehouseStored,warehouseTarget,warehouseUpgradeCost,buildUndergroundWarehouse,canAffordUndergroundWarehouse,undergroundWarehouseCost,undergroundWarehouseCount,undergroundWarehousePlots} from './warehouse.ts'
 
 const el=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T
 const bestKey='underground-fortress-best-v2'
@@ -42,7 +42,7 @@ function remember(entry:Legacy){
 }
 let speed=1, paused=false, notice=0
 let selectedDeposit:number|null=null
-type Placement={name:string;width:number;height:number;isForge:boolean;plots:number[];selected?:number;returnTo:()=>void;
+type Placement={name:string;width:number;height:number;isForge:boolean;underground?:true;plots:number[];selected?:number;returnTo:()=>void;
   affordable:()=>boolean;valid:(anchor:number)=>boolean;build:(anchor:number)=>boolean}
 let placement:Placement|undefined
 const panel=el<HTMLDialogElement>('panel')
@@ -80,7 +80,7 @@ const scene=new MineMap(()=>world,()=>{
     for(const team of teamsForOrder(world,'tunnel')) select.add(new Option(team.name,'t'+team.id))
   }
   el('confirm').hidden=!show
-},selectDeposit,anchor=>manage.housing(anchor),forge,anchor=>selectBuildingPlot(anchor),market,()=>paused)
+},selectDeposit,anchor=>manage.housing(anchor),forge,anchor=>selectBuildingPlot(anchor),market,()=>paused,expedition)
 new Phaser.Game({type:Phaser.AUTO,parent:'canvas',scene,scale:{mode:Phaser.Scale.RESIZE},render:{antialias:true,pixelArt:false},backgroundColor:'#9bb5bd',audio:{noAudio:true}})
 for(const mode of ['pan','dig','mine'] as const) el(mode==='mine'?'ore-mine':mode).onclick=()=>{
   leaveBuildingPlacement();scene.mode=mode;scene.clearDraft()
@@ -175,19 +175,19 @@ function market(){
       feedback('창고를 '+warehouseLevel(world)+'층으로 증축했습니다.')
     }else feedback('증축에 필요한 흙과 석재를 확인하세요.')
   },'primary'))
-  body.append(summary,grid,ingotGrid,upgrades)
+  body.append(summary,grid,ingotGrid,upgrades,button('지하 창고 건설',warehouseConstruction))
   refreshWarehouse()
 }
 function refreshWarehouse(){
   const summary=body.querySelector<HTMLElement>('.warehouse-usage')
   if(!summary)return
-  const level=warehouseLevel(world),signature=[level,world.tribute,world.over,...world.stock,...world.ingots].join('/')
+  const level=warehouseLevel(world),countUnderground=undergroundWarehouseCount(world),signature=[level,countUnderground,world.tribute,world.over,...world.stock,...world.ingots].join('/')
   if(summary.dataset.signature===signature)return
   summary.dataset.signature=signature
   const caps=[...warehouseCapacity(world),...warehouseIngotCapacity(world)]
   const amounts=[...world.stock,...world.ingots]
   const count=warehouseStored(world),total=warehouseCombinedCapacity(world)
-  summary.textContent='창고 '+level+'층 · '+count+' / '+total+'개 ('+stockPercent(count,total)+'%)'
+  summary.textContent='지상 '+level+'층'+(countUnderground?' · 지하 '+countUnderground+'곳':'')+' · '+count+' / '+total+'개 ('+stockPercent(count,total)+'%)'
   body.querySelectorAll<HTMLElement>('.warehouse-resource').forEach((row,i)=>{
     const value=amounts[i],cap=caps[i],target=warehouseTarget(cap)
     const percent=stockPercent(value,cap),state=value>cap?'한도 초과':value===cap?'가득 참':value>=target?'적정선 도달':value?'여유':'비어 있음'
@@ -198,8 +198,8 @@ function refreshWarehouse(){
   })
   const cost=warehouseUpgradeCost(world)
   const upgrade=body.querySelector<HTMLButtonElement>('.warehouse-upgrade button')!
-  const canAfford=Boolean(cost&&world.stock[buildingSoilResource]>=cost.soil&&world.stock[4]>=cost.stone)
-  body.querySelector('.warehouse-cost')!.textContent=cost?'위층 추가 시 기본 저장 한도의 50%가 더해져요. 필요: 흙 '+cost.soil+'개 · 석재 '+cost.stone+'개'+(canAfford?'':' · 재료 부족'):'최대 '+warehouseMaxLevel+'층까지 증축했어요.'
+  const canAfford=Boolean(cost&&spendable(world,buildingSoilResource)>=cost.soil&&world.stock[4]>=cost.stone)
+  body.querySelector('.warehouse-cost')!.textContent=cost?'위층 추가 시 기본 저장 한도의 50%가 더해져요. 필요: 흙 '+cost.soil+'개 · 석재 '+cost.stone+'개'+(canAfford?'':' · 재료 부족'):'더 증축할 수 없어요.'
   upgrade.textContent=cost?level+1+'층으로 증축':'최대 층수 도달'
   upgrade.disabled=world.over||!canAfford
 }
@@ -228,7 +228,7 @@ function buildChoiceGrid(kind:BuildingPicture,choices:BuildChoice[]){
       const copies:string[]=[]
       for(const {chip,item} of chips){
         const name=item.ingot?ingotNames[item.index]:resources[item.index]
-        const have=(item.ingot?world.ingots:world.stock)[item.index],missing=Math.max(0,item.amount-have)
+        const have=spendable(world,item.index,item.ingot),missing=Math.max(0,item.amount-have)
         if(missing)enough=false
         chip.classList.toggle('is-short',missing>0)
         chip.title=name+' '+item.amount+'개 필요 · '+have+'개 보유'+(missing?' · '+missing+'개 부족':'')
@@ -334,9 +334,9 @@ function forgeConstruction(){
     return
   }
   const plan=forgeUpgrade(world),current=make('div',undefined,'building-card building-current-card')
-  current.append(buildingPicture('forge',facility.kind??0),make('strong',forgeSize(facility).name+' · '+(plan?'현재':'최대')))
+  current.append(buildingPicture('forge',facility.kind??0),make('strong',forgeSize(facility).name+' Lv.'+forgeLevel(facility)))
   const cards=buildChoiceGrid('forge',plan?[{
-    name:plan.next.name+'로 확장',tier:plan.kind,
+    name:plan.level<=3?plan.next.name+'로 확장':'Lv.'+plan.level+'로 업그레이드',tier:plan.kind,
     cost:soilAndStone(plan.cost.soil,plan.cost.stone),
     available:()=>forgeUpgrade(world)?.anchor!==undefined&&forgeReady(facility),
     open:()=>{
@@ -350,25 +350,43 @@ function forgeConstruction(){
   body.append(cards.grid)
   if(plan?.anchor===undefined&&plan)body.append(make('p','4칸이 연속으로 비어 있는 지상 부지가 없어요.'))
   else if(plan?.relocates)body.append(make('p','제련소만 가까운 전용 부지로 옮겨요. 숙소와 생산 대기열은 그대로예요.'))
-  else if(plan)body.append(make('small','전용 부지에서 확장 · 공사 중 생산 일시정지'))
+  else if(plan)body.append(make('small',plan.level<=3?'전용 부지에서 확장 · 작업대 '+plan.next.crew+'개':'같은 부지에서 제작 속도 +'+Math.round((forgeSpeed(facility)-1)*100+15)+'% · 누적 보너스'))
   watchBuildCards(cards)
 }
 
 function warehouseConstruction(){
-  show('창고 증축')
+  show('창고 건설·증축')
   constructionActions({text:'재고 보기',open:market})
   const level=warehouseLevel(world),cost=warehouseUpgradeCost(world)
-  const cards=buildChoiceGrid('warehouse',cost?[{
-    name:(level+1)+'층 증축',tier:level,cost:soilAndStone(cost.soil,cost.stone),
-    open:()=>{if(upgradeWarehouse(world))commit(warehouseConstruction)},
-  }]:[])
+  const underground=undergroundWarehouseCost
+  const cards=buildChoiceGrid('warehouse',[
+    ...(cost?[{
+      name:'지상 '+(level+1)+'층 증축',tier:Math.min(4,level),cost:soilAndStone(cost.soil,cost.stone),
+      open:()=>{if(upgradeWarehouse(world))commit(warehouseConstruction)},
+    }]:[]),
+    {
+      name:'지하 창고',tier:0,cost:[...soilAndStone(underground.soil,underground.stone),{index:1,amount:underground.iron,ingot:true}],
+      available:()=>undergroundWarehousePlots(world).length>0,
+      open:startUndergroundWarehouse,
+    },
+  ])
   cards.grid.classList.add('building-warehouse-grid')
   const current=make('div',undefined,'building-card building-current-card')
-  current.append(buildingPicture('warehouse',level-1),make('strong',level+'층 · '+(cost?'현재':'최대')))
+  current.append(buildingPicture('warehouse',Math.min(4,level-1)),make('strong','지상 '+level+'층'))
   cards.grid.prepend(current)
-  body.append(cards.grid)
+  const note=make('small',undergroundWarehousePlots(world).length?'지하 창고: 완공 후 가까운 곳에 하차 · 기본 창고 1개만큼 정원 증가':'지하 창고: 입구와 연결된 지하 통로에 설치할 수 있어요.')
+  body.append(cards.grid,note)
   watchBuildCards(cards)
 }
+function startUndergroundWarehouse(){
+  startBuildingPlacement({
+    name:'지하 창고',width:1,height:1,isForge:false,underground:true,plots:undergroundWarehousePlots(world),
+    returnTo:warehouseConstruction,
+    affordable:()=>canAffordUndergroundWarehouse(world),valid:anchor=>undergroundWarehousePlots(world).includes(anchor),
+    build:anchor=>buildUndergroundWarehouse(world,anchor),
+  })
+}
+
 function leaveBuildingPlacement(){
   if(!placement)return
   placement=undefined
@@ -389,11 +407,11 @@ function selectBuildingPlot(anchor:number,center=false){
   const plan=placement
   if(!plan?.plots.includes(anchor))return
   plan.selected=anchor
-  scene.previewBuilding(plan.plots,anchor,plan.width,plan.height,plan.isForge,center)
+  scene.previewBuilding(plan.plots,anchor,plan.width,plan.height,plan.isForge,center,plan.underground)
   refreshBuildingPlacement()
 }
 function startBuildingPlacement(plan:Omit<Placement,'selected'>){
-  if(world.over||!plan.plots.length){feedback(plan.name+'를 놓을 지상 공간이 없습니다.');return}
+  if(world.over||!plan.plots.length){feedback(plan.name+'를 놓을 공간이 없습니다.');return}
   el('pan').click()
   selectDeposit(null)
   panel.close()
@@ -405,7 +423,7 @@ function startBuildingPlacement(plan:Omit<Placement,'selected'>){
   if(plan.isForge&&plan.plots.length===1){
     el('forge-place-heading').textContent=plan.name+' · 4칸 전용 부지'
     selectBuildingPlot(plan.plots[0],true)
-  }else scene.previewBuilding(plan.plots,undefined,plan.width,plan.height,plan.isForge,true)
+  }else scene.previewBuilding(plan.plots,undefined,plan.width,plan.height,plan.isForge,true,plan.underground)
   refreshBuildingPlacement()
   el('forge-place-status').focus({preventScroll:true})
 }
@@ -414,7 +432,7 @@ function startForgePlacement(kind:number,returnTo=forge){
   if(!type)return
   startBuildingPlacement({
     name:type.name,width:type.width,height:type.height,isForge:true,plots:availableForgePlots(world,kind),returnTo,
-    affordable:()=>world.stock[buildingSoilResource]>=type.cost.soil&&world.stock[4]>=type.cost.stone,
+    affordable:()=>spendable(world,buildingSoilResource)>=type.cost.soil&&world.stock[4]>=type.cost.stone,
     valid:anchor=>availableForgePlots(world,kind).includes(anchor),build:anchor=>buildForge(world,anchor,kind),
   })
 }
@@ -440,6 +458,13 @@ el('forge-place-apply').onclick=()=>{
   }else message('설치 위치와 건설 자재를 확인하세요.')
 }
 function forge(){
+  const cancel=(order:ForgeOrder,label:string)=>{
+    if(!confirm(label+' '+order.count+'개 제작을 취소하고 남은 재료를 돌려받을까요?'))return
+    if(cancelForgeOrder(world,order)){
+      commit(forge)
+      feedback('제작을 취소하고 예약 재료를 창고에 돌려놓았어요.')
+    }
+  }
   show('제련소와 대장간')
   const surfaceForge=world.rulesVersion===2
   const facility=world.forge
@@ -496,7 +521,7 @@ function forge(){
     updates.push(()=>{
       setText(oreCount,String(world.stock[i]))
       setText(ingotCount,String(world.ingots[i]))
-      const disabled=(count:number)=>world.over||world.stock[i]<count||world.stock[3]<count||(surfaceForge?!!facility&&forgeLoad(facility)+count>queueLimit:warehouseIngotSpace(world,i)<count)
+      const disabled=(count:number)=>world.over||spendable(world,i)<count||spendable(world,3)<count||(surfaceForge?!!facility&&forgeLoad(facility)+count>queueLimit:warehouseIngotSpace(world,i)<count)
       if(one)one.disabled=disabled(1)
       if(five)five.disabled=disabled(5)
     })
@@ -522,8 +547,12 @@ function forge(){
     return
   }
   if(surfaceForge&&facility&&!forgeReady(facility)){
-    const progress=make('p')
-    body.append(make('h3',forgeSize(facility).name+' · 최대 '+forgeSize(facility).crew+'명'),progress)
+    const progress=make('p'),queue=forgeQueueView(cancel)
+    body.append(make('h3',forgeSize(facility).name+' Lv.'+forgeLevel(facility)+' · 최대 '+forgeSize(facility).crew+'명'),progress)
+    if(facility.upgrading){
+      body.append(queue.section)
+      queue.update(facility,{workers:0,onSite:0,couriers:0,inTransit:0,staffed:true,over:world.over,upgrading:true})
+    }
     const refresh=()=>{
       if(!progress.isConnected||!panel.open)return
       if(forgeReady(facility)){forge();return}
@@ -536,7 +565,7 @@ function forge(){
     return
   }
   if(surfaceForge&&facility){
-    if(forgeUpgrade(world))body.append(button('제련소 업그레이드',forgeConstruction))
+    if(forgeUpgrade(world))body.append(button('제련소 Lv.'+forgeLevel(facility)+' 업그레이드',forgeConstruction))
     const recipe=make('section',undefined,'forge-stock-card forge-stone-card')
     const equation=make('div',undefined,'forge-stone-equation')
     equation.setAttribute('aria-label','흙 '+soilPerStone+'개를 석재 1개로 가공')
@@ -561,7 +590,7 @@ function forge(){
       bulk.disabled=world.over||max<5
     })
   }
-  const queue=surfaceForge&&facility?forgeQueueView():null
+  const queue=surfaceForge&&facility?forgeQueueView(cancel):null
   if(queue)body.append(queue.section)
   body.append(notice)
   const crew=surfaceForge&&facility&&requiresForgeCrew(world)?make('p'):null
@@ -580,7 +609,7 @@ function forge(){
       const workers=crew?smeltingWorkers(world):[]
       const onSite=workers.filter(worker=>['제련 중','제련 예약 대기','제련 자재 도착 대기','주괴 보관 칸 가득 참 · 입고 대기','창고 부족 · 석재 입고 대기'].includes(worker.status))
       const capacity=forgeSize(facility).crew
-      if(crew)setText(crew,'제련소 근무 '+Math.min(capacity,onSite.length)+' / '+capacity+'명 · 제련팀 배치 '+workers.length+'명')
+      if(crew)setText(crew,'제련소 근무 '+Math.min(capacity,onSite.length)+' / '+capacity+'명 · 제련팀 배치 '+workers.length+'명 · 제작 '+Math.round(forgeSpeed(facility)*100)+'%')
       const couriers=supply?supplyWorkers(world).length:0
       const cargo=forgeSupplyCounts(world)
       if(supply)setText(supply,'제련보급팀 '+couriers+'명 · 창고 대기 '+cargo.waiting+'묶음 · 운반 중 '+cargo.inTransit+'묶음 · 도착 '+cargo.delivered+'묶음')
@@ -610,7 +639,7 @@ function forge(){
     },'forge-recipe-cost')
     cost.append(material.ore<3?ingotIcon(material.ore):resourceIcon(material.ore),make('b',String(material.cost)))
     updates.push(()=>{
-      const available=(material.ore<3?world.ingots:world.stock)[material.ore]
+      const available=spendable(world,material.ore,material.ore<3)
       const short=available<material.cost
       const caption=material.name+' 곡괭이 '+(surfaceForge?'제작 예약':'제작')+' · '+label+' '+material.cost+'개'+(short?' · '+(material.cost-available)+'개 부족':'')
       cost.disabled=world.over||short||(surfaceForge&&(!facility||forgeLoad(facility)>=queueLimit))
@@ -662,11 +691,19 @@ function legacyCard(entry:Legacy){
   card.append(make('small','재훈련 '+entry.profile.attempts+'회'+(entry.profile.slot===null?'':' · 슬롯 '+(entry.profile.slot+1))))
   return card
 }
+function tributeResourceIcon(name:string){
+  const ingot=ingotNames.indexOf(name),raw=resources.indexOf(name)
+  return ingot>=0?ingotIcon(ingot):raw>=0?resourceIcon(raw):null
+}
 function tributeDetails(report:TributeReport){
   const details=make('div',undefined,'group')
   for(const item of report.resources){
     const row=make('div',undefined,'perk')
-    row.append(make('span',item.name+' · 필요 '+item.required+'개 · 창고 '+item.available+'개'))
+    const title=make('span',undefined,'tribute-material')
+    const icon=tributeResourceIcon(item.name)
+    if(icon)title.append(icon)
+    title.append(make('span',item.name+' · 필요 '+item.required+'개 · 창고 '+(item.available-(item.staged??0))+'개'+(item.staged?' · 제단 '+item.staged+'개':'')))
+    row.append(title)
     row.append(item.missing?make('strong','부족 '+item.missing+'개'):make('small','충족'))
     details.append(row)
   }
@@ -683,7 +720,7 @@ function tributeWarningCopy(warning:TributeReport|null){
   const missing=warning.resources.filter(item=>item.missing>0)
   return '마감까지 하루 이내 · '+(missing.length
     ?'부족: '+missing.map(item=>item.name+' '+item.missing+'개').join(' · ')
-    :'창고 재고 충분 · 마감 시 자동 납부')
+    :'공물 확보 · 마감 시 자동 납부')
 }
 function dismissTributeNotice(){
   if(acknowledgeTributePopup(world))persist()
@@ -727,7 +764,7 @@ function expedition(){
     commit(expedition);feedback('공물을 납부했습니다.')
   },'primary'))
   row.append(button('새로고침',expedition))
-  body.append(row,make('small','마감에 창고 재고를 확인해 자동 납부합니다. 현장 적치나 운반 중인 자원은 제외됩니다. 1배속에서 하루는 '+roundDayLength(world)+'초입니다.'))
+  body.append(row,make('small','공물은 창고에서 먼저 따로 떼고, 운반팀이 제단에 쌓습니다. 마감에는 제단과 창고의 공물을 자동 납부합니다. 현장 적치물은 제외됩니다. 1배속에서 하루는 '+roundDayLength(world)+'초입니다.'))
   body.append(make('h3','탐사 기록'))
   body.append(make('small','입구 주변 150px는 흙 지대입니다. 철은 입구 아래, 석탄은 왼쪽 아래, 구리와 금은 더 오른쪽 깊은 지층을 탐사하세요.'))
   if(hasRelic(world,2)){
@@ -1291,7 +1328,19 @@ function hud(){
   const summary=el('tribute-cost-summary')
   if(!world.over){
     const cost=tributeRequirementText(report)
-    if(summary.textContent!==cost)summary.textContent=cost
+    if(summary.dataset.cost!==cost){
+      summary.dataset.cost=cost
+      summary.replaceChildren(...report.resources.map(item=>{
+        const chip=make('span',undefined,'tribute-material')
+        chip.setAttribute('role','img')
+        chip.setAttribute('aria-label',item.name+' '+item.required+'개')
+        chip.title=item.name
+        const icon=tributeResourceIcon(item.name)
+        if(icon)chip.append(icon)
+        chip.append(make('b',String(item.required)))
+        return chip
+      }))
+    }
   }
   summary.hidden=world.over
   const warning=tributeWarning(world)

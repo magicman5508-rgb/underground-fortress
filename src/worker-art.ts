@@ -25,7 +25,7 @@ const uniforms={
 }
 const outline=0x24222c
 
-function drawTool(g:Phaser.GameObjects.Graphics,role:Profession,x:number,y:number,angle:number,facing:number){
+function drawTool(g:Phaser.GameObjects.Graphics,role:ToolRole,x:number,y:number,angle:number,facing:number){
   const dx=Math.cos(angle),dy=Math.sin(angle)
   const tipX=x+dx*12,tipY=y+dy*12
   const points=(shape:ReadonlyArray<readonly [number,number]>)=>shape.map(([forward,side])=>({
@@ -43,6 +43,11 @@ function drawTool(g:Phaser.GameObjects.Graphics,role:Profession,x:number,y:numbe
     const pick=points([[-4,-7],[1,-5],[2,0],[1,5],[-4,7],[-1,3],[-1,-3]])
     g.fillStyle(0xe4f1ff).fillPoints(pick,true)
     g.lineStyle(1.2,0x303e5a).strokePoints(pick,true)
+  }else if(role==='smelt'){
+    // Hot-metal tongs with two distinct jaws and a glowing tip.
+    const jaw=points([[-2,-2],[7,-4],[8,-1],[3,0],[8,1],[7,4],[-2,2]])
+    g.fillStyle(0xffd196).fillPoints(jaw,true)
+    g.lineStyle(1.2,0x5e3b37).strokePoints(jaw,true)
   }else if(role==='build'){
     // The hammer is deliberately a broad square-ended silhouette.
     const hammer=points([[-2,-6],[3,-6],[3,6],[-2,6]])
@@ -93,9 +98,9 @@ export const workerAtlas='fortress-worker-art'
 const atlasOriginY=28
 const atlasWidth=48, atlasHeight=42, atlasColumns=10, artScale=2
 const atlasOrigin={body:atlasOriginY,tool:atlasHeight/2,cargo:atlasOriginY}
-const tools=['mine','dig','build'] as const
+const tools=['mine','dig','build','smelt'] as const
 type ToolRole=typeof tools[number]
-const holdsTool=(role:Profession):role is ToolRole=>role==='mine'||role==='dig'||role==='build'
+const holdsTool=(role:Profession):role is ToolRole=>role==='mine'||role==='dig'||role==='build'||role==='smelt'
 const professions=Object.keys(uniforms) as Profession[]
 const orientations=[-1,1] as const
 const bodyFrame=(role:Profession,facing:number,stride:number)=>'body/'+role+'/'+facing+'/'+stride
@@ -136,6 +141,17 @@ export function createWorkerActor(scene:Phaser.Scene,layer:Phaser.GameObjects.Co
   return {view,body,tool,cargo}
 }
 
+export function forgeMotion(time:number,id:number,recipe:'metal'|'hammer'){
+  const phase=(time*(recipe==='hammer'?1.9:1.5)+id*.173)%1
+  if(recipe==='metal'){
+    const lift=(1-Math.cos(phase*Math.PI*2))/2
+    return {angle:.12-lift*1.18,flash:phase>.70&&phase<.82?(phase-.70)/.12:undefined}
+  }
+  // Lift deliberately, swing down quickly, then hold the strike for a beat.
+  const lift=phase<.62?phase/.62:phase<.81?(1-(phase-.62)/.19)**2:0
+  return {angle:.63-lift*2.2,flash:phase>=.81&&phase<.96?(phase-.81)/.15:undefined}
+}
+
 export function workerPose(time:number,worker:Pick<Worker,'at'|'next'|'id'>,at:Point,to:Point,work?:ReturnType<typeof workerToolWork>){
   const walking=worker.next!==null&&worker.next!==worker.at
   const active=walking?undefined:work
@@ -143,11 +159,11 @@ export function workerPose(time:number,worker:Pick<Worker,'at'|'next'|'id'>,at:P
   return {
     stride:walking?Math.sin(time*14+worker.id)*4:0,
     facing:(aim?.x??to.x)<at.x?-1:1,
-    swing:active?(aim?Math.atan2(aim.y-at.y,aim.x-at.x):-.75)+Math.sin(time*12)*.65:undefined,
+    swing:active?.kind==='smelt'?forgeMotion(time,worker.id,active.recipe).angle:active?(aim?Math.atan2(aim.y-at.y,aim.x-at.x):-.75)+Math.sin(time*12)*.65:undefined,
   }
 }
 
-export function updateWorkerActor(actor:WorkerActor,role:Profession,x:number,y:number,stride:number,facing:number,toolAngle?:number,cargo?:number){
+export function updateWorkerActor(actor:WorkerActor,role:Profession,x:number,y:number,stride:number,facing:number,toolAngle?:number,cargo?:number,forgeHammer=false){
   actor.view.setVisible(true).setPosition(x,y)
   const bodyName=bodyFrame(role,facing,Math.round(stride))
   if(actor.body.frame.name!==bodyName)actor.body.setFrame(bodyName)
@@ -155,7 +171,7 @@ export function updateWorkerActor(actor:WorkerActor,role:Profession,x:number,y:n
   if(holdsTool(role)){
     // A carried tool points down; only actual work raises and swings it.
     const idleAngle=facing===1?.73:Math.PI-.73
-    const toolName=toolFrame(role,facing)
+    const toolName=toolFrame(role==='smelt'&&forgeHammer?'build':role,facing)
     if(actor.tool.frame.name!==toolName)actor.tool.setFrame(toolName)
     actor.tool.setPosition(facing*4,toolAngle===undefined?-14:-12).setRotation(toolAngle??idleAngle)
   }
