@@ -56,6 +56,21 @@ export const forgeLoad=(forge:Forge)=>forge.queue.reduce((total,order)=>total+or
 export const forgeOrderReady=(order:ForgeOrder)=>order.count>(order.pending??0)
 export const forgeOutputFull=(world:World,order:ForgeOrder)=>warehouseIngotSpace(world,order.type)===0
 
+export const forgeProgressPercent=(work:number)=>Math.min(99,Math.max(0,Math.floor(100*work/ingotSeconds)))
+const forgeStationStatuses=new Set(['제련 중','제련 예약 대기','제련 자재 도착 대기','주괴 보관 칸 가득 참 · 입고 대기'])
+type ForgeMapState='working'|'materials'|'crew'|'storage'|'paused'
+
+/** Read the head of the actual queue; never infer production from inventory. */
+export function forgeMapActivity(world:World,paused=false):{type:number;percent:number;state:ForgeMapState}|undefined{
+  const forge=world.forge,order=forge?.queue[0]
+  if(!forge||!order||world.over||!forgeReady(forge))return
+  const percent=forgeProgressPercent(forge.work)
+  const state=paused?'paused':forgeOutputFull(world,order)?'storage':!forgeOrderReady(order)?'materials':
+    requiresForgeCrew(world)&&!world.workers.some(worker=>worker.next===null&&forgeStationStatuses.has(worker.status)
+      &&teamJob(world,world.teams.find(team=>team.id===worker.team))==='smelt')?'crew':'working'
+  return {type:order.type,percent,state}
+}
+
 export function forgeSupplyCounts(world:World){
   const forge=world.forge
   const pending=forge?.queue.reduce((total,order)=>total+(order.pending??0),0)??0

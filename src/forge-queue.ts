@@ -1,5 +1,5 @@
 import {ingotNames} from './expedition.ts'
-import {forgeLoad,forgeOrderReady,ingotSeconds,queueLimit,type Forge,type ForgeOrder} from './facilities.ts'
+import {forgeLoad,forgeOrderReady,forgeProgressPercent,queueLimit,type Forge,type ForgeOrder} from './facilities.ts'
 
 type QueueStatus={workers:number;onSite:number;couriers:number;inTransit:number;staffed:boolean;over:boolean;storageFull?:boolean}
 export function forgeQueueStatus(forge:Forge,status:QueueStatus){
@@ -12,7 +12,7 @@ export function forgeQueueStatus(forge:Forge,status:QueueStatus){
   return '제련 중'
 }
 
-export const forgeQueueProgress=(work:number)=>Math.min(99,Math.max(0,Math.floor(100*work/ingotSeconds)))
+export const forgeQueueProgress=forgeProgressPercent
 const text=(target:HTMLElement,value:string)=>{
   if(target.textContent!==value)target.textContent=value
 }

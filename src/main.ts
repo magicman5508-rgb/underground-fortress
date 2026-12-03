@@ -80,7 +80,7 @@ const scene=new MineMap(()=>world,()=>{
     for(const team of teamsForOrder(world,'tunnel')) select.add(new Option(team.name,'t'+team.id))
   }
   el('confirm').hidden=!show
-},selectDeposit,anchor=>manage.housing(anchor),forge,anchor=>selectBuildingPlot(anchor),market)
+},selectDeposit,anchor=>manage.housing(anchor),forge,anchor=>selectBuildingPlot(anchor),market,()=>paused)
 new Phaser.Game({type:Phaser.AUTO,parent:'canvas',scene,scale:{mode:Phaser.Scale.RESIZE},render:{antialias:true,pixelArt:false},backgroundColor:'#9bb5bd',audio:{noAudio:true}})
 for(const mode of ['pan','dig','mine'] as const) el(mode==='mine'?'ore-mine':mode).onclick=()=>{
   leaveBuildingPlacement();scene.mode=mode;scene.clearDraft()
@@ -986,7 +986,7 @@ function startNewRound(){
   persist()
   message('이전 회차를 백업하고 새 회차를 시작했습니다.')
 }
-el('org').onclick=manage.org;el('market').onclick=market;el('forge').onclick=forge
+el('org').onclick=manage.org;el('market').onclick=market;el('forge').onclick=forge;el('recruit').onclick=()=>manage.recruitment()
 el('expedition').onclick=expedition
 el('work').onclick=()=>workOrders()
 el('construction').onclick=construction
