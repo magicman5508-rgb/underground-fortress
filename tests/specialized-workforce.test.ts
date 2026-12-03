@@ -1,0 +1,113 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {addBoreOrder,addMineOrder,addRoom,addTunnel,cellCenter,createCampaignWorld,createWorld,idAt,isDigOrder,setOrderTarget,soilResource,teamsForOrder,terrainFor,tick,type World} from '../src/world.ts'
+import {addTeam,buildHousing,changeTeamJob,housingCapacity,housingOccupancy,housingReady,teamSize} from '../src/organization.ts'
+import {availableForgePlots} from '../src/facilities.ts'
+import {balanceOreReserves,oreGround} from '../src/ore-ground.ts'
+import {readGame} from '../src/save.ts'
+
+const advance=(w:World,max:number,done=()=>false)=>{
+  for(let i=0;i<max*20&&!done();i++)tick(w,.05)
+}
+const tunnel=[cellCenter(idAt(19,5)),cellCenter(idAt(19,12))]
+const openingSoil=[[0,0],[-6,62],[-13,87],[16,108],[55,105],[84,103],[102,85]]
+  .map(([x,y])=>({x:tunnel[0].x+x,y:tunnel[0].y+y}))
+
+test('new campaigns start with two workers per specialist part and existing rounds retain their rosters',()=>{
+  const w=createCampaignWorld(()=>.3)
+  assert.deepEqual(w.parts.map(part=>part.role),['mine','dig','haul','build'])
+  assert.deepEqual(w.teams.map(team=>teamSize(w,team.id)),[2,2,2,2])
+  assert.equal(new Set(w.workers.map(worker=>worker.at)).size,8)
+  assert.ok(w.workers.every(worker=>terrainFor(w).open[worker.at]))
+  assert.equal(w.workers.length,housingCapacity(w))
+  assert.equal(housingCapacity(w),8)
+  assert.equal(w.officers.length,1)
+  assert.equal(new Set([...w.parts,...w.teams,...w.workers,...w.officers].map(x=>x.id)).size,17)
+  assert.equal(addTeam(w,1,'mixed'),undefined)
+  assert.equal(addTeam(w,1,'dig'),undefined)
+  assert.equal(changeTeamJob(w,w.teams[0],'dig'),false)
+  const old=createWorld(()=>.3,2)
+  assert.deepEqual(readGame({getItem:()=>JSON.stringify(old)}).world,old)
+  assert.equal(housingCapacity(old),4)
+  assert.equal(old.teams[0].job,'mixed')
+  assert.ok(addTunnel(old,openingSoil,'t3'))
+  const saved=readGame({getItem:()=>JSON.stringify(w)}).world!
+  assert.equal(saved.specializedRoles,true)
+  assert.equal(housingCapacity(saved),8)
+})
+
+test('tunnel and room orders reject non-digging teams and only diggers excavate even on an all-team order',()=>{
+  const w=createCampaignWorld(()=>.3)
+  assert.deepEqual(teamsForOrder(w,'tunnel').map(t=>t.id),[6])
+  assert.equal(addTunnel(w,openingSoil,'t5'),false)
+  assert.equal(addRoom(w,[idAt(19,6)],'t8'),false)
+  assert.ok(addTunnel(w,openingSoil,'all'))
+  assert.equal(setOrderTarget(w,w.orders[0].id,'t5'),false)
+  const diggers=w.workers.filter(worker=>worker.team===6)
+  for(const worker of diggers)worker.team=null
+  advance(w,16)
+  assert.equal(w.tunnels[0].opened,0)
+  for(const worker of diggers)worker.team=6
+  advance(w,130,()=>w.stock[soilResource]>=30)
+  assert.ok(w.tunnels[0].opened>0)
+  assert.ok(w.stock[soilResource]>=30)
+  assert.ok(w.workers.filter(worker=>worker.team===5).every(worker=>!worker.status.includes('굴착')))
+  assert.ok(w.workers.filter(worker=>worker.team===8).every(worker=>!worker.status.includes('굴착')))
+})
+
+test('when a digger finds ore, only mining crews remove it and the same tunnel crew can continue',()=>{
+  const w=structuredClone(createCampaignWorld(()=>.35))
+  for(const cell of w.cells)cell.vein=null
+  const anchor=idAt(19,8)
+  w.cells[anchor].vein=0
+  w.veins=[{id:0,ore:1,size:1,initial:0,remaining:0,discovered:false,anchor}]
+  w.oreBaseline=[1]
+  balanceOreReserves(w,terrainFor(w))
+  assert.ok(addTunnel(w,tunnel,'t6'))
+  advance(w,100,()=>w.veins[0].discovered)
+  const order=w.orders.find(isDigOrder)!
+  assert.ok(order.waiting)
+  assert.equal(addMineOrder(w,0,'t6'),false)
+  assert.deepEqual(teamsForOrder(w,'mine',1).map(t=>t.id),[5])
+  assert.ok(addBoreOrder(w,order.id))
+  assert.equal(w.orders.find(o=>o.kind==='bore')?.target,'all')
+  assert.equal(setOrderTarget(w,order.id,'t6'),true)
+  assert.equal(w.orders.find(o=>o.kind==='bore')?.target,'all')
+  const opened=w.tunnels[0].opened
+  const miners=w.workers.filter(worker=>worker.team===5)
+  for(const worker of miners)worker.team=null
+  const remain=w.veins[0].remaining
+  advance(w,55)
+  assert.equal(w.veins[0].remaining,remain)
+  assert.equal(w.tunnels[0].opened,opened)
+  for(const worker of miners)worker.team=5
+  advance(w,70,()=>w.veins[0].remaining<remain)
+  assert.ok(w.veins[0].remaining<remain)
+  assert.equal(w.tunnels[0].opened,opened)
+  assert.ok(w.workers.some(worker=>worker.team===5&&worker.status.includes('채굴')))
+  // Simulate near exhaustion of the blocking material so the handoff can
+  // be exercised without a long 100-unit production simulation.
+  const tiles=oreGround(w,terrainFor(w)).veins[0]
+  for(const tile of tiles)w.oreMined[tile]=99
+  w.veins[0].remaining=tiles.length
+  advance(w,170,()=>w.tunnels[0].opened>opened+6)
+  assert.ok(w.tunnels[0].opened>opened+6)
+  assert.equal(order.waiting,false)
+  assert.ok(w.workers.some(worker=>worker.team===6&&worker.status.includes('굴착')))
+
+})
+
+test('only construction specialists build surface lodging and the first new lodging starts unoccupied',()=>{
+  const w=createCampaignWorld(()=>.3)
+  const builders=w.workers.filter(worker=>worker.team===8)
+  for(const worker of builders)worker.team=null
+  w.stock[soilResource]=20;w.stock[4]=8
+  assert.ok(buildHousing(w,availableForgePlots(w)[0],0))
+  advance(w,40)
+  assert.equal(w.housing[0].progress,0)
+  for(const worker of builders)worker.team=8
+  advance(w,65,()=>housingReady(w.housing[0]))
+  assert.ok(housingReady(w.housing[0]))
+  assert.equal(housingCapacity(w),12)
+  assert.equal(housingOccupancy(w,w.housing[0].id),0)
+})

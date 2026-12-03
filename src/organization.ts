@@ -90,7 +90,7 @@ export function discardCards(world:World,ids:number[]){
   return count!==world.cards.length
 }
 
-export const jobsFor=(role:string):Job[]=>role==='haul'?['haul']:role==='build'?['build']:role==='dig'?['dig']:['mixed','dig','mine','iron','copper','gold','coal','build']
+export const jobsFor=(role:string,specialized=false):Job[]=>role==='haul'?['haul']:role==='build'?['build']:role==='dig'?['dig']:specialized?['mine','iron','copper','gold','coal']:['mixed','dig','mine','iron','copper','gold','coal','build']
 export const partPresets:Record<Role,string>={mine:'광산',dig:'터널굴착',haul:'운반',build:'건설'}
 export const teamPresets:Record<Job,string>={mixed:'종합작업',dig:'터널굴착',mine:'일반채굴',iron:'철광채굴',
   copper:'구리광채굴',gold:'금광채굴',coal:'석탄채굴',haul:'운반',build:'시설건설'}
@@ -123,21 +123,33 @@ export function addPart(world:World,role:Role){
 }
 export function addTeam(world:World,partId:number,job:Job){
   const part=world.parts.find(p=>p.id===partId)
-  if(world.over||!part||!jobsFor(part.role).includes(job))return undefined
+  if(world.over||!part||!jobsFor(part.role,world.specializedRoles).includes(job))return undefined
   const team:Team={id:world.serial++,part:partId,name:nextTeamName(world,job),job}
   world.teams.push(team)
   return team
 }
 export function changeTeamJob(world:World,team:Team,job:Job){
   const part=world.parts.find(p=>p.id===team.part)
-  if(world.over||!world.teams.includes(team)||!part||!jobsFor(part.role).includes(job)||teamJob(world,team)===job)return false
+  if(world.over||!world.teams.includes(team)||!part||!jobsFor(part.role,world.specializedRoles).includes(job)||teamJob(world,team)===job)return false
   team.name=nextTeamName(world,job)
   team.job=job
   return true
 }
 export function teamJob(world:World,team:Team|undefined):Job|undefined{
   const part=world.parts.find(p=>p.id===team?.part)
-  return !part?undefined:team?.job??jobsFor(part.role)[0]
+  return !part?undefined:team?.job??jobsFor(part.role,world.specializedRoles)[0]
+}
+export function teamCanDig(world:World,team:Team|undefined){
+  const job=teamJob(world,team)
+  if(world.specializedRoles)return job==='dig'&&world.parts.some(part=>part.id===team?.part&&part.role==='dig')
+  return job==='mixed'||job==='dig'
+}
+export function teamCanMine(world:World,team:Team|undefined,ore?:number){
+  if(world.specializedRoles&&!world.parts.some(part=>part.id===team?.part&&part.role==='mine'))return false
+  const job=teamJob(world,team)
+  if(job==='mixed'||job==='mine')return true
+  const specialty=job===undefined?undefined:oreJobs[job]
+  return specialty!==undefined&&(ore===undefined||specialty===ore)
 }
 export function teamSize(world:World,id:number|null){
   return world.workers.filter(w=>w.team===id).length
@@ -170,7 +182,8 @@ export function removePart(world:World,id:number){
   world.parts=world.parts.filter(p=>p.id!==id)
   return true
 }
-export const housingCapacity=(world:World)=>4+world.housing.reduce((total,h)=>total+(housingReady(h)?housingTypes[h.kind].beds:0),0)
+export const baseHousingCapacity=(world:World)=>world.specializedRoles?8:4
+export const housingCapacity=(world:World)=>baseHousingCapacity(world)+world.housing.reduce((total,h)=>total+(housingReady(h)?housingTypes[h.kind].beds:0),0)
 export const housingReady=(h:Housing)=>h.progress>=housingTypes[h.kind].seconds
 export function housingCells(anchor:number,kind:number){
   const type=housingTypes[kind]
@@ -200,7 +213,7 @@ export function removeHousing(world:World,id:number){
   return true
 }
 export function housingOccupancy(world:World,id:number){
-  let remaining=Math.max(0,world.workers.length-4)
+  let remaining=Math.max(0,world.workers.length-baseHousingCapacity(world))
   for(const housing of world.housing){
     const taken=housingReady(housing)?Math.min(remaining,housingTypes[housing.kind].beds):0
     if(housing.id===id)return taken

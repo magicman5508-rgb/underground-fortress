@@ -56,6 +56,27 @@ function collectible(card:Pick<Officer,'id'|'name'|'profile'>,role:string,varian
   return frame
 }
 
+function organizationSlot(role:string,officer?:Officer){
+  const card=node('span',undefined,'org-slot'+(officer?' org-slot-filled':' org-slot-empty'))
+  const details=node('span',undefined,'org-slot-text')
+  const identity=node('span',undefined,'org-slot-identity')
+  details.append(node('small',role,'org-slot-role'))
+  identity.append(node('strong',officer?.name??'공석','org-slot-name'))
+  if(officer){
+    const tier=rarities[officer.profile.rarity]
+    card.style.setProperty('--guild-rarity',tier.color)
+    card.append(officerPortrait(officer.id))
+    identity.append(node('span',tier.name,'org-slot-tier'))
+  }else{
+    const empty=node('span',undefined,'org-empty-portrait')
+    empty.setAttribute('aria-hidden','true')
+    card.append(empty)
+  }
+  details.append(identity)
+  card.append(details)
+  return card
+}
+
 function profileView(profile:Profile){
   const list=node('div',undefined,'option-list')
   const tier=rarities[profile.rarity]
@@ -77,7 +98,7 @@ function profileView(profile:Profile){
 
 export function management(api:{
   world:()=>World;body:HTMLElement;show:(title:string)=>void;commit:(render:()=>void)=>void;
-  feedback:(text:string)=>void;remember:(entry:Legacy)=>boolean;
+  feedback:(text:string)=>void;remember:(entry:Legacy)=>boolean;placeHousing:(kind:number)=>void;
 }){
   const {body,show,commit,feedback,remember}=api
   const world=api.world
@@ -106,9 +127,7 @@ export function management(api:{
       item.append(node('span',label),node('strong',value))
       return item
     }
-    const leader=officerAt(w,'leader')
-    const lead=stat('총괄 리더',leader?.name??'공석')
-    if(leader)lead.append(node('small',rarities[leader.profile.rarity].name))
+    const lead=organizationSlot('총괄 리더',officerAt(w,'leader'))
     counts.append(stat('일반 인부 / 정원',w.workers.length+' / '+housingCapacity(w)+'명'),stat('배치',w.workers.length-unassigned+'명'),
       stat('미배치',unassigned+'명',unassigned?'org-unassigned':''),lead)
     const navigation=node('div',undefined,'org-nav')
@@ -193,10 +212,10 @@ export function management(api:{
       const header=node('div',undefined,'org-part-head')
       const title=node('div',undefined,'org-title')
       const partLeader=officerAt(w,`part:${part.id}`)
-      title.append(node('h3',part.name),node('small','파트장 · '+displayName(partLeader)))
+      title.append(node('h3',part.name))
       const countArea=node('div',undefined,'org-part-count')
       countArea.append(node('strong',total+'명'),node('small',teams.length+'팀'))
-      header.append(title,countArea)
+      header.append(title,organizationSlot('파트장',partLeader),countArea)
       const groups=teams.map(team=>({team,effects:shownTeamEffects(w,team)}))
       type Effect=ReturnType<typeof shownTeamEffects>[number]
       function renderEffects(effects:(Effect&{teamName?:string})[],summary:boolean){
@@ -220,17 +239,17 @@ export function management(api:{
       const group=node('div',undefined,'org-teams')
       if(!teams.length)group.append(node('p','등록된 팀 없음','org-empty'))
       for(const {team,effects} of groups){
-        const members=teamSize(w,team.id),jobId=teamJob(w,team)??jobsFor(part.role)[0]
+        const members=teamSize(w,team.id),jobId=teamJob(w,team)??jobsFor(part.role,w.specializedRoles)[0]
         const leader=officerAt(w,`team:${team.id}`)
         const {detail,header}=disclosure('',openedTeams.has(team.id),open=>open?openedTeams.add(team.id):openedTeams.delete(team.id),'org-team')
         const title=node('span',undefined,'org-team-title')
         title.append(node('strong',team.name),node('small',jobNames[jobId]))
         const teamInfo=node('span',undefined,'org-team-info')
-        teamInfo.append(node('strong',members+' / '+teamLimit+'명'),node('small','팀장 · '+displayName(leader)))
+        teamInfo.append(node('strong',members+' / '+teamLimit+'명'))
         header.dataset.orgFocus='team-'+team.id
-        header.append(title,teamInfo)
-        const job=select('작업 종류',jobsFor(part.role).map(id=>[id,jobNames[id]]),jobId)
-        job.disabled=jobsFor(part.role).length===1
+        header.append(title,organizationSlot('팀장',leader),teamInfo)
+        const job=select('작업 종류',jobsFor(part.role,w.specializedRoles).map(id=>[id,jobNames[id]]),jobId)
+        job.disabled=jobsFor(part.role,w.specializedRoles).length===1
         job.dataset.orgFocus='job-'+team.id
         job.onchange=()=>{if(changeTeamJob(w,team,job.value as Job))commit(org)}
         const plus=action('+1 배치',()=>{if(moveWorkers(w,null,team.id,1))commit(org)},!unassigned||members>=teamLimit)
@@ -286,7 +305,7 @@ export function management(api:{
       if(addingTeam===part.id){
         const form=node('div',undefined,'org-add-team')
         form.id='org-add-team-'+part.id
-        const allowed=jobsFor(part.role)
+        const allowed=jobsFor(part.role,w.specializedRoles)
         const categories=teamCategories.filter(category=>category.jobs.some(job=>allowed.includes(job)))
         const category=select('팀 분야',categories.map((kind,index)=>[String(index),kind.label]))
         const specialty=select('세부 작업',[])
@@ -584,7 +603,7 @@ export function management(api:{
     body.append(action('조직으로',org))
     const onSurface=w.rulesVersion===2
     body.append(node('h3','일반 인부 '+w.workers.length+' / 정원 '+housingCapacity(w)))
-    if(onSurface)body.append(node('small','지상 부지를 고르세요. 건설팀 또는 굴착·채굴·시공팀이 완공하면 정원이 늘어납니다.'))
+    if(onSurface)body.append(node('small','숙소 크기를 고른 후 지도에서 부지를 선택하세요. '+(w.specializedRoles?'건설팀':'건설팀 또는 종합작업팀')+'이 완공하면 정원이 늘어납니다.'))
     for(const facility of w.housing){
       if(anchor!==undefined&&anchor!==facility.anchor)continue
       const type=housingTypes[facility.kind],line=node('div',undefined,'group')
@@ -597,15 +616,19 @@ export function management(api:{
     if(anchor!==undefined)body.append(action('전체 숙소 보기',()=>housing()))
     body.append(action('숙소 상태 새로고침',()=>housing()))
     for(const [kind,type] of housingTypes.entries()){
-      const sites=onSurface?surfaceChoices(type.width):w.cells.flatMap((cell,id)=>cell.room?[id]:[])
-      const choices=sites.filter(id=>housingFits(w,id,kind)).map(id=>[String(id),onSurface?'지상 부지 '+(xAt(id)+1)+'번':'방 '+xAt(id)+', '+yAt(id)] as [string,string])
       const line=node('div',undefined,'group')
       line.append(node('strong',type.name+' · +'+type.beds+'명 · '+type.width+'×'+type.height),
         node('small','흙 '+type.soil+' · 석재 '+type.stone+' · 철괴 '+type.iron))
-      const point=select(onSurface?'설치할 지상 부지':'설치할 방',choices.length?choices:[['',onSurface?'빈 지상 부지가 필요합니다':'완성된 방이 필요합니다']],roomAnchor!==undefined&&choices.some(([id])=>id===String(roomAnchor))?String(roomAnchor):undefined)
-      line.append(point,action('건설 명령',()=>{
-        if(buildHousing(w,Number(point.value),kind))commit(()=>housing());else feedback(onSurface?'빈 지상 부지와 건설 자재를 확인하세요.':'완성된 빈 방과 건설 자재를 확인하세요.')
-      },!choices.length||w.stock[soilResource]<type.soil||w.stock[4]<type.stone||w.ingots[1]<type.iron))
+      if(onSurface){
+        const room=surfaceChoices(type.width).some(id=>housingFits(w,id,kind))
+        line.append(action(room?'지도에서 '+type.name+' 자리 선택':'빈 지상 부지가 필요합니다',()=>api.placeHousing(kind),!room||w.over))
+      }else{
+        const choices=w.cells.flatMap((cell,id)=>cell.room&&housingFits(w,id,kind)?[[String(id),'방 '+xAt(id)+', '+yAt(id)] as [string,string]]:[])
+        const point=select('설치할 방',choices.length?choices:[['','완성된 방이 필요합니다']],roomAnchor!==undefined&&choices.some(([id])=>id===String(roomAnchor))?String(roomAnchor):undefined)
+        line.append(point,action('건설 명령',()=>{
+          if(buildHousing(w,Number(point.value),kind))commit(()=>housing());else feedback('완성된 빈 방과 건설 자재를 확인하세요.')
+        },!choices.length||w.stock[soilResource]<type.soil||w.stock[4]<type.stone||w.ingots[1]<type.iron))
+      }
       body.append(line)
     }
   }
