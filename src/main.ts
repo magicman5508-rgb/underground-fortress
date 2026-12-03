@@ -16,7 +16,7 @@ import './tribute.css'
 import './warehouse.css'
 import {forgeQueueView} from './forge-queue.ts'
 import './forge-queue.css'
-import {stockPercent,upgradeWarehouse,warehouseCapacity,warehouseLevel,warehouseMaxLevel,warehouseTarget,warehouseTotal,warehouseUpgradeCost} from './warehouse.ts'
+import {stockPercent,upgradeWarehouse,warehouseFillColors,warehouseCapacity,warehouseLevel,warehouseMaxLevel,warehouseTarget,warehouseTotal,warehouseUpgradeCost} from './warehouse.ts'
 
 const el=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T
 const bestKey='underground-fortress-best-v2'
@@ -701,11 +701,32 @@ el('saveMenu').onclick=()=>{
   body.append(make('p','저장 형식 v'+world.version+' · 최고 생존 '+formatTime(best)),current,backup)
   if(startup.notice)body.append(make('small',startup.notice))
 }
+// Match the silhouettes used in the warehouse cutaway. Shape and color
+// both distinguish each kind even when the on-screen names are removed.
+const resourceShapes=[
+  'M1 13 8 2 15 13Z',                              // gold
+  'M2 2h12v12H2Z',                                 // iron
+  'M14 8a6 6 0 1 1-12 0 6 6 0 0 1 12 0Z',          // copper
+  'M9 10a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM15 5a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z', // coal
+  'M1 13 5 4 9 5 15 13Z',                          // stone
+  'M8 0 15 8 8 16 1 8Z',                           // dream mineral
+  'M2 11h4v3H2ZM6 7h4v4H6ZM10 2h4v4h-4Z',          // soil
+]
 const badges=resources.map((name,i)=>{
   const item=make('div',undefined,'badge')
-  item.append(make('i','◆','ore-'+i),make('span',name),make('strong','0'))
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
+  svg.setAttribute('viewBox','0 0 16 16')
+  svg.setAttribute('aria-hidden','true')
+  const shape=document.createElementNS(svg.namespaceURI,'path')
+  shape.setAttribute('d',resourceShapes[i])
+  shape.setAttribute('fill','#'+warehouseFillColors[i].toString(16).padStart(6,'0'))
+  svg.append(shape)
+  const quantity=make('strong')
+  item.setAttribute('role','img')
+  item.title=name
+  item.append(svg,quantity)
   el('resources').append(item)
-  return item.lastElementChild!
+  return {item,name,quantity}
 })
 function selectDeposit(id:number|null){
   if(selectedDeposit!==id)el<HTMLSelectElement>('deposit-team').value=''
@@ -800,7 +821,12 @@ function hud(){
   if(panel.open&&el('panel-title').textContent==='작업 명령'&&workSignature!==workState())workOrders()
   depositInfo()
   refreshWarehouse()
-  for(const [i,value] of world.stock.entries())badges[i].textContent=String(value)
+  for(const [i,value] of world.stock.entries()){
+    const {item,name,quantity}=badges[i],text=String(value)
+    if(quantity.textContent===text)continue
+    quantity.textContent=text
+    item.setAttribute('aria-label',name+' '+text+'개')
+  }
   const report=tributeReport(world)
   const remaining=timeRemaining(world)
   el('day').textContent=currentDay(world)+'일 차 · 최고 '+formatTime(Math.max(best,Math.floor(world.time)))
