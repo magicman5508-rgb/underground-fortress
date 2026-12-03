@@ -1,12 +1,13 @@
 /// <reference types="vite/client" />
-import {teamJob} from './organization.ts'
+import {buildHousing,housingFits,housingTypes} from './organization.ts'
 import Phaser from 'phaser'
+import {teamActivity} from './team-activity.ts'
 import {MineMap} from './map.ts'
-import {addBoreOrder,addMineOrder,addRoom,addTunnel,cancelOrder,isDigOrder,setOrderPaused,setOrderTarget,columns,rows,createWorld,miningSite,roomAllowed,tunnelAllowed,resources,storageCaps,stockLimit,takeOreDiscoveries,tick,xAt,yAt,surface,type World} from './world.ts'
+import {addBoreOrder,addMineOrder,addTunnel,cancelOrder,isDigOrder,setOrderPaused,setOrderTarget,columns,rows,createCampaignWorld,miningSite,tunnelAllowed,resources,storageCaps,stockLimit,takeOreDiscoveries,teamsForOrder,tick,xAt,yAt,surface,type World} from './world.ts'
 import {options,rarities} from './recruit.ts'
 import {acknowledgeTributePopup,buildAltar,craft,currentDay,hasRelic,ingotNames,legacyKey,materials,payTribute,relics,resurrect,setRelic,smelt,snapshot,roundDayLength,showTributePopup,timeRemaining,tributeReport,tributeRequirementText,tributeWarning,type Legacy,type TributeReport} from './expedition.ts'
 import {soilResource as buildingSoilResource} from './world.ts'
-import {availableForgePlots,buildForge,forgeWidth,forgeBuildSeconds,forgeCost,forgeLoad,forgeReady,ingotSeconds,queueLimit} from './facilities.ts'
+import {surfaceChoices,surfaceFits,availableForgePlots,buildForge,forgeWidth,forgeBuildSeconds,forgeCost,forgeLoad,forgeReady,ingotSeconds,queueLimit} from './facilities.ts'
 import {backupKey,readBackup,readGame,writeRound} from './save.ts'
 import {management,pickDetail,pickTitle} from './management.ts'
 import './style.css'
@@ -20,7 +21,7 @@ function stored<T>(id:string):T|null{
   catch{return null}
 }
 const startup=readGame(localStorage)
-let world=startup.world??createWorld(Math.random,2)
+let world=startup.world??createCampaignWorld()
 let legacy=stored<Legacy>(legacyKey)
 let best=stored<number>(bestKey)??0
 function remember(entry:Legacy){
@@ -29,7 +30,9 @@ function remember(entry:Legacy){
 }
 let speed=1, paused=false, notice=0
 let selectedDeposit:number|null=null
-let forgePlots:number[]=[],forgePlot:number|undefined
+type Placement={name:string;width:number;height:number;isForge:boolean;plots:number[];selected:number;returnTo:()=>void;
+  affordable:()=>boolean;valid:(anchor:number)=>boolean;build:(anchor:number)=>boolean}
+let placement:Placement|undefined
 const panel=el<HTMLDialogElement>('panel')
 const body=el('panel-body')
 const message=(text:string)=>{
@@ -61,35 +64,30 @@ const scene=new MineMap(()=>world,()=>{
   const show=scene.hasDraft
   if(show&&el('confirm').hidden){
     const select=el<HTMLSelectElement>('target')
-    select.replaceChildren(new Option('모든 굴착 가능 팀','all'))
-    for(const team of world.teams.filter(t=>['mixed','dig'].includes(teamJob(world,t)??''))) select.add(new Option(team.name,'t'+team.id))
+    select.replaceChildren(new Option(world.specializedRoles?'모든 터널굴착팀':'모든 굴착 가능 팀','all'))
+    for(const team of teamsForOrder(world,'tunnel')) select.add(new Option(team.name,'t'+team.id))
   }
   el('confirm').hidden=!show
-},selectDeposit,anchor=>manage.housing(anchor),forge,anchor=>selectForgePlot(anchor))
+},selectDeposit,anchor=>manage.housing(anchor),forge,anchor=>selectBuildingPlot(anchor))
 new Phaser.Game({type:Phaser.AUTO,parent:'canvas',scene,scale:{mode:Phaser.Scale.RESIZE},render:{antialias:true,pixelArt:false},backgroundColor:'#9bb5bd',audio:{noAudio:true}})
-for(const mode of ['pan','dig','room','mine'] as const) el(mode==='mine'?'ore-mine':mode).onclick=()=>{
-  leaveForgePlacement();scene.mode=mode;scene.clearDraft()
+for(const mode of ['pan','dig','mine'] as const) el(mode==='mine'?'ore-mine':mode).onclick=()=>{
+  leaveBuildingPlacement();scene.mode=mode;scene.clearDraft()
   if(mode!=='pan')selectDeposit(null)
-  for(const name of ['pan','dig','room','mine'] as const){
+  for(const name of ['pan','dig','mine'] as const){
     const tool=el(name==='mine'?'ore-mine':name)
     tool.classList.toggle('active',mode===name)
     tool.setAttribute('aria-pressed',String(mode===name))
   }
   if(mode==='mine')message('발견한 광맥을 눌러 지속 채굴 명령을 내리세요.')
-  else if(mode!=='pan')message(mode==='dig'?'열린 곳에서 시작해 터널을 그리세요.':'열린 곳과 맞닿게 직사각형을 그리세요.')
+  else if(mode==='dig')message('열린 곳에서 시작해 터널을 그리세요.')
 }
 el('plus').onclick=()=>scene.zoom(.24)
 el('minus').onclick=()=>scene.zoom(-.2)
 el('cancel').onclick=()=>scene.clearDraft()
 el('apply').onclick=()=>{
   const target=el<HTMLSelectElement>('target').value
-  if(scene.mode==='room'){
-    if(!roomAllowed(world,scene.roomDraft)){message('열린 통로에 맞닿게 방을 그리세요.');return}
-    if(!addRoom(world,scene.roomDraft,target)){message('굴착할 공간을 포함하세요.');return}
-  }else{
-    if(!tunnelAllowed(world,scene.draft)){message('지표면이나 열린 터널에서 선을 시작하세요.');return}
-    if(!addTunnel(world,scene.draft,target)){message('손가락으로 터널 경로를 조금 더 길게 그리세요.');return}
-  }
+  if(!tunnelAllowed(world,scene.draft)){message('지표면이나 열린 터널에서 선을 시작하세요.');return}
+  if(!addTunnel(world,scene.draft,target)){message('손가락으로 터널 경로를 조금 더 길게 그리세요.');return}
   scene.clearDraft()
   persist()
   message('굴착 명령을 등록했습니다.')
@@ -115,7 +113,7 @@ function button(text:string,action:()=>void,kind?:string) {
   return b
 }
 function show(title:string){
-  leaveForgePlacement()
+  leaveBuildingPlacement()
   el('panel-title').textContent=title
   el('close').hidden=world.over
   body.replaceChildren()
@@ -127,7 +125,7 @@ function feedback(text:string){
   if(!status){status=make('p');status.setAttribute('role','status');body.prepend(status)}
   status.textContent=text
 }
-const manage=management({world:()=>world,body,show,commit,feedback,remember})
+const manage=management({world:()=>world,body,show,commit,feedback,remember,placeHousing:startHousingPlacement})
 
 function market(){
   show('창고')
@@ -143,60 +141,79 @@ function construction(){
     return element
   }
   const surfaceBuild=world.rulesVersion===2
-  grid.append(card('숙소',surfaceBuild?'지상에 지어 일반 인부 정원을 늘려요.':'완성된 지하 방을 숙소로 바꿔 일반 인부 정원을 늘려요.','숙소 건설',()=>manage.housing()),
+  grid.append(card('숙소','지상에 지어 일반 인부 정원을 늘려요.','숙소 건설',()=>manage.housing()),
     card('제련소',surfaceBuild?'흙 '+forgeCost.soil+'개와 석재 '+forgeCost.stone+'개로 지어요. 광석을 주괴로 만들 수 있어요.':'이 회차에서는 기본 제련소를 바로 사용할 수 있어요.',
       surfaceBuild&&!world.forge?'지도에서 제련소 부지 선택':'제련소 보기',surfaceBuild&&!world.forge?startForgePlacement:forge))
-  body.append(grid,make('small','건설팀이나 종합작업팀이 시공합니다.'))
+  body.append(grid,make('small',world.specializedRoles?'건설팀이 시공합니다.':'건설팀이나 종합작업팀이 시공합니다.'))
 }
-function leaveForgePlacement(){
-  if(forgePlot===undefined)return
-  forgePlot=undefined
-  forgePlots=[]
-  scene.clearForgePreview()
+function leaveBuildingPlacement(){
+  if(!placement)return
+  placement=undefined
+  scene.clearBuildingPreview()
   el('forge-placement').hidden=true
   el('app').classList.remove('placing-forge')
 }
-function refreshForgePlacement(){
-  if(forgePlot===undefined)return
-  const index=forgePlots.indexOf(forgePlot)
+function refreshBuildingPlacement(){
+  const plan=placement
+  if(!plan)return
+  const index=plan.plots.indexOf(plan.selected)
   el('forge-place-prev').toggleAttribute('disabled',index<=0)
-  el('forge-place-next').toggleAttribute('disabled',index>=forgePlots.length-1)
-  const ready=world.stock[buildingSoilResource]>=forgeCost.soil&&world.stock[4]>=forgeCost.stone
-  el('forge-place-apply').toggleAttribute('disabled',world.over||!ready)
+  el('forge-place-next').toggleAttribute('disabled',index>=plan.plots.length-1)
+  const ready=plan.affordable(),valid=plan.valid(plan.selected)
+  el('forge-place-apply').toggleAttribute('disabled',world.over||!valid||!ready)
   const status=el('forge-place-status')
-  const label='선택 부지 '+(xAt(forgePlot)+1)+'–'+(xAt(forgePlot)+forgeWidth)+'번'+(ready?'':' · 자재 부족')
+  const label='선택 부지 '+(xAt(plan.selected)+1)+'–'+(xAt(plan.selected)+plan.width)+'번'+(!valid?' · 설치 불가':ready?'':' · 자재 부족')
   if(status.textContent!==label)status.textContent=label
 }
-function selectForgePlot(anchor:number,center=false){
-  if(!forgePlots.includes(anchor))return
-  forgePlot=anchor
-  scene.previewForge(forgePlots,anchor,center)
-  refreshForgePlacement()
+function selectBuildingPlot(anchor:number,center=false){
+  const plan=placement
+  if(!plan?.plots.includes(anchor))return
+  plan.selected=anchor
+  scene.previewBuilding(plan.plots,anchor,plan.width,plan.height,plan.isForge,center)
+  refreshBuildingPlacement()
 }
-let returnFromForgePlacement:()=>void=forge
-function startForgePlacement(){
-  const plots=availableForgePlots(world)
-  if(world.over||world.forge||!plots.length){feedback('제련소를 놓을 지상 공간이 없습니다.');return}
-  returnFromForgePlacement=el('panel-title').textContent==='건설'?construction:forge
+function startBuildingPlacement(plan:Omit<Placement,'selected'>){
+  if(world.over||!plan.plots.length){feedback(plan.name+'를 놓을 지상 공간이 없습니다.');return}
   el('pan').click()
   selectDeposit(null)
   panel.close()
-  forgePlots=plots.slice().sort((a,b)=>a-b)
-  selectForgePlot(plots[0],true)
+  placement={...plan,plots:plan.plots.slice().sort((a,b)=>a-b),selected:plan.plots[0]}
+  el('forge-place-heading').textContent=plan.name+' 자리 고르기 · '+plan.width+'×'+plan.height+'칸'
+  el('forge-placement').setAttribute('aria-label',plan.name+' 부지 선택')
   el('app').classList.add('placing-forge')
   el('forge-placement').hidden=false
+  selectBuildingPlot(plan.plots[0],true)
   el('forge-place-status').focus({preventScroll:true})
 }
-el('forge-place-prev').onclick=()=>selectForgePlot(forgePlots[forgePlots.indexOf(forgePlot!)-1],true)
-el('forge-place-next').onclick=()=>selectForgePlot(forgePlots[forgePlots.indexOf(forgePlot!)+1],true)
-el('forge-place-cancel').onclick=()=>returnFromForgePlacement()
+function startForgePlacement(){
+  startBuildingPlacement({
+    name:'제련소',width:forgeWidth,height:1,isForge:true,plots:availableForgePlots(world),
+    returnTo:el('panel-title').textContent==='건설'?construction:forge,
+    affordable:()=>world.stock[buildingSoilResource]>=forgeCost.soil&&world.stock[4]>=forgeCost.stone,
+    valid:anchor=>!world.forge&&surfaceFits(world,anchor,forgeWidth),build:anchor=>buildForge(world,anchor),
+  })
+}
+function startHousingPlacement(kind:number){
+  const type=housingTypes[kind]
+  if(!type)return
+  startBuildingPlacement({
+    name:type.name,width:type.width,height:type.height,isForge:false,
+    plots:surfaceChoices(type.width).filter(anchor=>housingFits(world,anchor,kind)),
+    returnTo:()=>manage.housing(),
+    affordable:()=>world.stock[buildingSoilResource]>=type.soil&&world.stock[4]>=type.stone&&world.ingots[1]>=type.iron,
+    valid:anchor=>housingFits(world,anchor,kind),build:anchor=>buildHousing(world,anchor,kind),
+  })
+}
+el('forge-place-prev').onclick=()=>{const p=placement;if(p)selectBuildingPlot(p.plots[p.plots.indexOf(p.selected)-1],true)}
+el('forge-place-next').onclick=()=>{const p=placement;if(p)selectBuildingPlot(p.plots[p.plots.indexOf(p.selected)+1],true)}
+el('forge-place-cancel').onclick=()=>placement?.returnTo()
 el('forge-place-apply').onclick=()=>{
-  const anchor=forgePlot
-  if(anchor!==undefined&&buildForge(world,anchor)){
-    leaveForgePlacement()
+  const plan=placement
+  if(plan&&plan.build(plan.selected)){
+    leaveBuildingPlacement()
     persist()
     hud()
-    message('지상에 제련소 건설 명령을 등록했습니다.')
+    message('지상에 '+plan.name+' 건설 명령을 등록했습니다.')
   }else message('빈 지상 부지와 건설 자재를 확인하세요.')
 }
 function forge(){
@@ -220,7 +237,7 @@ function forge(){
   if(surfaceForge&&facility&&!forgeReady(facility)){
     const progress=make('p')
     body.append(make('h3','지상 제련소 · 부지 '+(xAt(facility.anchor)+1)+'번'),progress,
-      make('small','굴착·채굴·시공팀 또는 건설팀이 시공합니다.'))
+      make('small',world.specializedRoles?'건설팀이 시공합니다.':'굴착·채굴·시공팀 또는 건설팀이 시공합니다.'))
     const refresh=()=>{
       if(!progress.isConnected||!panel.open)return
       if(forgeReady(facility)){forge();return}
@@ -423,11 +440,12 @@ function workOrders(){
     }
     if(order.paused)line.append(make('small','일시정지됨'))
     const actions=make('div',undefined,'row')
+    if(order.kind==='bore'&&world.specializedRoles)line.append(make('small','광산파트가 암반을 제거하면 터널굴착팀이 굴착을 이어갑니다.'))
     if(order.kind!=='bore'){
       const teamSelect=make('select')
       teamSelect.setAttribute('aria-label','작업 배정 팀')
-      teamSelect.add(new Option('모든 적합 팀','all'))
-      for(const team of world.teams)teamSelect.add(new Option(team.name,'t'+team.id))
+      teamSelect.add(new Option(world.specializedRoles?(order.kind==='mine'?'모든 적합 채굴팀':'모든 터널굴착팀'):'모든 적합 팀','all'))
+      for(const team of world.specializedRoles?teamsForOrder(world,order.kind,order.kind==='mine'?world.veins[order.vein]?.ore:undefined):world.teams)teamSelect.add(new Option(team.name,'t'+team.id))
       if(![...teamSelect.options].some(o=>o.value===order.target))teamSelect.add(new Option('개별 기존 명령',order.target))
       teamSelect.value=order.target
       teamSelect.onchange=()=>{if(setOrderTarget(world,order.id,teamSelect.value))commit(workOrders)}
@@ -510,7 +528,7 @@ function loadRound(round:World){
 
 function startNewRound(){
   if(!backupCurrent())return
-  const next=createWorld(Math.random,2)
+  const next=createCampaignWorld()
   try{writeRound(localStorage,next)}
   catch{feedback('새 회차를 저장할 수 없습니다. 현재 회차와 백업을 보존했습니다.');return}
   best=Math.max(best,Math.floor(world.time))
@@ -584,8 +602,12 @@ function depositInfo(){
   mine.disabled=world.over||vein.remaining===0
   mine.textContent=ordered?'채굴 명령 보기':'광맥 지속 채굴'
   mine.onclick=()=>{
-    if(!ordered&&addMineOrder(world,vein.id))persist()
-    workOrders()
+    if(ordered){workOrders();return}
+    if(addMineOrder(world,vein.id)){
+      persist()
+      hud()
+      message(oreNames[vein.ore]+' 지속 채굴을 등록했습니다.')
+    }else depositInfo()
   }
 }
 const discoveryNotice=el('ore-discovery')
@@ -613,7 +635,7 @@ function refreshOreNotice(){
   persist()
 }
 function hud(){
-  refreshForgePlacement()
+  refreshBuildingPlacement()
   refreshOreNotice()
   if(panel.open&&el('panel-title').textContent==='작업 명령'&&workSignature!==workState())workOrders()
   depositInfo()
@@ -636,9 +658,24 @@ function hud(){
   el('expedition').classList.toggle('danger',warning?.resources.some(item=>item.missing>0)??false)
   const tribute=panel.open?body.querySelector<HTMLElement>('[data-tribute-live]'):null
   if(tribute)refreshExpeditionTribute(tribute,warning)
-  const activity=el('activity')
-  activity.replaceChildren(make('strong','현장 작업'),make('small','명령 '+world.orders.length+'건 · 인부 '+world.workers.length+'명'))
-  for(const w of world.workers.slice(0,4)) activity.append(make('div',w.name+' · '+w.status))
+  const counts='명령 '+world.orders.length+'건 · 인부 '+world.workers.length+'명'
+  const countNode=el('field-counts')
+  if(countNode.textContent!==counts)countNode.textContent=counts
+  const list=el('field-teams')
+  const teams=teamActivity(world),signature=JSON.stringify(teams)
+  if(list.dataset.signature!==signature){
+    list.dataset.signature=signature
+    const top=list.scrollTop
+    list.replaceChildren(...teams.map(({name,role,workers,status})=>{
+      const row=make('div',undefined,'field-team org-role-'+(role??'idle'))
+      const heading=make('div',undefined,'field-team-title')
+      heading.append(make('b',name),make('span',workers+'명'))
+      row.append(heading,make('span',status,'field-team-status'))
+      return row
+    }))
+    if(!teams.length)list.append(make('span','등록된 팀이 없습니다.'))
+    list.scrollTop=top
+  }
 }
 hud()
 persist()

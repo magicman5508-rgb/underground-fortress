@@ -68,3 +68,13 @@ test('legacy rounds still use underground housing and the existing immediate for
   assert.ok(smelt(world,1,2))
   assert.deepEqual([world.stock[1],world.stock[3],world.ingots[1]],[0,3,2])
 })
+
+test('old underground rounds without completed rooms can now add a surface lodging',()=>{
+  const world=createWorld(()=>.35)
+  const anchor=availableForgePlots(world)[0]
+  world.stock[6]=20;world.stock[4]=8
+  assert.ok(buildHousing(world,anchor,0))
+  assert.equal(world.housing[0].surface,true)
+  buildThrough(world,()=>housingReady(world.housing[0]))
+  assert.equal(housingCapacity(world),8)
+})

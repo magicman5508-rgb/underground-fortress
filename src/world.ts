@@ -1,5 +1,5 @@
 import {advanceSmelting,forgeBuildSeconds,forgeReady,type Forge} from './facilities.ts'
-import {crowdFactor,efficiency,haulCapacity,founder,housingReady,housingTypes,hireWorkers,oreJobs,teamJob,type Candidate,type Housing,type Job,type Officer,type WorkContext} from './organization.ts'
+import {crowdFactor,efficiency,haulCapacity,founder,housingReady,housingTypes,hireWorkers,oreJobs,teamCanDig,teamCanMine,teamJob,type Candidate,type Housing,type Job,type Officer,type WorkContext} from './organization.ts'
 import {generateVeins,type Vein} from './geology.ts'
 import {balanceOreReserves,oreAhead,oreGround,oreUnits,solidOre} from './ore-ground.ts'
 import {Terrain,gridStep} from './terrain.ts'
@@ -39,26 +39,46 @@ export function digPlanState(order:DigOrder,bore:undefined|Work){
 export const oreProductionSeconds=25
 export const orePileCapacity=8
 export type World={
-  version:7;rulesVersion?:2;forge?:Forge;officers:Officer[];cards:Candidate[];housing:Housing[];oreMined:Record<number,number>;oreExcluded:number[];oreBaseline?:number[];soilRemainder:number;stoneRemainder:number;cells:Cell[];veins:Vein[];workers:Worker[];parts:Part[];teams:Team[];orders:Order[];tunnels:Tunnel[]
+  version:7;rulesVersion?:2;specializedRoles?:true;forge?:Forge;officers:Officer[];cards:Candidate[];housing:Housing[];oreMined:Record<number,number>;oreExcluded:number[];oreBaseline?:number[];soilRemainder:number;stoneRemainder:number;cells:Cell[];veins:Vein[];workers:Worker[];parts:Part[];teams:Team[];orders:Order[];tunnels:Tunnel[]
   stock:number[];ingots:number[];serial:number;time:number;tribute:number;tributeNoticeSeen?:number;over:boolean;tributeFailure?:TributeReport
   altar:boolean;revived:boolean;pickaxes:Pickaxe[];relics:number[];activeRelics:number[]
 }
 const emptyPile=()=>resources.map(()=>0)
-export function createWorld(random=Math.random,rulesVersion?:2):World {
+export function createCampaignWorld(random=Math.random):World{
+  return createWorld(random,2,true)
+}
+export function createWorld(random=Math.random,rulesVersion?:2,specializedRoles?:true):World {
   const {membership,veins}=generateVeins(random)
   const cells=Array.from({length:columns*rows},(_,id)=>({
     room:false,site:null,
     vein:membership.get(id)??null,pile:emptyPile(),roomProgress:0,
   }))
   const world:World={
-    version:7,...(rulesVersion===2?{rulesVersion}:{}),officers:[],cards:[],housing:[],oreMined:{},oreExcluded:[],soilRemainder:0,stoneRemainder:0,cells,veins,workers:[],tunnels:[],
-    parts:[{id:1,name:'광산파트',role:'mine'},{id:2,name:'운반파트',role:'haul'}],
-    teams:[{id:3,name:'굴착팀',part:1,job:'mixed'},{id:4,name:'제1운반팀',part:2,job:'haul'}],
-    orders:[],stock:[0,0,0,5,0,0,0],ingots:[0,0,0],serial:5,time:0,tribute:0,over:false,
+    version:7,...(rulesVersion===2?{rulesVersion}:{}),...(specializedRoles?{specializedRoles}:{}),officers:[],cards:[],housing:[],oreMined:{},oreExcluded:[],soilRemainder:0,stoneRemainder:0,cells,veins,workers:[],tunnels:[],
+    parts:specializedRoles?[
+      {id:1,name:'광산파트',role:'mine'},{id:2,name:'터널굴착파트',role:'dig'},
+      {id:3,name:'운반파트',role:'haul'},{id:4,name:'건설파트',role:'build'},
+    ]:[{id:1,name:'광산파트',role:'mine'},{id:2,name:'운반파트',role:'haul'}],
+    teams:specializedRoles?[
+      {id:5,name:'일반채굴 A팀',part:1,job:'mine'},{id:6,name:'터널굴착 A팀',part:2,job:'dig'},
+      {id:7,name:'운반 A팀',part:3,job:'haul'},{id:8,name:'시설건설 A팀',part:4,job:'build'},
+    ]:[{id:3,name:'굴착팀',part:1,job:'mixed'},{id:4,name:'제1운반팀',part:2,job:'haul'}],
+    orders:[],stock:[0,0,0,5,0,0,0],ingots:[0,0,0],serial:specializedRoles?9:5,time:0,tribute:0,over:false,
     altar:false,revived:false,pickaxes:[],relics:[],activeRelics:[],
   }
   balanceOreReserves(world,terrainFor(world))
-  for(const team of [3,3,4,null])addWorker(world,team)
+  const lineup=specializedRoles?[5,5,6,6,7,7,8,8]:[3,3,4,null]
+  for(const [index,team] of lineup.entries()){
+    const worker=addWorker(world,team)
+    if(specializedRoles){
+      // Start on separate, navigable surface cells so the four crews can be
+      // distinguished at a glance rather than overlaid at the warehouse.
+      const entrance=cellCenter(origin)
+      const position={x:entrance.x+22+index*26,y:entrance.y}
+      const terrain=terrainFor(world)
+      worker.at=terrain.nearest(position,8)??worker.at
+    }
+  }
   world.officers.push(founder(world.serial++))
   return world
 }
@@ -117,7 +137,7 @@ export function tunnelAllowed(world:World,points:Point[]){
   return terrainFor(world).nearest(points[0],8)!==undefined
 }
 export function addTunnel(world:World,points:Point[],target:string){
-  if(!tunnelAllowed(world,points))return false
+  if(!tunnelAllowed(world,points)||world.specializedRoles&&!orderTargetAllowed(world,target,'tunnel'))return false
   const path=trace(points)
   if((path.at(-1)?.distance??0)<6)return false
   const id=world.serial++
@@ -143,7 +163,7 @@ export function roomAllowed(world:World,cells:number[]){
     &&cells.some(id=>roomStand(terrainFor(world),id).length>0)
 }
 export function addRoom(world:World,cells:number[],target:string){
-  if(!roomAllowed(world,cells))return false
+  if(!roomAllowed(world,cells)||world.specializedRoles&&!orderTargetAllowed(world,target,'room'))return false
   const work=[...new Set(cells)].filter(id=>!world.cells[id].room)
   if(!work.length)return false
   world.orders.push({id:world.serial++,cells:work,target,kind:'room'})
@@ -163,7 +183,8 @@ export function oreAtCell(world:World,terrain:Terrain,id:number){
 }
 export function addMineOrder(world:World,veinId:number,target='all'){
   const vein=world.veins[veinId]
-  if(world.over||!vein?.discovered||vein.remaining<=0||world.orders.some(o=>o.kind==='mine'&&o.vein===veinId))return false
+  if(world.over||!vein?.discovered||vein.remaining<=0||world.orders.some(o=>o.kind==='mine'&&o.vein===veinId)
+    ||world.specializedRoles&&!orderTargetAllowed(world,target,'mine',vein.ore))return false
   world.orders.push({kind:'mine',id:world.serial++,vein:veinId,target})
   return true
 }
@@ -171,16 +192,27 @@ export function addMineOrder(world:World,veinId:number,target='all'){
 export function addBoreOrder(world:World,digId:number){
   const dig=world.orders.find(o=>o.id===digId)
   if(world.over||!dig||!isDigOrder(dig)||!dig.waiting||world.orders.some(o=>o.kind==='bore'&&o.digId===digId))return false
-  world.orders.push({kind:'bore',id:world.serial++,digId,target:dig.target,
+  world.orders.push({kind:'bore',id:world.serial++,digId,target:world.specializedRoles?'all':dig.target,
     ...(world.rulesVersion===2?{approvedVeins:[...(dig.blockedBy??[])]}:{})})
   return true
 }
 
+export function teamsForOrder(world:World,kind:Order['kind'],ore?:number){
+  return world.teams.filter(team=>kind==='tunnel'||kind==='room'?teamCanDig(world,team):teamCanMine(world,team,ore))
+}
+function orderTargetAllowed(world:World,target:string,kind:Order['kind'],ore?:number){
+  if(target==='all')return true
+  const team=target.startsWith('w')?world.workers.find(w=>'w'+w.id===target)?.team:
+    world.teams.find(t=>'t'+t.id===target)?.id
+  return team!=null&&teamsForOrder(world,kind,ore).some(t=>t.id===team)
+}
 export function setOrderTarget(world:World,id:number,target:string){
   const order=world.orders.find(o=>o.id===id)
-  if(world.over||!order||order.kind==='bore'||target!=='all'&&!world.teams.some(team=>'t'+team.id===target))return false
+  if(world.over||!order||order.kind==='bore')return false
+  if(world.specializedRoles?!orderTargetAllowed(world,target,order.kind,order.kind==='mine'?world.veins[order.vein]?.ore:undefined):
+    target!=='all'&&!world.teams.some(team=>'t'+team.id===target))return false
   order.target=target
-  for(const item of world.orders)if(item.kind==='bore'&&item.digId===id)item.target=target
+  if(!world.specializedRoles)for(const item of world.orders)if(item.kind==='bore'&&item.digId===id)item.target=target
   return true
 }
 
@@ -571,11 +603,12 @@ function simulateWork(world:World,dt:number){
     if(!role&&!w.load){w.status='미배치';continue}
     const routes=routesFor(terrain,w.at)
     if(role==='haul'||w.load){haul(world,terrain,w,routes,piles,incoming);continue}
-    const job=teamJob(world,world.teams.find(t=>t.id===w.team))
-    const canDig=job==='mixed'||job==='dig'
-    const canMine=job==='mixed'||job==='mine'||job==='dig'||(job!==undefined&&oreJobs[job]!==undefined)
+    const team=world.teams.find(t=>t.id===w.team)
+    const job=teamJob(world,team)
+    const canDig=teamCanDig(world,team)
+    const canMine=teamCanMine(world,team)||!world.specializedRoles&&job==='dig'
     const specialty=job?oreJobs[job]:undefined
-    if(job==='build'||job==='mixed'){
+    if(job==='build'||!world.specializedRoles&&job==='mixed'){
       const forge=world.forge
       if(forge&&!forgeReady(forge)&&!forgeBuilder){
         const at=terrain.id(cellCenter(forge.anchor))

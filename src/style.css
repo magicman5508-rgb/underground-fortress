@@ -280,7 +280,7 @@ details>*+*{margin-top:6px}
   .workforce-officer .guild-card-name{font-size:12px}
 }
 
-/* Select the forge footprint on the surface itself, rather than by plot number. */
+/* Select the full building footprint on the surface itself. */
 #forge-placement{position:absolute;bottom:9px;left:50%;transform:translateX(-50%);width:max-content;
   max-width:calc(100% - 112px);background:#202632f5;border:1px solid #806953;border-radius:9px;padding:6px 8px;display:grid;gap:5px}
 #forge-placement[hidden]{display:none}
@@ -297,3 +297,50 @@ details>*+*{margin-top:6px}
   #app>nav{justify-content:flex-start;overflow-x:auto;scrollbar-width:none}
   #app>nav button{flex:none}
 }
+
+/* Always show every position as a compact card, including when it is vacant. */
+.org-slot{
+  display:grid;grid-template-columns:23px minmax(0,1fr);align-items:center;gap:5px;
+  min-width:0;padding:3px 5px;border:1px solid #566278;border-radius:6px;
+  background:#2d3544;text-align:left
+}
+.org-slot-filled{border-color:var(--guild-rarity);background:#303642}
+.org-slot-empty{border-style:dashed;color:#e4dfd3}
+.org-slot .guild-portrait,.org-empty-portrait{width:23px;height:25px}
+.org-empty-portrait{
+  position:relative;border:1px solid #67768a;border-radius:4px;background:#252e3b;
+  color:#b5c3cf
+}
+.org-empty-portrait::before,.org-empty-portrait::after{
+  content:"";position:absolute;display:block;background:currentColor;left:50%;transform:translateX(-50%)
+}
+.org-empty-portrait::before{top:4px;width:7px;height:7px;border-radius:50%}
+.org-empty-portrait::after{bottom:4px;width:13px;height:7px;border-radius:8px 8px 3px 3px}
+.org-slot-text{display:grid;gap:1px;min-width:0;line-height:1.15}
+.org-slot .org-slot-role{font-size:10px;color:#dfd3c3;font-weight:700}
+.org-slot-identity{display:flex;flex-wrap:wrap;align-items:center;gap:1px 4px;min-width:0}
+.org-slot-name{font-size:12px;color:#fff1e0;overflow-wrap:anywhere}
+.org-slot-empty .org-slot-name{font-weight:650;color:#d9d9d5}
+.org-slot-tier{font-size:10px;line-height:1;color:var(--guild-rarity);font-weight:800;white-space:nowrap}
+.org-overview>.org-slot{padding:5px 7px;min-height:46px}
+.org-overview>.org-slot .guild-portrait,.org-overview>.org-slot .org-empty-portrait{width:26px;height:29px}
+.org-overview>.org-slot{grid-template-columns:26px minmax(0,1fr)}
+.org-part-head{display:grid;grid-template-columns:minmax(0,1fr) minmax(83px,115px) auto;gap:7px}
+.org-team>summary{grid-template-columns:minmax(0,1fr) minmax(73px,103px) auto auto}
+@media(max-width:560px){
+  .org-part-head{grid-template-columns:minmax(0,1fr) minmax(83px,124px) auto}
+  .org-team>summary{grid-template-columns:minmax(0,1fr) minmax(73px,110px) auto auto}
+}
+
+
+/* Same palette as work clothes on the map. */
+.org-role-mine{--org-accent:#a9cdff}
+
+#activity{max-width:min(35vw,230px);width:clamp(145px,25vw,230px);max-height:67%;display:flex;flex-direction:column}
+#field-teams{min-height:0;overflow:auto;overscroll-behavior:contain;pointer-events:auto;
+  scrollbar-width:thin;scrollbar-color:#736b72 transparent}
+.field-team{padding:2px 1px;border-top:1px solid #546071;display:grid;gap:1px}
+.field-team-title{display:flex;line-height:1.15;align-items:baseline;justify-content:space-between;gap:5px}
+.field-team-title b{color:var(--org-accent,#ffe3ba);overflow-wrap:anywhere}
+.field-team-title span{white-space:nowrap;font-size:10px}
+.field-team-status{font-size:10px;line-height:1.2;overflow-wrap:anywhere}
