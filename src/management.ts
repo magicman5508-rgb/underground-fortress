@@ -1,11 +1,11 @@
 import {officerPortrait} from './officer-portrait.ts'
 import {options,rarities,train,trainingCost,trainingResource,resolveTraining,type Profile} from './recruit.ts'
 import {autoWorkerTools,equipmentOptions,equip,ingotNames,materials,nextTribute,snapshot,type Legacy,type Pickaxe} from './expedition.ts'
-import {resources,soilResource,xAt,yAt,type World,type Role} from './world.ts'
+import {resources,xAt,yAt,type World,type Role} from './world.ts'
 import {addTeam,changeTeamJob,applyStarterRoster,planStarterRoster,nextTeamName,shownTeamEffects,teamCategories,teamPresets,appoint,batchSizes,bestDuty,buildHousing,cardsMissing,comparisons,discardCards,dismiss,drawCards,hireWorkers,
-  canRemoveHousing,housingCapacity,housingFits,housingOccupancy,housingPlot,housingReady,housingSurfacePlots,housingTypes,jobNames,jobsFor,keepCard,moveWorkers,
+  canAffordHousing,canRemoveHousing,housingBuildCost,housingCapacity,housingFits,housingOccupancy,housingPlot,housingReady,housingSurfacePlots,housingTypes,jobNames,jobsFor,keepCard,moveWorkers,
   officerAt,optionActive,positionName,positions,profileEffect,removeHousing,removePart,removeTeam,reserveCount,
-  reserveLimit,teamCanDig,teamCanMine,teamJob,teamLimit,teamSize,traitActive,workerCost,type Officer,type Position,type Job} from './organization.ts'
+  reserveLimit,teamCanDig,teamCanMine,teamJob,teamLimit,teamSize,traitActive,workerHireCost,type Officer,type Position,type Job} from './organization.ts'
 
 const node=<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string,style?:string)=>{
   const element=document.createElement(tag)
@@ -626,9 +626,12 @@ export function management(api:{
     controls.append(node('h3','일반 인부'),
       node('p','빈 숙소 '+beds+'칸 · 석재 '+w.stock[4]+'개'))
     const crew=node('div',undefined,'row')
-    for(const count of batchSizes)crew.append(action(count+'명 · 석재 '+count*workerCost.stone+'개',()=>{
-      if(hireWorkers(w,count))commit(recruitment);else feedback('숙소 정원이나 자원이 부족합니다.')
-    },beds<count||w.stock[4]<workerCost.stone*count))
+    for(const count of batchSizes){
+      const cost=workerHireCost(w,count)
+      crew.append(action(count+'명 · 석재 '+cost+'개',()=>{
+        if(hireWorkers(w,count))commit(recruitment);else feedback('숙소 정원이나 자원이 부족합니다.')
+      },w.over||beds<count||w.stock[4]<cost))
+    }
     controls.append(crew,node('h3','직책자 카드'),node('p','카드 1장당 철괴·구리괴·금괴 각 1개 · 소지 '+ingotNames.map((name,i)=>name+' '+w.ingots[i]).join(' / ')))
     const due=nextTribute(w)
     const tributeIngots=due.ingots.flatMap((count,index)=>count?[ingotNames[index]+' '+count]:[])
@@ -737,18 +740,19 @@ export function management(api:{
     if(anchor!==undefined)body.append(action('전체 숙소 보기',()=>housing()))
     body.append(action('숙소 상태 새로고침',()=>housing()))
     for(const [kind,type] of housingTypes.entries()){
+      const cost=housingBuildCost(w,kind)
       const line=node('div',undefined,'group')
       line.append(node('strong',type.name+' · +'+type.beds+'명 · '+type.width+'×'+type.height),
-        node('small','흙 '+type.soil+' · 석재 '+type.stone+' · 철괴 '+type.iron))
+        node('small','흙 '+cost.soil+' · 석재 '+cost.stone+' · 철괴 '+cost.iron))
       const surfaceAvailable=housingSurfacePlots(w,kind).length>0
-      line.append(action(surfaceAvailable?'지도에서 '+type.name+' 자리 선택':'빈 지상 부지가 필요합니다',()=>api.placeHousing(kind),!surfaceAvailable||w.over))
+      line.append(action(surfaceAvailable?'지도에서 '+type.name+' 자리 선택':'빈 지상 부지가 필요합니다',()=>api.placeHousing(kind),!surfaceAvailable||!canAffordHousing(w,kind)))
       if(!onSurface){
         const choices=w.cells.flatMap((cell,id)=>cell.room&&housingFits(w,id,kind)?[[String(id),'방 '+xAt(id)+', '+yAt(id)] as [string,string]]:[])
         if(choices.length){
           const point=select('설치할 기존 방',choices,roomAnchor!==undefined&&choices.some(([id])=>id===String(roomAnchor))?String(roomAnchor):undefined)
           line.append(point,action('기존 방에 숙소 건설',()=>{
             if(buildHousing(w,Number(point.value),kind))commit(()=>housing());else feedback('완성된 빈 방과 건설 자재를 확인하세요.')
-          },w.stock[soilResource]<type.soil||w.stock[4]<type.stone||w.ingots[1]<type.iron))
+          },!canAffordHousing(w,kind)))
         }
       }
       body.append(line)

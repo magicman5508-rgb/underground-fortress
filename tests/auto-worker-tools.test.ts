@@ -29,8 +29,22 @@ test('real tools equip once on an eligible ordinary worker, prioritizing the rig
 test('crafting automatically allocates the tool, while legacy officer assignments are retained until released',()=>{
   const world=createCampaignWorld(()=>.35)
   world.stock[4]=4
+  assert.equal(craft(world,0,()=>.3),false)
+  world.forge={anchor:idAt(22,5),progress:25,queue:[],work:0}
   assert.ok(craft(world,0,()=>.3))
+  assert.equal(world.pickaxes.length,0)
+  const id=world.forge!.queue[0].pickaxe!.id
+  assert.equal(world.stock[4],0)
+  assert.equal(autoWorkerTools(world).size,0)
+  const crew=world.teams.find(team=>team.job==='smelt')!
+  assert.ok(moveWorkers(world,6,crew.id,1))
+  for(let i=0;i<600;i++)tick(world,.05)
+  assert.equal(world.pickaxes.length,0)
+  const supply=world.teams.find(team=>team.job==='forgeSupply')!
+  assert.ok(moveWorkers(world,7,supply.id,1))
+  for(let i=0;i<2000&&!world.pickaxes.length;i++)tick(world,.05)
   const crafted=world.pickaxes[0]
+  assert.equal(crafted?.id,id)
   assert.equal(autoWorkerTools(world).size,1)
   assert.ok(equip(world,world.officers[0],crafted.id))
   assert.equal(autoWorkerTools(world).size,0)

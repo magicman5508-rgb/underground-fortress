@@ -11,15 +11,15 @@ function older(){
   return w
 }
 
-test('the old saved layout from the screenshot gets four specialists and two diggers for one stone',()=>{
+test('the old saved layout from the screenshot gets four specialists and two diggers for the current hiring price',()=>{
   const w=older(),before=structuredClone(w)
-  assert.deepEqual(planStarterRoster(w),{ready:true,change:true,hire:1,cost:1})
+  assert.deepEqual(planStarterRoster(w),{ready:true,change:true,hire:1,cost:2})
   assert.deepEqual(w,before)
   assert.ok(applyStarterRoster(w))
   assert.deepEqual(w.teams.filter(t=>t.part===1).map(t=>[t.job,teamSize(w,t.id)]),[['iron',1],['coal',1],['copper',1],['gold',1]])
   assert.equal(teamSize(w,6),2)
   assert.equal(w.workers.length,9)
-  assert.equal(w.stock[4],15)
+  assert.equal(w.stock[4],14)
   assert.deepEqual(w.workers.filter(v=>v.team===7||v.team===8),before.workers.filter(v=>v.team===7||v.team===8))
   assert.deepEqual(w.cells,before.cells)
   assert.deepEqual(w.veins,before.veins)
@@ -33,7 +33,7 @@ test('if the room or stone for necessary hiring is missing the preset is atomic'
   const w=older()
   w.stock[4]=0
   const before=structuredClone(w)
-  assert.match(planStarterRoster(w).reason??'',/석재 1개/)
+  assert.match(planStarterRoster(w).reason??'',/석재 2개/)
   assert.equal(applyStarterRoster(w),false)
   assert.deepEqual(w,before)
   w.housing=[]

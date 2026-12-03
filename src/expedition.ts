@@ -1,5 +1,5 @@
 import {warehouseIngotSpace} from './warehouse.ts'
-import {queueSmelting} from './facilities.ts'
+import {queuePickaxe,queueSmelting} from './facilities.ts'
 import type {Profile, Perk} from './recruit.ts'
 import {rarities} from './recruit.ts'
 import {resources,soilResource,type World} from './world.ts'
@@ -147,6 +147,7 @@ export function rollPickaxe(id:number,material:number,random=Math.random):Pickax
 export function craft(world:World,material:number,random=Math.random){
   const recipe=materials[material]
   if(world.over||!recipe)return false
+  if(world.forge||world.rulesVersion===2)return queuePickaxe(world,material,random)
   const stock=recipe.ore<3?world.ingots:world.stock
   if(stock[recipe.ore]<recipe.cost)return false
   stock[recipe.ore]-=recipe.cost

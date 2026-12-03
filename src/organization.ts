@@ -8,6 +8,14 @@ export const reserveLimit=3
 export const organizationCap=1
 export const equipmentShare=.25
 export const workerCost={stone:1}
+export function workerHireCost(world:Pick<World,'workers'|'specializedRoles'>,count:number){
+  if(!Number.isSafeInteger(count)||count<0)return Infinity
+  if(!world.specializedRoles)return workerCost.stone*count
+  const first=world.workers.length,last=first+count
+  const through20=Math.max(0,Math.min(last,20)-first)
+  const through40=Math.max(0,Math.min(last,40)-Math.max(first,20))
+  return through20*2+through40*4+(count-through20-through40)*6
+}
 export const batchSizes=[1,5,10] as const
 export type BatchSize=typeof batchSizes[number]
 export type Job='mixed'|'dig'|'mine'|'iron'|'copper'|'gold'|'coal'|'haul'|'build'|'smelt'|'forgeSupply'
@@ -22,6 +30,19 @@ export const housingTypes=[
   {name:'중형 숙소',beds:8,width:3,height:2,soil:18,stone:5,iron:2,seconds:45},
   {name:'대형 숙소',beds:16,width:4,height:2,soil:32,stone:8,iron:5,seconds:70},
 ]
+const specialistHousingCosts=[
+  {soil:12,stone:4,iron:0},
+  {soil:24,stone:8,iron:3},
+  {soil:42,stone:14,iron:7},
+] as const
+export function housingBuildCost(world:Pick<World,'specializedRoles'>,kind:number){
+  return world.specializedRoles?specialistHousingCosts[kind]:housingTypes[kind]
+}
+export function canAffordHousing(world:World,kind:number){
+  const cost=housingBuildCost(world,kind)
+  return !!cost&&!world.over&&world.stock[soilResource]>=cost.soil&&world.stock[4]>=cost.stone&&world.ingots[1]>=cost.iron
+}
+
 export function founder(id:number):Officer{
   return {id,name:'윤서',position:'leader',locked:false,pickaxe:null,legacy:false,
     profile:{rarity:0,perks:[{id:0,value:5},{id:8,value:8},{id:17,value:8},{id:31,value:5},{id:56,value:5}],traits:[],slot:null,attempts:0,pending:null}}
@@ -237,11 +258,11 @@ export function housingFits(world:World,anchor:number,kind:number){
   return cells.every(id=>!used.has(id))
 }
 export function buildHousing(world:World,anchor:number,kind:number){
-  const type=housingTypes[kind]
-  if(world.over||!type||!housingFits(world,anchor,kind)||world.stock[soilResource]<type.soil||world.stock[4]<type.stone||world.ingots[1]<type.iron)return false
-  world.stock[soilResource]-=type.soil
-  world.stock[4]-=type.stone
-  world.ingots[1]-=type.iron
+  const cost=housingBuildCost(world,kind)
+  if(!cost||!canAffordHousing(world,kind)||!housingFits(world,anchor,kind))return false
+  world.stock[soilResource]-=cost.soil
+  world.stock[4]-=cost.stone
+  world.ingots[1]-=cost.iron
   const level=surface-yAt(anchor)
   world.housing.push({id:world.serial++,anchor:level>0?idAt(xAt(anchor),surface):anchor,kind,progress:0,
     ...(level>=0?{surface:true as const}:{}),...(level>0?{level}:{})})
@@ -266,8 +287,9 @@ export function housingOccupancy(world:World,id:number){
   return 0
 }
 export function hireWorkers(world:World,count:BatchSize){
-  if(world.over||!batchSizes.includes(count)||world.workers.length+count>housingCapacity(world)||world.stock[4]<workerCost.stone*count)return false
-  world.stock[4]-=workerCost.stone*count
+  const cost=workerHireCost(world,count)
+  if(world.over||!batchSizes.includes(count)||world.workers.length+count>housingCapacity(world)||world.stock[4]<cost)return false
+  world.stock[4]-=cost
   for(let i=0;i<count;i++)addWorker(world,null)
   return true
 }
@@ -358,7 +380,7 @@ function inspectStarterRoster(world:World){
     const worker=pool[index]
     if(worker)assignment.set(worker,job==='dig'?(digTeams[0]?.id??'dig'):job)
   }
-  const hire=Math.max(0,missing.length-pool.length),cost=hire*workerCost.stone
+  const hire=Math.max(0,missing.length-pool.length),cost=workerHireCost(world,hire)
   if(hire&&world.workers.length+hire>housingCapacity(world))
     return blocked('인부 '+hire+'명이 더 필요해요. 숙소 빈자리를 확보하세요.',hire,cost)
   if(hire&&world.stock[4]<cost)return blocked('인부 '+hire+'명 고용에 석재 '+cost+'개가 필요해요.',hire,cost)

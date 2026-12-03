@@ -1,4 +1,5 @@
-import {ingotNames} from './expedition.ts'
+import {pickaxePicture} from './forge-visual.ts'
+import {ingotNames,materials} from './expedition.ts'
 import {forgeLoad,forgeOrderReady,forgeProgressPercent,queueLimit,stoneRecipeType,type Forge,type ForgeOrder} from './facilities.ts'
 
 type QueueStatus={workers:number;onSite:number;couriers:number;inTransit:number;staffed:boolean;over:boolean;storageFull?:boolean}
@@ -57,12 +58,12 @@ function tile(order:ForgeOrder){
   const stage=make('span','forge-queue-stage')
   const picture=make('div','forge-queue-icon')
   const count=make('strong','forge-queue-quantity')
-  picture.append(order.type===stoneRecipeType?stoneQueueIcon():ingotIcon(order.type),count)
+  picture.append(order.pickaxe?pickaxePicture(order.pickaxe.material):order.type===stoneRecipeType?stoneQueueIcon():ingotIcon(order.type),count)
   const name=make('strong','forge-queue-metal')
-  name.textContent=order.type===stoneRecipeType?'석재':ingotNames[order.type]??'주괴'
+  name.textContent=order.pickaxe?materials[order.pickaxe.material].name+' 곡괭이':order.type===stoneRecipeType?'석재':ingotNames[order.type]??'주괴'
   const progress=make('progress','forge-queue-progress')
   progress.max=100
-  progress.setAttribute('aria-label',name.textContent+' 다음 한 개 제련 진행률')
+  progress.setAttribute('aria-label',name.textContent+' 다음 한 개 제작 진행률')
   const detail=make('small','forge-queue-detail')
   node.append(stage,picture,name,progress,detail)
   return {node,stage,count,progress,detail}
