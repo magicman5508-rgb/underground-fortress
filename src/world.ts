@@ -772,26 +772,26 @@ const eligibleFor=(order:Order,w:Worker)=>order.target==='all'?
   order.target==='w'+w.id||order.target==='t'+w.team
 
 type Building=Forge|Housing|UndergroundWarehouse
-type BuildSite={building:Building;name:string;seconds:number;stands:number[];assigned:number;working:Worker[]}
+type BuildSite={building:Building;name:string;seconds:number;pace:number;stands:number[];assigned:number;working:Worker[]}
 const buildAssignments=new WeakMap<Worker,{building:Building;at:number}>()
 
 function buildSites(world:World,terrain:Terrain){
   const sites=new Map<Building,BuildSite>()
-  const add=(building:Building,name:string,type:{width:number;seconds:number},surfaceSite:boolean)=>{
+  const add=(building:Building,name:string,type:{width:number;seconds:number},surfaceSite:boolean,pace=1)=>{
     if(building.progress>=type.seconds)return
     const center=cellCenter(building.anchor)
     const stands=surfaceSite?Array.from({length:type.width*2},(_,i)=>
       terrain.id({x:center.x-cellSize/2+(i+.5)*cellSize/2,y:center.y})):
       [terrain.id(center)]
-    sites.set(building,{building,name,seconds:type.seconds,stands:stands.filter(at=>terrain.open[at]),assigned:0,working:[]})
+    sites.set(building,{building,name,seconds:type.seconds,pace,stands:stands.filter(at=>terrain.open[at]),assigned:0,working:[]})
   }
   if(world.forge)add(world.forge,'제련소',{width:forgeSize(world.forge).width,seconds:forgeConstructionTarget(world.forge)},true)
-  for(const housing of world.housing)add(housing,'숙소',housingTypes[housing.kind],!!housing.surface)
+  for(const housing of world.housing)add(housing,'숙소',housingTypes[housing.kind],!!housing.surface,world.specializedRoles?0.4:1)
   for(const building of world.undergroundWarehouses??[]){
     if(undergroundWarehouseReady(building))continue
     const center=cellCenter(building.anchor)
     const stands=[-6,6].map(dx=>terrain.id({x:center.x+dx,y:center.y})).filter(at=>terrain.open[at])
-    sites.set(building,{building,name:'지하 창고',seconds:undergroundWarehouseSeconds,stands,assigned:0,working:[]})
+    sites.set(building,{building,name:'지하 창고',seconds:undergroundWarehouseSeconds,pace:1,stands,assigned:0,working:[]})
   }
   return sites
 }
@@ -1042,7 +1042,7 @@ function simulateWork(world:World,dt:number){
   }
   for(const site of construction.values()){
     const effort=site.working.reduce((sum,w)=>sum+effective(world,w.team,{kind:'build'}),0)
-    const progress=site.building.progress+dt*effort
+    const progress=site.building.progress+dt*effort*site.pace
     site.building.progress=progress+1e-8>=site.seconds?site.seconds:progress
     if(site.building===forge&&forge.progress>=site.seconds)delete forge.upgrading
     for(const w of site.working){

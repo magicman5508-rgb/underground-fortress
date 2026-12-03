@@ -1,0 +1,20 @@
+/* The map canvas must never win hit testing against the bottom shortcuts. */
+#app>#game-tools{
+  position:relative;z-index:2;justify-content:safe center;gap:clamp(3px,.7vw,8px);
+  padding:0 5px;min-width:0;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;
+  overscroll-behavior-inline:contain;
+}
+#app>#game-tools button{
+  display:grid;place-items:center;position:relative;padding:1px 4px 3px;
+  flex:0 1 67px;min-width:44px;min-height:42px;height:min(100%,46px);
+  background:linear-gradient(#353f52,#2b3242);border-color:#59657a;
+}
+#game-tools .toolbar-picture{display:block;width:clamp(27px,4.6vw,37px);height:34px;pointer-events:none}
+@media(hover:hover){#app>#game-tools button:hover{background:linear-gradient(#49556c,#344055)}}
+#game-tools button:is(.active,[aria-pressed=true]){
+  border-color:#8edbc1;background:linear-gradient(#345952,#273e43);
+}
+#game-tools button:is(.active,[aria-pressed=true])::after{
+  content:"";position:absolute;left:calc(50% - 8px);bottom:2px;width:16px;height:2px;border-radius:2px;background:#9ce1cf;
+}
+#game-tools button:focus-visible{outline:2px solid #fcdb98;outline-offset:-2px}

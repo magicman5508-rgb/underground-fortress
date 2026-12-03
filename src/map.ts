@@ -1,15 +1,16 @@
 import {stockFraction,undergroundWarehouseReady,undergroundWarehouseSeconds,visibleWarehouseFloors,warehouseBaseHeight,warehouseCapacity,warehouseCombinedCapacity,warehouseFillColors,warehouseFloorHeight,warehouseHeight,warehouseIngotCapacity,warehouseIngotColors,warehouseLevel,warehouseRoofHeight,warehouseStored,warehouseTargetRatio} from './warehouse.ts'
-import {altarPlot,forgeConstructionWork,forgeLot,forgeLotWidth,forgeMapActivity,forgeReady,forgeSize,stoneRecipeType} from './facilities.ts'
-import {drawTribute} from './tribute-art.ts'
+import {altarSite,forgeConstructionWork,forgeLot,forgeLotWidth,forgeMapActivity,forgeReady,forgeSize,stoneRecipeType} from './facilities.ts'
+import {altarBadge,drawAltarBadgeIcon,drawTribute,tributeTop} from './tribute-art.ts'
 import {ingotNames,materials} from './expedition.ts'
 import {housingCells,housingPlot,housingReady,housingTypes} from './organization.ts'
 import Phaser from 'phaser'
-import {cellSize as size,columns,rows,surface,origin,depot,carriedTribute,idAt,xAt,yAt,oreColors,isDigOrder,digPlanState,terrainFor,workerToolWork,ground,starterPassage,soilAt,type World} from './world.ts'
+import {cellSize as size,columns,rows,surface,origin,depot,carriedTribute,idAt,xAt,yAt,oreColors,digPlanState,terrainFor,workerToolWork,ground,starterPassage,soilAt,type World} from './world.ts'
 import {depositHit,depositLayout} from './deposits.ts'
 import {drawDeposit} from './deposit-art.ts'
 import {oreGround,oreUnits} from './ore-ground.ts'
 import {createWorkerActor,forgeMotion,prepareWorkerArt,professionOf,updateWorkerActor,workerPose,type WorkerActor} from './worker-art.ts'
 import {distance,pointOn,portion,trace,tunnelRadius,type Point} from './tunnel.ts'
+import {excavationDotSpacing,excavationHit,tunnelPlans} from './excavation-hit.ts'
 export type Mode='pan'|'dig'|'mine'
 const strata=[0x8a5744,0x754837,0x624051,0x53364b,0x433446,0x342e40]
 const noise=(x:number,y:number)=>((Math.imul(x+19,374761393)^Math.imul(y+29,668265263))>>>0)%100/100
@@ -30,6 +31,8 @@ export class MineMap extends Phaser.Scene {
   private drawingPointer:number|null=null
   get hasDraft(){return this.drawingPointer===null&&this.draft.length>1}
   private tapStart:Point|null=null
+  private excavationTap:Point|null=null
+  private excavationSelection?:number
   private fingers=new Map<number,Point>()
   private deposits!:Phaser.GameObjects.Graphics
   private excavation!:Phaser.GameObjects.Graphics
@@ -42,12 +45,13 @@ export class MineMap extends Phaser.Scene {
   private sparks!:Phaser.GameObjects.Graphics
   private plans!:Phaser.GameObjects.Graphics
   private constructionLabels:Phaser.GameObjects.Text[]=[]
+  private altarHud?:{container:Phaser.GameObjects.Container;ink:Phaser.GameObjects.Graphics;labels:Phaser.GameObjects.Text[];key:string;width:number}
   private forgeBadge?:{container:Phaser.GameObjects.Container;icon:Phaser.GameObjects.Graphics;text:Phaser.GameObjects.Text;key:string}
   private terrainKey=''
   private depositKey=''
   private lastWorld?:World
   private buildingPreview?:{plots:ReadonlySet<number>;selected?:number;width:number;height:number;isForge:boolean;underground:boolean}
-  constructor(private world:()=>World,private changed:()=>void,private selectDeposit:(id:number|null)=>void,private inspectHousing:(anchor:number)=>void,private inspectForge:()=>void=()=>{},private chooseBuildingPlot:(anchor:number)=>void=()=>{},private inspectWarehouse:()=>void=()=>{},private paused:()=>boolean=()=>false,private inspectTribute:()=>void=()=>{}){super('mine')}
+  constructor(private world:()=>World,private changed:()=>void,private selectDeposit:(id:number|null)=>void,private inspectHousing:(anchor:number)=>void,private inspectForge:()=>void=()=>{},private chooseBuildingPlot:(anchor:number)=>void=()=>{},private inspectWarehouse:()=>void=()=>{},private paused:()=>boolean=()=>false,private inspectTribute:()=>void=()=>{},private selectExcavation:(id:number|undefined)=>void=()=>{}){super('mine')}
   create(){
     this.drawLandscape()
     this.excavation=this.add.graphics()
@@ -59,6 +63,7 @@ export class MineMap extends Phaser.Scene {
     this.workerActors=[]
     this.constructionLabels=[]
     this.forgeBadge=undefined
+    this.altarHud=undefined
     this.warehouseFloorBadge=undefined
     this.sparks=this.add.graphics()
     prepareWorkerArt(this)
@@ -70,12 +75,14 @@ export class MineMap extends Phaser.Scene {
     this.input.addPointer(2)
     this.input.on('pointerdown',(p:Phaser.Input.Pointer)=>{
       this.fingers.set(p.id,{x:p.x,y:p.y})
+      this.setExcavationSelection(undefined)
       if(this.mode==='pan'||this.mode==='mine'){
         this.tapStart=this.fingers.size===1?{x:p.x,y:p.y}:null
         return
       }
       if(this.fingers.size>1){this.clearDraft();return}
       this.clearDraft()
+      this.excavationTap={x:p.x,y:p.y}
       const point=this.worldPoint(p)
       this.drawingPointer=p.id
       this.extendDraft(point)
@@ -102,7 +109,10 @@ export class MineMap extends Phaser.Scene {
         this.constrain()
         return
       }
-      if(this.drawingPointer===p.id)this.extendDraft(this.worldPoint(p))
+      if(this.drawingPointer===p.id){
+        if(this.excavationTap&&distance(this.excavationTap,p)>=8)this.excavationTap=null
+        this.extendDraft(this.worldPoint(p))
+      }
     })
     const up=(p:Phaser.Input.Pointer,inside:boolean)=>{
       if(inside&&(this.mode==='pan'||this.mode==='mine')&&this.tapStart&&this.fingers.size===1&&distance(this.tapStart,p)<8){
@@ -119,7 +129,7 @@ export class MineMap extends Phaser.Scene {
           this.fingers.delete(p.id)
           return
         }
-        if(this.mode==='pan'&&world.specializedRoles&&Math.abs(point.x-(xAt(altarPlot(world))+.5)*size)<22&&point.y>ground-36&&point.y<ground+5){
+        if(this.mode==='pan'&&world.specializedRoles&&this.hitsTribute(world,point)){
           this.inspectTribute();this.tapStart=null;this.fingers.delete(p.id);return
         }
         const warehouseX=xAt(depot)*size+size/2
@@ -141,13 +151,29 @@ export class MineMap extends Phaser.Scene {
         })
         if(this.mode==='pan'&&housing){this.inspectHousing(housingPlot(housing));this.tapStart=null;this.fingers.delete(p.id);return}
         const vein=point.y>=ground?depositHit(depositLayout(world),point,6/this.cameras.main.zoom):undefined
-        this.selectDeposit(vein?.id??null)
+        if(this.mode==='pan'&&!vein){
+          const id=excavationHit(world,point,this.cameras.main.zoom)
+          if(id!==undefined){
+            this.selectDeposit(null)
+            this.setExcavationSelection(id)
+          }else this.selectDeposit(null)
+        }else this.selectDeposit(vein?.id??null)
       }
       this.tapStart=null
       if(this.drawingPointer===p.id){
-        this.extendDraft(this.worldPoint(p),true)
-        this.drawingPointer=null
+        const point=this.worldPoint(p)
+        const tap=inside&&!this.buildingPreview&&this.fingers.size===1&&this.excavationTap&&distance(this.excavationTap,p)<8
+        const id=tap?excavationHit(this.world(),point,this.cameras.main.zoom):undefined
+        if(id!==undefined){
+          this.clearDraft()
+          this.selectDeposit(null)
+          this.setExcavationSelection(id)
+        }else{
+          this.extendDraft(point,true)
+          this.drawingPointer=null
+        }
       }
+      this.excavationTap=null
       this.fingers.delete(p.id)
       this.changed()
     }
@@ -155,7 +181,11 @@ export class MineMap extends Phaser.Scene {
     this.input.on('pointerupoutside',(p:Phaser.Input.Pointer)=>up(p,false))
     this.input.on('wheel',(p:Phaser.Input.Pointer,_items:unknown,_dx:number,dy:number)=>this.zoom(dy>0?-.13:.15,p.x,p.y))
   }
-  resetView(){this.cameras.main.centerOn(22*size,8.4*size);this.zoom(0)}
+  resetView(){
+    const camera=this.cameras.main
+    const y=this.world().specializedRoles?Math.min(8.4*size,ground+(camera.height/2-62)/camera.zoom):8.4*size
+    camera.centerOn(22*size,y);this.zoom(0)
+  }
   focusWarehouse(){
     const camera=this.cameras.main
     if(!camera)return
@@ -165,6 +195,7 @@ export class MineMap extends Phaser.Scene {
     this.constrain()
   }
   previewBuilding(plots:number[],selected:number|undefined,width:number,height:number,isForge:boolean,center=false,underground=false){
+    this.setExcavationSelection(undefined)
     this.buildingPreview={plots:new Set(plots),selected,width,height,isForge,underground}
     if(center){
       const camera=this.cameras.main
@@ -176,8 +207,14 @@ export class MineMap extends Phaser.Scene {
     }
   }
   clearBuildingPreview(){this.buildingPreview=undefined}
+  setExcavationSelection(id:number|undefined){
+    if(this.excavationSelection===id)return
+    this.excavationSelection=id
+    this.selectExcavation(id)
+  }
   clearDraft(){
-    this.draft=[];this.planned=[];this.drawingPointer=null
+    this.draft=[];this.planned=[];this.drawingPointer=null;this.excavationTap=null
+    this.setExcavationSelection(undefined)
     this.changed()
   }
   private extendDraft(point:Point,final=false){
@@ -228,6 +265,7 @@ export class MineMap extends Phaser.Scene {
     this.drawPlans(world)
     this.drawWorkers(world)
     this.drawForgeBadge(world)
+    this.drawAltarHud(world)
   }
   private drawLandscape(){
     // Bake decorative soil once. Keeping thousands of vector commands in one
@@ -425,9 +463,69 @@ export class MineMap extends Phaser.Scene {
     icon.fillStyle(0x4b5363).fillRect(left+5,-6,width-10,2)
     if(state.percent>0)icon.fillStyle(color).fillRect(left+5,-6,(width-10)*state.percent/100,2)
   }
+  private hitsTribute(world:World,point:Point){
+    const {anchor,width}=altarSite(world),x=(xAt(anchor)+width/2)*size
+    const badge=this.altarHud,scale=badge?.container.scale??1
+    const onBuild=Math.abs(point.x-x)<width*size/2&&point.y>ground-tributeTop&&point.y<ground+5
+    const onBadge=!!badge?.container.visible&&Math.abs(point.x-badge.container.x)<badge.width*scale/2
+      &&point.y>=badge.container.y-26*scale&&point.y<=badge.container.y
+    return onBuild||onBadge
+  }
+  private drawAltarHud(world:World){
+    if(!world.specializedRoles||world.over){this.altarHud?.container.setVisible(false);return}
+    const {anchor,width}=altarSite(world),x=(xAt(anchor)+width/2)*size
+    const badge=altarBadge(world)
+    const signature=[badge.kind,...badge.items.flatMap(item=>[item.index,item.ingot,item.amount])].join('/')
+    if(!this.altarHud){
+      const ink=this.add.graphics()
+      this.altarHud={container:this.add.container(x,ground-68,[ink]).setDepth(5),ink,labels:[],key:'',width:0}
+    }
+    const hud=this.altarHud,c=this.cameras.main
+    const scale=Math.max(1,.88/c.zoom)
+    const cameraTop=c.scrollY+c.height/2-c.height/(2*c.zoom)
+    const pin=()=>{
+      const above=ground-68
+      const crowded=above-26*scale<cameraTop+4/c.zoom
+      const half=hud.width*scale/2
+      const rightEdge=c.scrollX+c.width/2+c.width/(2*c.zoom)
+      const side=x+width*size/2+half+5
+      const badgeX=crowded?(side+half<rightEdge-6?side:x-width*size/2-half-5):x
+      const badgeY=crowded?Math.max(ground-13,cameraTop+26*scale+4/c.zoom):above
+      hud.container.setPosition(badgeX,badgeY).setScale(scale).setVisible(ground>=cameraTop)
+    }
+    if(hud.key===signature){pin();return}
+    hud.key=signature
+    hud.labels.forEach(label=>label.destroy());hud.labels=[]
+    const addText=(s:string,x:number,y:number,color:string)=>{
+      const item=this.add.text(x,y,s,{fontFamily:'system-ui, sans-serif',fontSize:'14px',fontStyle:'bold',color})
+      item.setOrigin(0,.5);hud.container.add(item);hud.labels.push(item)
+      return item
+    }
+    const color=badge.kind==='short'?'#ffb6ac':badge.kind==='waiting'?'#ffd792':'#bbf3cb'
+    const label=addText(badge.label,0,-13,color)
+    let offset=label.width+9
+    const positions:number[]=[]
+    for(const item of badge.items){
+      positions.push(offset+7)
+      const count=addText(String(item.amount),offset+17,-13,color)
+      offset+=count.width+24
+    }
+    const content=badge.items.length?offset-7:label.width
+    const left=-content/2
+    hud.width=content+16
+    for(const item of hud.labels)item.x+=left
+    const edge=badge.kind==='short'?0xc27973:badge.kind==='waiting'?0xbb975e:0x82bc92
+    hud.ink.clear().fillStyle(0x242634,.98).fillRoundedRect(-hud.width/2,-26,hud.width,26,6)
+      .lineStyle(1,edge).strokeRoundedRect(-hud.width/2,-26,hud.width,26,6)
+    positions.forEach((p,i)=>drawAltarBadgeIcon(hud.ink,left+p,-13,badge.items[i].index,badge.items[i].ingot))
+    pin()
+  }
   private drawPlans(world:World){
     const g=this.plans.clear()
-    if(world.specializedRoles)drawTribute(g,world,(xAt(altarPlot(world))+.5)*size,ground)
+    if(world.specializedRoles){
+      const {anchor,width}=altarSite(world)
+      drawTribute(g,world,(xAt(anchor)+width/2)*size,ground,width*size)
+    }
     let labelIndex=0
     const showProgress=(anchor:number,width:number,top:number,progress:number,seconds:number)=>{
       let label=this.constructionLabels[labelIndex]
@@ -492,26 +590,23 @@ export class MineMap extends Phaser.Scene {
     }
     for(let i=labelIndex;i<this.constructionLabels.length;i++)this.constructionLabels[i].setVisible(false)
     for(const order of world.orders){
-      if(!isDigOrder(order))continue
+      if(order.kind!=='room')continue
       const bore=order.waiting?world.orders.find(o=>o.kind==='bore'&&o.digId===order.id):undefined
       const state=digPlanState(order,bore)
       if(!state)continue
       const color=state==='paused'?0x9b99a8:state==='boring'?0xee9b78:0xffce82
-      if(order.kind==='room'){
-        g.fillStyle(color,.18)
-        for(const id of order.cells)if(!world.cells[id].room)g.fillRect(xAt(id)*size,yAt(id)*size,size,size)
-        continue
-      }
-      const tunnel=world.tunnels.find(t=>t.id===order.id)!
-      const end=tunnel.path.at(-1)!.distance
-      if(tunnel.opened>=end)continue
-      const length=end-tunnel.opened
+      g.fillStyle(color,.18)
+      for(const id of order.cells)if(!world.cells[id].room)g.fillRect(xAt(id)*size,yAt(id)*size,size,size)
+    }
+    for(const {order,tunnel,state,length} of tunnelPlans(world)){
+      const selected=order.id===this.excavationSelection
+      const color=selected?0xaaebda:state==='paused'?0x9b99a8:state==='boring'?0xee9b78:0xffce82
       const tip=pointOn(tunnel.path,tunnel.opened)
-      paintDot(g.fillStyle(color,.8),tip.x,tip.y,4)
-      g.fillStyle(color,.52)
-      for(let offset=12;offset<length;offset+=12){
+      paintDot(g.fillStyle(color,selected?1:.8),tip.x,tip.y,selected?5:4)
+      g.fillStyle(color,selected?.95:.52)
+      for(let offset=excavationDotSpacing;offset<length;offset+=excavationDotSpacing){
         const p=pointOn(tunnel.path,tunnel.opened+offset)
-        paintDot(g,p.x,p.y,1.8)
+        paintDot(g,p.x,p.y,selected?2.8:1.8)
       }
     }
     if(this.buildingPreview){

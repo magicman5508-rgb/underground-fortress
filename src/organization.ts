@@ -537,6 +537,25 @@ export function shownTeamEffects(world:World,team:Team){
   return [...best.values()]
 }
 
+// Preview precisely the same move/swap as the live appointment, without editing the round.
+export function appointmentImpact(world:World,officer:Officer,target:Position){
+  const preview={...world,officers:world.officers.map(item=>({...item}))}
+  const candidate=preview.officers.find(item=>item.id===officer.id)
+  if(!world.officers.includes(officer)||!candidate||!appoint(preview,candidate,target))return null
+  const includes=(slot:Position|null,team:Team)=>slot==='leader'||slot===`part:${team.part}`||slot===`team:${team.id}`
+  return world.teams.filter(team=>includes(officer.position,team)||includes(target,team)).flatMap(team=>{
+    const job=teamJob(world,team)
+    return samples.filter(duty=>matchDuty(job,duty.context)).flatMap<{team:Team;label:string;before:number;after:number;delta:number;unit:'load'|'speed'}>(({label,context})=>{
+      const before=efficiency(world,team.id,context),after=efficiency(preview,team.id,context)
+      if(context.kind==='haul'){
+        const previous=haulCapacity(world,before),next=haulCapacity(preview,after)
+        return previous===next?[]:[{team,label,before:previous,after:next,delta:next/previous-1,unit:'load' as const}]
+      }
+      return Math.abs(after-before)<.0005?[]:[{team,label,before,after,delta:after/before-1,unit:'speed' as const}]
+    })
+  }).sort((a,b)=>Math.abs(b.delta)-Math.abs(a.delta))
+}
+
 export function comparisons(world:World,candidate:Candidate){
   const officer:Officer={...candidate,position:null,locked:false,legacy:false,pickaxe:null}
   return positions(world).flatMap(slot=>{

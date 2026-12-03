@@ -1,0 +1,13 @@
+#excavation-selection{
+  position:absolute;z-index:2;bottom:8px;left:50%;transform:translateX(-50%);
+  display:flex;align-items:center;gap:6px;padding:5px 6px 5px 10px;
+  border:1px solid #76b7ab;border-radius:9px;background:#222d37f7;box-shadow:0 2px 14px #15131c6e;
+  color:#e3f1e7;white-space:nowrap
+}
+#excavation-selection[hidden]{display:none}
+#excavation-selection strong,#excavation-selection small{display:block}
+#excavation-selection small{color:#b7dbd3}
+#excavation-selection button{min-height:42px}
+#cancel-excavation{color:#ffe0d1;border-color:#ad786e;background:#49333a}
+#cancel-excavation:hover{background:#5d3c42}
+#close-excavation{min-width:42px}

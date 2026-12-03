@@ -42,19 +42,27 @@ export function surfaceChoices(width:number){
     .sort((a,b)=>Math.abs(xAt(a)-xAt(origin))-Math.abs(xAt(b)-xAt(origin))||a-b)
 }
 
-export function altarPlot(world:World){
+export function altarSite(world:World){
   const occupied=(anchor:number)=>world.housing.some(h=>h.surface&&surfaceCells(h.anchor,housingTypes[h.kind].width).includes(anchor))
     ||!!world.forge&&surfaceCells(world.forge.anchor,forgeSize(world.forge).width).includes(anchor)
-  if(!occupied(tributeAltarAnchor))return tributeAltarAnchor
-  // Older saves can already have a surface building where the default altar goes.
-  for(const candidate of surfaceChoices(1).sort((a,b)=>Math.abs(a-tributeAltarAnchor)-Math.abs(b-tributeAltarAnchor))){
-    if(Math.abs(candidate-depot)>1&&Math.abs(candidate-origin)>1&&!occupied(candidate))return candidate
+  const fits=(anchor:number,width:number)=>{
+    const cells=surfaceCells(anchor,width)
+    return cells.length>0&&cells.every(cell=>Math.abs(cell-depot)>1&&Math.abs(cell-origin)>1&&!occupied(cell))
   }
-  return idAt(0,surface)
+  if(fits(tributeAltarAnchor,2))return {anchor:tributeAltarAnchor,width:2}
+  // Keep existing surface buildings in saved rounds; move the altar to the closest clear lot.
+  for(const width of [2,1])for(const anchor of surfaceChoices(width).sort((a,b)=>Math.abs(a-tributeAltarAnchor)-Math.abs(b-tributeAltarAnchor))){
+    if(fits(anchor,width))return {anchor,width}
+  }
+  return {anchor:idAt(0,surface),width:1}
 }
+export const altarPlot=(world:World)=>altarSite(world).anchor
 function surfaceObstacles(world:World){
   const reserved=new Set([depot-1,depot,depot+1,origin-1,origin,origin+1])
-  if(world.specializedRoles)reserved.add(altarPlot(world))
+  if(world.specializedRoles){
+    const {anchor,width}=altarSite(world)
+    for(let offset=0;offset<width;offset++)reserved.add(anchor+offset)
+  }
   for(const housing of world.housing){
     if(housing.surface)for(const cell of surfaceCells(housing.anchor,housingTypes[housing.kind].width))reserved.add(cell)
   }
