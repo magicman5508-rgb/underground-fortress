@@ -26,19 +26,19 @@ test('a completed rooftop supports another rendered lodging, not an overhang, an
   const upper=world.housing[1]
   assert.equal(upper.anchor,ground)
   assert.equal(housingPlot(upper),roof)
-  assert.equal(housingCapacity(world),12)
+  assert.equal(housingCapacity(world),14)
   assert.equal(canRemoveHousing(world,base.id),false)
   assert.equal(removeHousing(world,base.id),false)
   assert.ok(!availableForgePlots(world).includes(ground))
   const saved=readGame({getItem:()=>JSON.stringify(world)}).world!
   for(let i=0;i<1500&&!housingReady(saved.housing[1]);i++)tick(saved,.05)
   assert.ok(housingReady(saved.housing[1]))
-  assert.equal(housingCapacity(saved),16)
+  assert.equal(housingCapacity(saved),18)
   assert.equal(housingPlot(saved.housing[1]),roof)
   assert.ok(housingFits(saved,idAt(23,surface-2),0))
   assert.ok(removeHousing(saved,upper.id))
   assert.ok(removeHousing(saved,base.id))
-  assert.equal(housingCapacity(saved),8)
+  assert.equal(housingCapacity(saved),10)
 })
 
 test('rooftops must cover the entire footprint at the same height',()=>{
