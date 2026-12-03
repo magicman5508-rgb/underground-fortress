@@ -1,7 +1,9 @@
+import {organizationArt} from './organization-art.ts'
+import {ingotIcon} from './forge-queue.ts'
 import {officerPortrait} from './officer-portrait.ts'
 import {options,rarities,train,trainingCost,trainingResource,resolveTraining,type Profile} from './recruit.ts'
-import {autoWorkerTools,equipmentOptions,equip,ingotNames,materials,nextTribute,snapshot,type Legacy,type Pickaxe} from './expedition.ts'
-import {resources,xAt,yAt,type World,type Role} from './world.ts'
+import {autoWorkerTools,equipmentOptions,equip,ingotNames,materials,spendable,snapshot,type Legacy,type Pickaxe} from './expedition.ts'
+import {resources,xAt,yAt,type World} from './world.ts'
 import {addTeam,changeTeamJob,applyStarterRoster,planStarterRoster,nextTeamName,shownTeamEffects,teamCategories,teamPresets,appoint,batchSizes,bestDuty,buildHousing,cardsMissing,comparisons,discardCards,dismiss,drawCards,hireWorkers,
   canAffordHousing,canRemoveHousing,housingBuildCost,housingCapacity,housingFits,housingOccupancy,housingPlot,housingReady,housingSurfacePlots,housingTypes,jobNames,jobsFor,keepCard,moveWorkers,
   officerAt,optionActive,positionName,positions,profileEffect,removeHousing,removePart,removeTeam,reserveCount,
@@ -283,9 +285,8 @@ export function management(api:{
       partToggle.dataset.orgFocus='part-'+part.id
       partToggle.classList.add('org-chart-part','org-team-toggle')
       partToggle.setAttribute('aria-label',part.name+' 설정 · '+displayName(partLeader)+' · '+teams.length+'팀 · '+total+'명')
-      const symbols:Record<Role,string>={mine:'⛏',dig:'↧',haul:'⬒',build:'⚒',smelt:'♨'}
-      const symbol=node('span',symbols[part.role], 'org-chart-symbol')
-      symbol.setAttribute('aria-hidden','true')
+      const symbol=organizationArt(part.role)
+      symbol.classList.add('org-chart-symbol')
       const partName=node('strong',part.name,'org-chart-part-name')
       const partCount=node('small',teams.length+'팀 · '+total+'명','org-chart-part-count')
       partToggle.append(symbol,partName,partCount,organizationSlot('파트장',partLeader))
@@ -342,7 +343,7 @@ export function management(api:{
         toggle.setAttribute('aria-label',team.name+' 상세 · '+displayName(leader))
         toggle.dataset.orgFocus='team-'+team.id
         const title=node('span',undefined,'org-team-title')
-        title.append(node('strong',team.name))
+        title.append(organizationArt(jobId),node('strong',team.name))
         toggle.append(title,organizationSlot('팀장',leader))
         const staff=node('div',undefined,'org-team-staff')
         staff.setAttribute('role','group')
@@ -647,32 +648,60 @@ export function management(api:{
   function recruitment(focusDetail=false){
     show('모집')
     const w=world(),beds=Math.max(0,housingCapacity(w)-w.workers.length)
-    const controls=node('div',undefined,'stack')
-    controls.append(node('h3','일반 인부'),
-      node('p','빈 숙소 '+beds+'칸 · 석재 '+w.stock[4]+'개'))
-    const crew=node('div',undefined,'row')
-    for(const count of batchSizes){
-      const cost=workerHireCost(w,count)
-      crew.append(action(count+'명 · 석재 '+cost+'개',()=>{
-        if(hireWorkers(w,count))commit(recruitment);else feedback('숙소 정원이나 자원이 부족합니다.')
-      },w.over||beds<count||w.stock[4]<cost))
+    const controls=node('div',undefined,'recruit-art-grid')
+    const section=(title:string,icon:'worker'|'officer')=>{
+      const card=node('section',undefined,'recruit-art-card')
+      const heading=node('div',undefined,'recruit-art-heading')
+      heading.append(organizationArt(icon),node('h3',title))
+      card.append(heading)
+      return card
     }
-    controls.append(crew,node('h3','직책자 카드'),node('p','카드 1장당 철괴·구리괴·금괴 각 1개 · 소지 '+ingotNames.map((name,i)=>name+' '+w.ingots[i]).join(' / ')))
-    const due=nextTribute(w)
-    const tributeIngots=due.ingots.flatMap((count,index)=>count?[ingotNames[index]+' '+count]:[])
-    if(tributeIngots.length)controls.append(node('small',due.day+'일 차 공물 · '+tributeIngots.join(' / ')+' · 모집과 같은 재고를 사용합니다.'))
-    const draws=node('div',undefined,'row')
+    const chip=(icon:SVGSVGElement,amount:number,label:string,short=false)=>{
+      const wrap=node('span',undefined,'recruit-art-chip'+(short?' is-short':''))
+      wrap.append(icon,node('b',String(amount)))
+      wrap.title=label
+      return wrap
+    }
+    const labor=section('일반 인부','worker')
+    const laborStock=node('div',undefined,'recruit-art-costs')
+    laborStock.append(chip(organizationArt('beds'),beds,'빈 숙소 '+beds+'칸'),
+      chip(organizationArt('stone'),w.stock[4],'보유 석재 '+w.stock[4]+'개'))
+    labor.append(laborStock)
+    const crew=node('div',undefined,'recruit-art-actions')
+    for(const count of batchSizes){
+      const cost=workerHireCost(w,count),name=count+'명 · 석재 '+cost+'개'
+      const add=action('',()=>{
+        if(hireWorkers(w,count))commit(recruitment);else feedback('숙소 정원이나 자원이 부족합니다.')
+      },w.over||beds<count||w.stock[4]<cost)
+      add.setAttribute('aria-label',name)
+      add.title=name+(beds<count?' · 숙소 부족':'')
+      add.append(node('strong',count+'명'),chip(organizationArt('stone'),cost,name,w.stock[4]<cost))
+      crew.append(add)
+    }
+    labor.append(crew)
+    const officers=section('직책자 카드','officer')
+    const officerStock=node('div',undefined,'recruit-art-costs')
+    officerStock.append(...ingotNames.map((name,i)=>chip(ingotIcon(i),spendable(w,i,true),'사용 가능 '+name+' '+spendable(w,i,true)+'개')))
+    officers.append(officerStock)
+    const draws=node('div',undefined,'recruit-art-actions')
     for(const count of batchSizes){
       const missing=cardsMissing(w,count)
       const title=missing.some(Boolean)?count+'장 · 부족 '+missing.flatMap((n,i)=>n?[ingotNames[i]+' '+n]:[]).join(', '):count+'장 모집'
-      draws.append(action(title,()=>{
+      const draw=action('',()=>{
         if(drawCards(w,count)){
           cardId=undefined;markedCards.clear();commit(recruitment)
           body.closest('dialog')?.scrollTo(0,0)
         }
-      },w.cards.length>0||missing.some(Boolean)))
+      },w.over||w.cards.length>0||missing.some(Boolean))
+      draw.setAttribute('aria-label',title)
+      draw.title=title
+      const recipe=node('span',undefined,'recruit-art-costs')
+      recipe.append(...ingotNames.map((name,i)=>chip(ingotIcon(i),count,name+' '+count+'개'+(missing[i]?' · '+missing[i]+'개 부족':''),!!missing[i])))
+      draw.append(node('strong',count+'장'),recipe)
+      draws.append(draw)
     }
-    controls.append(draws)
+    officers.append(draws)
+    controls.append(labor,officers)
     const links=node('div',undefined,'row')
     links.append(action('조직으로',org))
     body.append(links)
