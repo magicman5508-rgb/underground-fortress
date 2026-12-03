@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import {buildHousing,ensureSmeltingOrganization,housingFits,housingSurfacePlots,housingTypes,teamSize} from './organization.ts'
+import {buildHousing,ensureForgeSupplyOrganization,ensureSmeltingOrganization,housingFits,housingSurfacePlots,housingTypes,teamSize} from './organization.ts'
 import Phaser from 'phaser'
 import {teamActivity} from './team-activity.ts'
 import {MineMap} from './map.ts'
@@ -7,7 +7,7 @@ import {addBoreOrder,addMineOrder,addTunnel,cancelOrder,isDigOrder,setOrderPause
 import {options,rarities} from './recruit.ts'
 import {acknowledgeTributePopup,autoWorkerTools,buildAltar,craft,currentDay,hasRelic,ingotNames,legacyKey,materials,payTribute,relics,resurrect,setRelic,smelt,snapshot,roundDayLength,showTributePopup,timeRemaining,tributeReport,tributeRequirementText,tributeWarning,type Legacy,type TributeReport} from './expedition.ts'
 import {soilResource as buildingSoilResource} from './world.ts'
-import {surfaceFits,availableForgePlots,buildForge,forgeLoad,forgeReady,forgeSize,forgeSizes,ingotSeconds,queueLimit,requiresForgeCrew,smeltingWorkers} from './facilities.ts'
+import {surfaceFits,availableForgePlots,buildForge,forgeLoad,forgeOrderReady,forgeReady,forgeSize,forgeSizes,forgeSupplyCounts,ingotSeconds,queueLimit,requiresForgeCrew,smeltingWorkers,supplyWorkers} from './facilities.ts'
 import {backupKey,readBackup,readGame,writeRound} from './save.ts'
 import {management,pickDetail,pickTitle} from './management.ts'
 import './style.css'
@@ -25,6 +25,7 @@ function stored<T>(id:string):T|null{
 const startup=readGame(localStorage)
 let world=startup.world??createCampaignWorld()
 ensureSmeltingOrganization(world)
+ensureForgeSupplyOrganization(world)
 let legacy=stored<Legacy>(legacyKey)
 let best=stored<number>(bestKey)??0
 function remember(entry:Legacy){
@@ -275,7 +276,7 @@ function forge(){
   const surfaceForge=world.rulesVersion===2
   const facility=world.forge
   if(surfaceForge&&!facility){
-    body.append(make('p','제련소 크기를 고르고 지도에 배치하세요. 일할 인부는 조직의 제련팀에 배치합니다.'))
+    body.append(make('p','제련소를 지은 뒤 조직에서 제련팀과 제련보급팀에 인부를 배치하세요.'))
     for(const [kind,type] of forgeSizes.entries()){
       const room=make('section',undefined,'group')
       const stock=make('small')
@@ -310,7 +311,10 @@ function forge(){
   const coal=make('small')
   body.append(coal)
   const crew=surfaceForge&&facility&&requiresForgeCrew(world)?make('p'):null
-  if(crew)body.append(crew,button('조직에서 인부 배치',manage.org))
+  if(crew)body.append(crew)
+  const supply=surfaceForge&&facility&&world.forgeSupply?make('small'):null
+  if(supply)body.append(supply,make('small','일반 운반팀은 적치물을 창고로, 제련보급팀은 예약한 광석과 석탄을 창고에서 제련소로 나릅니다.'))
+  if(crew||supply)body.append(button('조직에서 인부 배치',manage.org))
   const queue=surfaceForge&&facility?make('p'):null
   if(queue)body.append(queue)
   const updates:Array<()=>void>=[]
@@ -319,7 +323,7 @@ function forge(){
     const process=(count:number)=>{
       if(!smelt(world,i,count)){feedback('창고의 광석·석탄 또는 제련 대기열의 빈자리를 확인하세요.');return}
       commit(forge)
-      if(surfaceForge)feedback(name+' '+count+'개를 제련 대기열에 넣었습니다.')
+      if(surfaceForge)feedback(name+' '+count+'개 예약 완료'+(supply?' · 자재 운반 후 제련합니다.':'.'))
     }
     const stock=make('span')
     const one=button(surfaceForge?'1개 예약':'1개 제련',()=>process(1))
@@ -336,17 +340,21 @@ function forge(){
   }
   const refresh=()=>{
     if(!coal.isConnected||!panel.open)return
-    coal.textContent='보유 석탄 '+world.stock[3]+'개'
+    coal.textContent='창고 '+(supply?'사용 가능 ':'')+'석탄 '+world.stock[3]+'개'
     for(const update of updates)update()
     if(queue&&facility){
       const active=facility.queue[0]
       const workers=crew?smeltingWorkers(world):[]
-      const onSite=workers.filter(worker=>worker.status==='제련 중'||worker.status==='제련 예약 대기')
+      const onSite=workers.filter(worker=>['제련 중','제련 예약 대기','제련 자재 도착 대기'].includes(worker.status))
       const capacity=forgeSize(facility).crew
       if(crew)crew.textContent='제련소 근무 '+Math.min(capacity,onSite.length)+' / '+capacity+'명 · 제련팀 배치 '+workers.length+'명'
+      const couriers=supply?supplyWorkers(world).length:0
+      const cargo=forgeSupplyCounts(world)
+      if(supply)supply.textContent='제련보급팀 '+couriers+'명 · 창고 대기 '+cargo.waiting+'묶음 · 운반 중 '+cargo.inTransit+'묶음 · 도착 '+cargo.delivered+'묶음'
       const work=' · 대기열 '+forgeLoad(facility)+' / '+queueLimit+'개'
-      queue.textContent=!active?'제련 대기 없음':crew&&!onSite.length?
-        (workers.length?'제련팀 도착 대기':'제련팀에 인부를 배치하세요')+work:
+      queue.textContent=!active?'제련 대기 없음':!forgeOrderReady(active)?
+        (couriers||cargo.inTransit?'제련 자재 도착 대기':'운반파트의 제련보급팀에 인부를 배치하세요')+work:
+        crew&&!onSite.length?(workers.length?'제련팀 도착 대기':'제련팀에 인부를 배치하세요')+work:
         '제련 중 · '+ingotNames[active.type]+' '+Math.min(99,Math.floor(100*facility.work/ingotSeconds))+'%'+work
     }
     setTimeout(refresh,300)
@@ -586,6 +594,7 @@ function backupCurrent(){
 function loadRound(round:World){
   world=round
   ensureSmeltingOrganization(world)
+  ensureForgeSupplyOrganization(world)
   clearOreDiscovery()
   manage.reset()
   selectDeposit(null)

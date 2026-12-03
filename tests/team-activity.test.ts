@@ -19,6 +19,7 @@ test('field report lists each team separately and counts mixed statuses',()=>{
     ['운반 A팀',2,'운반 중 1명 · 적치물 대기 1명'],
     ['시설건설 A팀',2,'작업 대기'],
     ['제련 A팀',0,'인원 없음'],
+    ['제련보급 A팀',0,'인원 없음'],
     [otherTeam.name,0,'인원 없음'],
   ])
 })

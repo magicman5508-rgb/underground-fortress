@@ -6,11 +6,20 @@ import {cellSize as size,columns,rows,surface,origin,depot,idAt,xAt,yAt,oreColor
 import {depositHit,depositLayout} from './deposits.ts'
 import {drawDeposit} from './deposit-art.ts'
 import {oreGround,oreUnits} from './ore-ground.ts'
-import {drawWorker,professionOf} from './worker-art.ts'
+import {createWorkerActor,prepareWorkerArt,professionOf,updateWorkerActor,type WorkerActor} from './worker-art.ts'
 import {distance,pointOn,portion,trace,tunnelRadius,type Point} from './tunnel.ts'
 export type Mode='pan'|'dig'|'mine'
 const strata=[0x8a5744,0x754837,0x624051,0x53364b,0x433446,0x342e40]
 const noise=(x:number,y:number)=>((Math.imul(x+19,374761393)^Math.imul(y+29,668265263))>>>0)%100/100
+const landscapeTiles=24
+const landscapeHeight=rows*size-ground+4
+const landscapeScale=.75
+// Phaser's WebGL circle command uses much denser arc tessellation than these
+// sub-30px markers need. Keep the points on the same round footprint.
+function paintDot(g:Phaser.GameObjects.Graphics,x:number,y:number,radius:number){
+  return g.fillEllipse(x,y,radius*2,radius*2,radius<=4?12:24)
+}
+const landscapeKey=(left:number)=>'earth-art-'+left
 
 export class MineMap extends Phaser.Scene {
   mode:Mode='pan'
@@ -20,13 +29,14 @@ export class MineMap extends Phaser.Scene {
   get hasDraft(){return this.drawingPointer===null&&this.draft.length>1}
   private tapStart:Point|null=null
   private fingers=new Map<number,Point>()
-  private terrain!:Phaser.GameObjects.Graphics
   private deposits!:Phaser.GameObjects.Graphics
   private excavation!:Phaser.GameObjects.Graphics
   private surfaceArt!:Phaser.GameObjects.Graphics
   private warehouseArt!:Phaser.GameObjects.Graphics
   private warehouseKey=''
-  private actors!:Phaser.GameObjects.Graphics
+  private actorLayer!:Phaser.GameObjects.Container
+  private workerActors:WorkerActor[]=[]
+  private sparks!:Phaser.GameObjects.Graphics
   private plans!:Phaser.GameObjects.Graphics
   private terrainKey=''
   private depositKey=''
@@ -34,17 +44,20 @@ export class MineMap extends Phaser.Scene {
   private buildingPreview?:{plots:ReadonlySet<number>;selected?:number;width:number;height:number;isForge:boolean}
   constructor(private world:()=>World,private changed:()=>void,private selectDeposit:(id:number|null)=>void,private inspectHousing:(anchor:number)=>void,private inspectForge:()=>void=()=>{},private chooseBuildingPlot:(anchor:number)=>void=()=>{},private inspectWarehouse:()=>void=()=>{}){super('mine')}
   create(){
-    this.terrain=this.add.graphics()
+    this.drawLandscape()
     this.excavation=this.add.graphics()
     this.deposits=this.add.graphics()
     this.surfaceArt=this.add.graphics()
     this.warehouseArt=this.add.graphics()
     this.plans=this.add.graphics()
-    this.actors=this.add.graphics()
+    this.actorLayer=this.add.container()
+    this.workerActors=[]
+    this.sparks=this.add.graphics()
+    prepareWorkerArt(this)
     this.cameras.main.setBackgroundColor(0x9bb5bd)
     const center=()=>this.resetView()
     this.scale.on('resize',()=>{this.terrainKey='';this.zoom(0)})
-    this.drawLandscape()
+    this.drawSurfaceLandscape()
     center()
     this.input.addPointer(2)
     this.input.on('pointerdown',(p:Phaser.Input.Pointer)=>{
@@ -202,21 +215,36 @@ export class MineMap extends Phaser.Scene {
     this.drawWorkers(world)
   }
   private drawLandscape(){
-    const width=columns*size
-    const g=this.terrain.clear()
-    for(let y=surface+1;y<rows;y++){
-      const color=strata[Math.min(strata.length-1,Math.floor((y-surface-1)/4))]
-      g.fillStyle(color).fillRect(0,y*size,width,size)
-      for(let x=0;x<columns;x++){
-        const left=x*size,top=y*size
-        const seed=noise(x,y)
-        const offset=noise(y+13,x+7)
-        const px=left+5+seed*26,py=top+offset*size
-        g.fillStyle(seed>.5?0xffbea1:0x211923,.045+seed*.065).fillEllipse(px,py,6+seed*23,3+seed*7)
-        if(offset>.45)g.lineStyle(1,0xe0a087,.12).lineBetween(px-6,py+4,px+8,py+1+offset*6)
+    // Bake decorative soil once. Keeping thousands of vector commands in one
+    // Graphics object costs each frame even when neither soil nor camera moves.
+    const g=this.make.graphics({x:0,y:0},false).setScale(landscapeScale)
+    for(let tile=0;tile<columns;tile+=landscapeTiles){
+      const left=tile*size, width=Math.min(landscapeTiles,columns-tile)*size
+      const key=landscapeKey(left)
+      if(!this.textures.exists(key)){
+        g.clear()
+        for(let y=surface+1;y<rows;y++){
+          const top=(y-surface-1)*size+4
+          const color=strata[Math.min(strata.length-1,Math.floor((y-surface-1)/4))]
+          g.fillStyle(color).fillRect(0,top,width,size)
+          // Neighbor shapes may spill over a chunk boundary. Rasterize both
+          // portions using the same global coordinates for a seamless join.
+          for(let x=Math.max(0,tile-1);x<Math.min(columns,tile+landscapeTiles+1);x++){
+            const seed=noise(x,y),offset=noise(y+13,x+7)
+            const px=x*size-left+5+seed*26,py=top+offset*size
+            g.fillStyle(seed>.5?0xffbea1:0x211923,.045+seed*.065).fillEllipse(px,py,6+seed*23,3+seed*7)
+            if(offset>.45)g.lineStyle(1,0xe0a087,.12).lineBetween(px-6,py+4,px+8,py+1+offset*6)
+          }
+        }
+        g.fillStyle(0xa48159).fillRect(0,0,width,4)
+        g.generateTexture(key,width*landscapeScale,landscapeHeight*landscapeScale)
       }
+      this.add.image(left,ground-4,key).setOrigin(0).setScale(1/landscapeScale)
     }
-    g.fillStyle(0xa48159).fillRect(0,ground-4,width,4)
+    g.destroy()
+  }
+  private drawSurfaceLandscape(){
+    const width=columns*size
     const sky=this.surfaceArt.clear()
     sky.fillStyle(0x9bb5bd).fillRect(0,0,width,ground)
     sky.fillStyle(0xf9d6a0).fillCircle(26*size,62,29)
@@ -264,8 +292,7 @@ export class MineMap extends Phaser.Scene {
     g.lineStyle(radius*2,color,opacity).fillStyle(color,opacity)
     // Circles keep the cap and every joint round even on tight turns.
     if(points.length>1)g.strokePoints([...points])
-    g.fillCircle(points[0].x,points[0].y,radius)
-    for(let i=1;i<points.length;i++)g.fillCircle(points[i].x,points[i].y,radius)
+    for(const {x,y} of points)paintDot(g,x,y,radius)
   }
   private drawExcavation(world:World){
     const g=this.excavation.clear()
@@ -337,11 +364,11 @@ export class MineMap extends Phaser.Scene {
       if(tunnel.opened>=end)continue
       const length=end-tunnel.opened
       const tip=pointOn(tunnel.path,tunnel.opened)
-      g.fillStyle(color,.8).fillCircle(tip.x,tip.y,4)
+      paintDot(g.fillStyle(color,.8),tip.x,tip.y,4)
       g.fillStyle(color,.52)
       for(let offset=12;offset<length;offset+=12){
         const p=pointOn(tunnel.path,tunnel.opened+offset)
-        g.fillCircle(p.x,p.y,1.8)
+        paintDot(g,p.x,p.y,1.8)
       }
     }
     if(this.buildingPreview){
@@ -362,7 +389,7 @@ export class MineMap extends Phaser.Scene {
     if(this.mode==='dig'&&this.planned.length){
       const points=this.planned
       const end=points.at(-1)!
-      g.fillStyle(0x9affdf,.16).fillCircle(end.x,end.y,tunnelRadius)
+      paintDot(g.fillStyle(0x9affdf,.16),end.x,end.y,tunnelRadius)
       this.stroke(g,points,2,0x9ff6df)
     }
     const terrain=terrainFor(world)
@@ -371,11 +398,14 @@ export class MineMap extends Phaser.Scene {
       const type=cell.pile.findIndex(n=>n)
       if(type<0)continue
       const {x,y}=terrain.point(cell.site)
-      g.fillStyle(oreColors[type]).fillCircle(x-4,y+4,3).fillCircle(x,y+3,4).fillCircle(x+4,y+6,3)
+      paintDot(g.fillStyle(oreColors[type]),x-4,y+4,3)
+      paintDot(g,x,y+3,4)
+      paintDot(g,x+4,y+6,3)
     }
   }
   private drawWorkers(world:World){
-    const g=this.actors.clear()
+    const g=this.sparks.clear()
+    let actorCount=0
     const terrain=terrainFor(world)
     const teams=new Map(world.teams.map(t=>[t.id,t]))
     const parts=new Map(world.parts.map(p=>[p.id,p]))
@@ -397,7 +427,10 @@ export class MineMap extends Phaser.Scene {
         .map(t=>({tip:pointOn(t.path,t.opened+8),span:distance(at,pointOn(t.path,t.opened))})).sort((a,b)=>a.span-b.span)[0]?.tip:undefined)
       const facing=(heading?.x??to.x)<at.x?-1:1
       const swing=face||digging||building?(heading?Math.atan2(heading.y-at.y,heading.x-at.x):-.75)+Math.sin(world.time*12)*.65:undefined
-      drawWorker(g,role,x,y,stride,facing,swing,worker.load?oreColors[worker.load.type]:undefined)
+      const cargo=worker.forgeCargo??worker.load
+      const actor=this.workerActors[actorCount]??(this.workerActors[actorCount]=createWorkerActor(this,this.actorLayer))
+      actorCount++
+      updateWorkerActor(actor,role,x,y,stride,facing,swing,cargo?.type)
       if(face&&site!==undefined){
         const vein=world.veins[world.cells[site].vein!]
         const phase=(world.time*2.6+worker.id*.31)%1
@@ -406,10 +439,11 @@ export class MineMap extends Phaser.Scene {
           for(let i=0;i<3;i++){
             const angle=i*2.3+worker.id
             const span=3+phase*(13+i*8)
-            g.fillStyle(color,1-phase*1.6).fillCircle(face.x+Math.cos(angle)*span,face.y+Math.sin(angle)*span,2.3-phase)
+            paintDot(g.fillStyle(color,1-phase*1.6),face.x+Math.cos(angle)*span,face.y+Math.sin(angle)*span,2.3-phase)
           }
         }
       }
     }
+    for(let i=actorCount;i<this.workerActors.length;i++)this.workerActors[i].view.setVisible(false)
   }
 }

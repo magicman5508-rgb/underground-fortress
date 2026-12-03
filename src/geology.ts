@@ -27,7 +27,7 @@ export function distanceFromEntrance(tile:number){
 export const bypassColumns=[23,33,42,52,61,72] as const
 const bypasses=new Set<number>(bypassColumns.flatMap(x=>[x,x+1]))
 
-export function generateVeins(random:()=>number){
+export function generateVeins(random:()=>number,sparse=false){
   const membership=new Map<number,number>()
   const veins:Vein[]=[]
   const integer=(min:number,max:number)=>min+Math.floor(random()*(max-min+1))
@@ -83,6 +83,7 @@ export function generateVeins(random:()=>number){
   add(3,12,15,10,12)
   add(2,28,32,12,14)
   add(0,36,40,17,20)
+  const surveyCount=veins.length
   for(const [ore,x,y] of [[1,25,13],[3,9,17],[3,17,18],[1,29,19],[1,35,25],
                          [2,47,16],[2,56,20],[2,64,24],[0,70,24],[3,44,17],[3,55,25]]){
     add(ore,x-2,x+2,y-1,y+1)
@@ -103,5 +104,37 @@ export function generateVeins(random:()=>number){
       if(veins.length===size)break
     }
   }
-  return {veins,membership}
+  return sparse?thinVeins(veins,membership,surveyCount):{veins,membership}
+}
+
+function thinVeins(veins:Vein[],membership:Map<number,number>,surveyCount:number){
+  // Keep the starting survey belts and any rare vein in precisely the same
+  // place. Thin each common ore independently so the useful variety survives.
+  const keep=new Set(veins.filter(vein=>vein.id<surveyCount||vein.ore===5).map(vein=>vein.id))
+  const distanceSquared=(a:Vein,b:Vein)=>(xAt(a.anchor)-xAt(b.anchor))**2+(yAt(a.anchor)-yAt(b.anchor))**2
+  for(let ore=0;ore<depositTypes.length;ore++){
+    const district=veins.filter(vein=>vein.ore===ore)
+    const protectedVeins=district.filter(vein=>keep.has(vein.id))
+    const candidates=district.filter(vein=>!keep.has(vein.id)).map(vein=>({
+      vein,nearest:Math.min(...protectedVeins.map(saved=>distanceSquared(vein,saved))),
+    }))
+    const cap=Math.ceil(district.length*.63)
+    // Preserve broad geographic coverage instead of just dropping the last
+    // generated fields. This removes entire deposits without changing shape.
+    for(let count=protectedVeins.length;count<cap&&candidates.length;count++){
+      let best=0
+      for(let i=1;i<candidates.length;i++)if(candidates[i].nearest>candidates[best].nearest)best=i
+      const [{vein}]=candidates.splice(best,1)
+      keep.add(vein.id)
+      for(const candidate of candidates)candidate.nearest=Math.min(candidate.nearest,distanceSquared(candidate.vein,vein))
+    }
+  }
+  const retained=veins.filter(vein=>keep.has(vein.id))
+  const index=new Map(retained.map((vein,id)=>[vein.id,id]))
+  const keptCells=new Map<number,number>()
+  for(const [cell,oldId] of membership){
+    const id=index.get(oldId)
+    if(id!==undefined)keptCells.set(cell,id)
+  }
+  return {veins:retained.map((vein,id)=>({...vein,id})),membership:keptCells}
 }

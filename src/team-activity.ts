@@ -1,6 +1,6 @@
 import type {World,Worker} from './world.ts'
 
-function fieldStatus(worker:Pick<Worker,'status'|'load'>){
+function fieldStatus(worker:Pick<Worker,'status'|'load'|'forgeCargo'>){
   const {status,load}=worker
   if(status.includes('굴착 중단'))return '광맥 앞 대기'
   if(status.includes('적치 공간 가득'))return '적치 공간 부족'
@@ -12,6 +12,9 @@ function fieldStatus(worker:Pick<Worker,'status'|'load'>){
   if(status.includes('굴착 중'))return '굴착 중'
   if(status.includes('건설 중'))return '건설 중'
   if(status==='제련 중'||status==='제련 예약 대기'||status==='제련소 작업 자리 대기'||status==='제련소 건설 대기')return status
+  if(worker.forgeCargo)return '제련 자재 운반 중'
+  if(status==='제련 보급 대기'||status==='제련 자재 도착 대기')return status
+  if(status==='제련 자재를 받으러 창고로 이동')return '창고로 이동'
   if(load||status.includes('운반')||status==='하차 완료')return '운반 중'
   if(status.includes('이동'))return '현장 이동'
   if(status==='수거할 적치물 없음')return '적치물 대기'
