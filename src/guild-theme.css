@@ -66,13 +66,12 @@ dialog::backdrop{background:radial-gradient(ellipse,#11131b85,#0d0e18b9)}
 .panel-head h2::before{content:'';display:inline-block;width:7px;height:7px;vertical-align:.23em;margin-right:10px;transform:rotate(45deg);background:#d5a872;box-shadow:0 0 0 2px #4d373b}
 .panel-head button{min-height:36px;min-width:36px}
 #panel-body{scrollbar-color:#8a715a #20232e}
-.location,#activity button,#deposit-card,#message,#confirm{
+#activity button,#deposit-card,#message,#confirm{
   background:linear-gradient(145deg,#302935f5,#202632f5);
   border-color:#987354;
   box-shadow:0 2px 8px #0b0d1977,inset 0 1px #ead2a41f;
 }
 #message{border:1px solid #79634d}
-.location strong{color:#ffcf91}
 #activity .idle-hud-head{color:#f5cc9b}
 #deposit-card #deposit-meter::-webkit-meter-optimum-value{background:linear-gradient(90deg,#6ebaad,#b1ead2)}
 .zoom button{border-color:#786451;background:linear-gradient(#3b3846,#282a36);box-shadow:0 2px 6px #180f1b88}

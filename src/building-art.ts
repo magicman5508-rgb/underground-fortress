@@ -1,5 +1,4 @@
-import lodge from './art/guild-lodge.svg?url'
-import lodgeHigh from './art/guild-lodge-high.svg?url'
+import {apartmentArtUrl} from './apartment-art.ts'
 import forge from './art/guild-smithy.svg?url'
 
 export type BuildingPicture='housing'|'forge'|'warehouse'
@@ -20,7 +19,7 @@ export function buildingPicture(kind:BuildingPicture,tier=1){
   const shadow='<ellipse cx="87" cy="90" rx="64" ry="8" fill="#10151c" opacity=".83"/><path d="M25 89h126M50 95h72" stroke="#677175" stroke-opacity=".34"/>'
   const scene='<path d="M0 79l33-21 16 12 28-27 29 28 21-20 49 31v22H0z" fill="#707b86" opacity=".13"/><path d="M17 57l12-4m119 7l11 3M38 27l8-3m89-1l9 3" stroke="#a79e8f" opacity=".30"/>'
   if(kind==='housing'||kind==='forge'){
-    const source=kind==='housing'?(t===0?lodge:lodgeHigh):forge
+    const source=kind==='housing'?apartmentArtUrl(Math.min(4,t+2)):forge
     const artWidth=[86,110,132,139][t],artHeight=[51,61,74,78][t]
     return make(scene+shadow+`<path d="M14 82h148v7H14z" fill="#393440" opacity=".7"/>
       <image href="${source}" x="${88-artWidth/2}" y="${88-artHeight}" width="${artWidth}" height="${artHeight}" preserveAspectRatio="none"/>

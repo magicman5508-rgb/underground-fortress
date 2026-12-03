@@ -47,7 +47,7 @@ function conifer(p:Paint,x:number,y:number,h:number,w:number,fill:string,light?:
     [x-w*.68,y-h*.30],[x-w*.42,y-h*.54],[x-w*.48,y-h*.53]],fill)
   if(light)stroke(p,[[x,y-h*.89],[x-2,y-h*.65],[x-w*.39,y-h*.43],[x-w*.22,y-h*.45],[x-w*.56,y-h*.23]],light,.8)
 }
-function skyline(p:Paint,left:number,right:number,ground:number){
+function skyline(p:Paint,left:number,right:number,ground:number,horizon?:CanvasImageSource){
   const sky=p.createLinearGradient(0,36,0,ground)
   sky.addColorStop(0,'#17263c');sky.addColorStop(.36,'#3c485e')
   sky.addColorStop(.72,'#965f67');sky.addColorStop(1,'#e3a076')
@@ -108,6 +108,7 @@ function skyline(p:Paint,left:number,right:number,ground:number){
       conifer(p,x,foot,height,height*.24,fill,layer===3?'rgba(121,135,134,.37)':undefined)
     }
   }
+  if(horizon&&left<firstShiftPaintWidth)p.drawImage(horizon,0,0)
   // Near ground stays low-saturation so lit building art remains legible.
   const edge=[]
   for(let x=Math.floor((left-24)/8)*8;x<=right+24;x+=8)edge.push([x,ground-1-random(x,9,49)*2] as Point)
@@ -210,9 +211,32 @@ function strata(p:Paint,left:number,right:number,ground:number,bottom:number){
   }
 }
 
-export function paintFrontier(p:Paint,left:number,width:number,ground:number,bottom:number){
+const firstShiftPaintWidth=1512
+export function openingPainting(image:HTMLImageElement,height:number,kind:'horizon'|'strata'){
+  // Bake smooth horizontal and vertical blends once, not per terrain strip.
+  const layer=document.createElement('canvas')
+  layer.width=firstShiftPaintWidth;layer.height=height
+  const p=layer.getContext('2d')!
+  const sky=kind==='horizon'
+  p.drawImage(image,0,sky?39:0,image.width,image.height-(sky?46:0),0,0,layer.width,layer.height)
+  p.globalCompositeOperation='destination-in'
+  const sides=p.createLinearGradient(0,0,layer.width,0)
+  sides.addColorStop(0,'transparent');sides.addColorStop(.07,'white')
+  sides.addColorStop(.81,'white');sides.addColorStop(1,'transparent')
+  p.fillStyle=sides;p.fillRect(0,0,layer.width,height)
+  if(!sky){
+    const depth=p.createLinearGradient(0,0,0,height)
+    depth.addColorStop(0,'rgba(255,255,255,.36)');depth.addColorStop(.035,'rgba(255,255,255,.94)')
+    depth.addColorStop(.68,'rgba(255,255,255,.90)');depth.addColorStop(1,'transparent')
+    p.fillStyle=depth;p.fillRect(0,0,layer.width,height)
+  }
+  return layer
+}
+
+export function paintFrontier(p:Paint,left:number,width:number,ground:number,bottom:number,horizon?:CanvasImageSource,shallow?:CanvasImageSource){
   const right=left+width
   p.lineCap='round';p.lineJoin='round'
-  skyline(p,left,right,ground)
+  skyline(p,left,right,ground,horizon)
   strata(p,left,right,ground,bottom)
+  if(shallow&&left<firstShiftPaintWidth)p.drawImage(shallow,0,ground)
 }

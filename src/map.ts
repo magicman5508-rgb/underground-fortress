@@ -1,8 +1,10 @@
 import {stockFraction,undergroundWarehouseReady,undergroundWarehouseSeconds,visibleWarehouseFloors,warehouseBaseHeight,warehouseCapacity,warehouseCombinedCapacity,warehouseFillColors,warehouseFloorHeight,warehouseHeight,warehouseIngotCapacity,warehouseIngotColors,warehouseLevel,warehouseRoofHeight,warehouseStored,warehouseTargetRatio} from './warehouse.ts'
 import {altarSite,forgeConstructionWork,forgeLot,forgeLotWidth,forgeMapActivity,forgeReady,forgeSize,stoneRecipeType} from './facilities.ts'
+import paintedStrata from './art/first-shift-strata.webp?url'
+import paintedHorizon from './art/first-shift-horizon.webp?url'
+import mineGate from './art/mine-gate.svg?url&no-inline'
 import altarArtwork from './art/dragon-altar.svg?url'
-import lodgeArtwork from './art/guild-lodge.svg?url'
-import lodgeHighArtwork from './art/guild-lodge-high.svg?url'
+import {apartmentArtKey,apartmentArtUrl,apartmentWidths} from './apartment-art.ts'
 import smithArtwork from './art/guild-smithy.svg?url'
 import {altarBadge,drawAltarBadgeIcon,drawTribute,tributeTop} from './tribute-art.ts'
 import {ingotNames,materials} from './expedition.ts'
@@ -15,7 +17,7 @@ import {oreGround,oreUnits} from './ore-ground.ts'
 import {createWorkerActor,forgeMotion,prepareWorkerArt,professionOf,updateWorkerActor,workerPose,type WorkerActor} from './worker-art.ts'
 import {distance,pointOn,portion,trace,tunnelRadius,type Point} from './tunnel.ts'
 import {excavationDotSpacing,excavationHit,tunnelPlans} from './excavation-hit.ts'
-import {paintFrontier} from './scene-art.ts'
+import {openingPainting,paintFrontier} from './scene-art.ts'
 export type Mode='pan'|'dig'|'mine'
 const landscapeTiles=24
 const landscapeHeight=rows*size
@@ -39,7 +41,6 @@ export class MineMap extends Phaser.Scene {
   private fingers=new Map<number,Point>()
   private deposits!:Phaser.GameObjects.Graphics
   private excavation!:Phaser.GameObjects.Graphics
-  private surfaceArt!:Phaser.GameObjects.Graphics
   private warehouseArt!:Phaser.GameObjects.Graphics
   private warehouseKey=''
   private warehouseFloorBadge?:Phaser.GameObjects.Text
@@ -60,16 +61,19 @@ export class MineMap extends Phaser.Scene {
   private buildingPreview?:{plots:ReadonlySet<number>;selected?:number;width:number;height:number;isForge:boolean;underground:boolean}
   constructor(private world:()=>World,private changed:()=>void,private selectDeposit:(id:number|null)=>void,private inspectHousing:(anchor:number)=>void,private inspectForge:()=>void=()=>{},private chooseBuildingPlot:(anchor:number)=>void=()=>{},private inspectWarehouse:()=>void=()=>{},private paused:()=>boolean=()=>false,private inspectTribute:()=>void=()=>{},private selectExcavation:(id:number|undefined)=>void=()=>{}){super('mine')}
   preload(){
+    this.load.image('first-shift-horizon',paintedHorizon)
+    this.load.image('first-shift-strata',paintedStrata)
+    this.load.svg('mine-gate',mineGate,{width:165,height:135})
     this.load.svg('dragon-altar',altarArtwork,{width:288,height:216})
-    this.load.image('guild-lodge',lodgeArtwork)
-    this.load.image('guild-lodge-high',lodgeHighArtwork)
+    for(const width of apartmentWidths)for(const groundFloor of [true,false])for(const roof of [true,false])
+      this.load.image(apartmentArtKey(width,groundFloor,roof),apartmentArtUrl(width,groundFloor,roof))
     this.load.image('guild-smithy',smithArtwork)
   }
   create(){
     this.drawLandscape()
     this.excavation=this.add.graphics()
     this.deposits=this.add.graphics()
-    this.surfaceArt=this.add.graphics()
+    this.add.image((xAt(origin)+.5)*size,ground,'mine-gate').setOrigin(.5,1).setDisplaySize(74,61)
     this.warehouseArt=this.add.graphics()
     this.altarArt=this.add.image(0,0,'dragon-altar').setOrigin(.5,1).setVisible(false)
     this.facilityLayer=this.add.container()
@@ -86,7 +90,6 @@ export class MineMap extends Phaser.Scene {
     this.cameras.main.setBackgroundColor(0x17263c)
     const center=()=>this.resetView()
     this.scale.on('resize',()=>{this.terrainKey='';this.zoom(0)})
-    this.drawSurfaceLandscape()
     center()
     this.input.addPointer(2)
     this.input.on('pointerdown',(p:Phaser.Input.Pointer)=>{
@@ -286,6 +289,10 @@ export class MineMap extends Phaser.Scene {
   private drawLandscape(){
     // Bake the whole illustration into four strips once, so pan and zoom use
     // ordinary cached textures instead of redrawing the scenery each frame.
+    const source=(key:string)=>this.textures.exists(key)?this.textures.get(key).getSourceImage() as HTMLImageElement:undefined
+    const skySource=source('first-shift-horizon'),stoneSource=source('first-shift-strata')
+    const sky=skySource?openingPainting(skySource,ground,'horizon'):undefined
+    const stone=stoneSource?openingPainting(stoneSource,480,'strata'):undefined
     for(let tile=0;tile<columns;tile+=landscapeTiles){
       const left=tile*size, width=Math.min(landscapeTiles,columns-tile)*size
       const key=landscapeKey(left)
@@ -294,34 +301,11 @@ export class MineMap extends Phaser.Scene {
         if(!texture)continue
         const p=texture.getContext()
         p.setTransform(landscapeScale,0,0,landscapeScale,-left*landscapeScale,0)
-        paintFrontier(p,left,width,ground,landscapeHeight)
+        paintFrontier(p,left,width,ground,landscapeHeight,sky,stone)
         texture.refresh()
       }
       this.add.image(left,0,key).setOrigin(0).setScale(1/landscapeScale)
     }
-  }
-  private drawSurfaceLandscape(){
-    const sky=this.surfaceArt.clear()
-    const x=xAt(origin)*size,y=ground
-    // The portal lines up with the existing first navigable passage.
-    sky.fillStyle(0x282735).fillRoundedRect(x-7,y-25,size+14,27,4)
-    sky.fillStyle(0x171e2b).fillRoundedRect(x+3,y-18,size-6,20,4)
-    for(const side of [-7,size-1]){
-      const p=x+side
-      sky.fillStyle(0x4b3a3c).fillRect(p,y-22,8,23)
-      sky.fillStyle(0x977050).fillRect(p+1,y-21,2,20)
-      sky.fillStyle(0x5d4650).fillRect(p-1,y-4,10,4)
-      sky.fillStyle(0xb79169).fillRect(p-1,y-7,10,2)
-      sky.fillStyle(0x7d6556).fillRect(p,y-18,8,2)
-    }
-    sky.fillStyle(0x44343c).fillRoundedRect(x-9,y-27,size+18,7,2)
-    sky.fillStyle(0xa77853).fillRect(x-6,y-26,size+12,2)
-    const center=x+size/2
-    sky.fillStyle(0xffb05c,.08).fillCircle(center,y-16,13)
-    sky.fillStyle(0xffb762,.17).fillCircle(center,y-16,8)
-    sky.fillStyle(0x322733).fillRoundedRect(center-3,y-21,6,9,2)
-    sky.fillStyle(0xffd488).fillRoundedRect(center-2,y-19,4,6,1)
-    sky.fillStyle(0xfff1c5).fillRect(center-1,y-18,2,4)
   }
   private drawWarehouse(world:World){
     const level=warehouseLevel(world)
@@ -443,15 +427,15 @@ export class MineMap extends Phaser.Scene {
     const x=xAt(anchor)*size,base=ground-level*size
     return point.x>=x&&point.x<x+width*size&&point.y>=base-height*size-10&&point.y<=base
   }
-  private drawSurfaceBuilding(g:Phaser.GameObjects.Graphics,anchor:number,width:number,height:number,ready:boolean,forge=false,level=0){
+  private drawSurfaceBuilding(g:Phaser.GameObjects.Graphics,anchor:number,width:number,height:number,ready:boolean,forge=false,level=0,roof=true,preview=false){
     const x=xAt(anchor)*size+3,base=ground-level*size,y=base-height*size,w=width*size-6
     if(!ready){
       g.lineStyle(2,0xd8ac70,.9).strokeRoundedRect(x,y+4,w,height*size-5,4)
       g.fillStyle(0xb58152,.8).fillRect(x+2,base-8,w-4,6)
       return
     }
-    const art=forge?'guild-smithy':height>1?'guild-lodge-high':'guild-lodge'
-    const key=(forge?'forge':'housing')+'-'+anchor+'-'+level
+    const art=forge?'guild-smithy':apartmentArtKey(width,level===0,roof)
+    const key=(preview?'preview-':'')+(forge?'forge':'housing')+'-'+anchor+'-'+level
     this.visibleFacilities.add(key)
     let sprite=this.facilityArt.get(key)
     if(!sprite){
@@ -460,7 +444,7 @@ export class MineMap extends Phaser.Scene {
       this.facilityArt.set(key,sprite)
     }
     if(sprite.texture.key!==art)sprite.setTexture(art)
-    sprite.setPosition(x+w/2,base).setDisplaySize(w+4,height*size+10)
+    sprite.setPosition(x+w/2,base).setDisplaySize(w+4,height*size+(forge?10:roof?7:0)).setAlpha(preview?.72:1)
     if(forge){
       const crew=width===2?1:width===3?2:4
       for(let n=0;n<crew;n++){
@@ -606,12 +590,19 @@ export class MineMap extends Phaser.Scene {
         showProgress(world.forge.anchor,type.width,ground-type.height*size,work.progress,work.seconds)
       }
     }
+    const completedLodgings=world.housing.filter(h=>h.surface&&housingReady(h))
     for(const lodging of world.housing){
       const type=housingTypes[lodging.kind]
       const ready=housingReady(lodging)
       const top=lodging.surface?ground-((lodging.level??0)+type.height)*size:yAt(lodging.anchor)*size
       if(!ready)showProgress(lodging.anchor,type.width,top,lodging.progress,type.seconds)
-      if(lodging.surface){this.drawSurfaceBuilding(g,lodging.anchor,type.width,type.height,ready,false,lodging.level);continue}
+      if(lodging.surface){
+        const column=xAt(lodging.anchor),level=lodging.level??0
+        const covered=ready&&completedLodgings.some(other=>other.level===level+type.height
+          &&xAt(other.anchor)<column+type.width&&xAt(other.anchor)+housingTypes[other.kind].width>column)
+        this.drawSurfaceBuilding(g,lodging.anchor,type.width,type.height,ready,false,level,!covered)
+        continue
+      }
       const x=xAt(lodging.anchor)*size,y=yAt(lodging.anchor)*size
       g.fillStyle(housingReady(lodging)?0x3d685c:0x775c45,.9)
         .fillRoundedRect(x+3,y+3,type.width*size-6,type.height*size-6,6)
@@ -620,7 +611,6 @@ export class MineMap extends Phaser.Scene {
         g.fillStyle(0x92a9a0).fillRoundedRect(x+9+i*size,y+17,19,10,2)
       }
     }
-    for(const [key,sprite] of this.facilityArt)if(!this.visibleFacilities.has(key)){sprite.destroy();this.facilityArt.delete(key)}
     for(const site of world.undergroundWarehouses??[]){
       const x=(xAt(site.anchor)+.5)*size,y=(yAt(site.anchor)+.5)*size
       const ready=undergroundWarehouseReady(site)
@@ -671,11 +661,12 @@ export class MineMap extends Phaser.Scene {
       }
       if(selected!==undefined&&!underground){
         const level=surface-yAt(selected),base=ground-level*size,x=xAt(selected)*size,w=width*size
-        this.drawSurfaceBuilding(g,selected,width,height,true,isForge,level)
+        this.drawSurfaceBuilding(g,selected,width,height,true,isForge,level,true,true)
         g.lineStyle(2,0xffdf9e,1).strokeRoundedRect(x+2,base-height*size+1,w-4,height*size-2,4)
         g.fillStyle(0xffdf9e,1).fillTriangle(x+size/2,base-3,x+size/2-6,base-13,x+size/2+6,base-13)
       }
     }
+    for(const [key,sprite] of this.facilityArt)if(!this.visibleFacilities.has(key)){sprite.destroy();this.facilityArt.delete(key)}
     if(this.mode==='dig'&&this.planned.length){
       const points=this.planned
       const end=points.at(-1)!
