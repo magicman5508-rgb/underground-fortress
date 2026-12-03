@@ -1043,15 +1043,34 @@ function resourceIcon(i:number){
   svg.append(shape)
   return svg
 }
-const badges=resources.map((name,i)=>{
+function resourceGroup(label:string,kind:string){
+  const group=make('div',undefined,'resource-group resource-group-'+kind)
+  group.setAttribute('role','group')
+  group.setAttribute('aria-label',label)
+  el('resources').append(group)
+  return group
+}
+function resourceBadge(group:HTMLElement,name:string,icon:SVGSVGElement){
   const item=make('div',undefined,'badge')
   const quantity=make('strong')
   item.setAttribute('role','img')
   item.title=name
-  item.append(resourceIcon(i),quantity)
-  el('resources').append(item)
+  item.append(icon,quantity)
+  group.append(item)
   return {item,name,quantity}
-})
+}
+const rawGroup=resourceGroup('원자재 보유량','raw')
+const ingotGroup=resourceGroup('주괴 보유량','ingots')
+const badges=resources.map((name,i)=>resourceBadge(rawGroup,name,resourceIcon(i)))
+const ingotBadges=ingotNames.map((name,i)=>resourceBadge(ingotGroup,name,ingotIcon(i)))
+function updateResourceBadges(values:readonly number[],views:ReturnType<typeof resourceBadge>[]){
+  for(const [i,{item,name,quantity}] of views.entries()){
+    const text=String(values[i]??0)
+    if(quantity.textContent===text)continue
+    quantity.textContent=text
+    item.setAttribute('aria-label',name+' '+text+'개')
+  }
+}
 function selectDeposit(id:number|null){
   if(selectedDeposit!==id)el<HTMLSelectElement>('deposit-team').value=''
   selectedDeposit=id
@@ -1156,12 +1175,8 @@ function hud(){
   if(work){if(workSignature!==workState())workOrders();else refreshWorkOrders(work)}
   depositInfo()
   refreshWarehouse()
-  for(const [i,value] of world.stock.entries()){
-    const {item,name,quantity}=badges[i],text=String(value)
-    if(quantity.textContent===text)continue
-    quantity.textContent=text
-    item.setAttribute('aria-label',name+' '+text+'개')
-  }
+  updateResourceBadges(world.stock,badges)
+  updateResourceBadges(world.ingots,ingotBadges)
   const report=tributeReport(world)
   const remaining=timeRemaining(world)
   el('day').textContent=currentDay(world)+'일 차 · 최고 '+formatTime(Math.max(best,Math.floor(world.time)))
