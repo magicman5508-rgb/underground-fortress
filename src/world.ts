@@ -217,7 +217,12 @@ export function setOrderTarget(world:World,id:number,target:string){
     if(!orderTargetAllowed(world,target,order.kind,order.kind==='mine'?world.veins[order.vein]?.ore:undefined))return false
   }else if(target!=='all'&&!world.teams.some(team=>'t'+team.id===target))return false
   order.target=target
-  if(!world.specializedRoles)for(const item of world.orders)if(item.kind==='bore'&&item.digId===id)item.target=target
+  const affected:Order[]=[order]
+  if(!world.specializedRoles)for(const item of world.orders)if(item.kind==='bore'&&item.digId===id){item.target=target;affected.push(item)}
+  for(const worker of world.workers){
+    const activity=workerToolWork(worker)
+    if(activity&&'order' in activity&&affected.some(item=>item.id===activity.order&&!eligibleFor(item,worker)))activeToolWork.delete(worker)
+  }
   return true
 }
 
@@ -227,7 +232,7 @@ export function setOrderPaused(world:World,id:number,paused:boolean){
   order.paused=paused
   if(paused){
     const affected=new Set(world.orders.filter(o=>o.id===id||o.kind==='bore'&&o.digId===id).map(o=>o.id))
-    for(const worker of world.workers)if(worker.mining&&affected.has(worker.mining.order))activeMining.delete(worker)
+    clearToolOrders(world,affected)
   }
   return true
 }
@@ -236,9 +241,9 @@ export function cancelOrder(world:World,id:number){
   if(world.over||!world.orders.some(o=>o.id===id))return false
   const removed=new Set(world.orders.filter(o=>o.id===id||(o.kind==='bore'&&o.digId===id)).map(o=>o.id))
   world.orders=world.orders.filter(o=>!removed.has(o.id))
+  clearToolOrders(world,removed)
   for(const worker of world.workers){
     if(!worker.mining||!removed.has(worker.mining.order))continue
-    activeMining.delete(worker)
     delete worker.mining
   }
   return true
@@ -455,9 +460,34 @@ function deliverForgeSupplies(world:World,terrain:Terrain,worker:Worker,routes:M
 }
 
 type Front={order:DigOrder;tunnel:Tunnel;lead:Worker;ready:boolean;helpers:number}
-const activeMining=new WeakMap<Worker,{cell:number;target:number}>()
-export const miningSite=(worker:Worker)=>activeMining.get(worker)?.cell
-export const miningTarget=(worker:Worker)=>activeMining.get(worker)?.target
+type ToolWork=
+  | {kind:'mine';cell:number;target:number;order:number;aim:Point}
+  | {kind:'dig';order:number;aim:Point}
+  | {kind:'build';aim?:Point}
+const activeToolWork=new WeakMap<Worker,ToolWork&{team:number|null}>()
+function markToolWork(worker:Worker,work:ToolWork){
+  activeToolWork.set(worker,{...work,team:worker.team})
+}
+// Render only the work that progressed in simulation. Saved status captions
+// and paused, blocked or unreachable commands are not animation signals.
+export function workerToolWork(worker:Worker){
+  const work=activeToolWork.get(worker)
+  return work?.team===worker.team&&worker.next===null?work:undefined
+}
+export function miningSite(worker:Worker){
+  const work=workerToolWork(worker)
+  return work?.kind==='mine'?work.cell:undefined
+}
+export function miningTarget(worker:Worker){
+  const work=workerToolWork(worker)
+  return work?.kind==='mine'?work.target:undefined
+}
+function clearToolOrders(world:World,ids:Set<number>){
+  for(const worker of world.workers){
+    const work=activeToolWork.get(worker)
+    if(work&&'order' in work&&ids.has(work.order))activeToolWork.delete(worker)
+  }
+}
 type RouteCache={revision:number;entries:number;maps:Map<number,ReturnType<Terrain['routes']>>}
 const routeCaches=new WeakMap<Terrain,RouteCache>()
 const maxRouteMaps=160,maxRouteEntries=300_000
@@ -564,12 +594,10 @@ function mine(world:World,terrain:Terrain,w:Worker,order:MineOrder|BoreOrder,tar
     w.mining={order:order.id,nav,work:0}
   }
   claims.set(nav,w)
-  const point=terrain.point(nav),id=soilAt(point)
   const tile=ore.tiles.get(nav)!,vein=world.veins[tile.vein]
   const label=boring?'관통 채굴':'지속 채굴'
   if(w.at!==stand){move(w,stand,routes,label+' · 광맥으로 이동');return 'working'}
   w.status=label+' 중'
-  activeMining.set(w,{cell:id,target:nav})
   actions.push({worker:w,nav,vein:vein.id})
   return 'working'
 }
@@ -589,8 +617,12 @@ function produceOre(world:World,terrain:Terrain,actions:MiningAction[],dt:number
     const point=terrain.point(nav),cell=world.cells[soilAt(point)]
     const vein=world.veins[id],tile=ore.tiles.get(nav)!
     if(cell.pile[vein.ore]>=orePileCapacity)continue
+    const order=worker.mining!.order
     worker.mining!.work+=dt*skill(world,worker,terrain.point(worker.at),point,true,vein.ore)*crowdFactor(rank)
-    if(worker.mining!.work+1e-8<oreProductionSeconds)continue
+    if(worker.mining!.work+1e-8<oreProductionSeconds){
+      markToolWork(worker,{kind:'mine',cell:soilAt(point),target:nav,aim:point,order})
+      continue
+    }
     worker.mining!.work=0
     world.oreMined[nav]=(world.oreMined[nav]??0)+1
     vein.remaining--
@@ -599,6 +631,8 @@ function produceOre(world:World,terrain:Terrain,actions:MiningAction[],dt:number
     if(!oreUnits(world,nav,tile)){
       delete worker.mining
       expose(world,terrain,terrain.openNodes([nav]),worker,false)
+    }else if(cell.pile[vein.ore]<orePileCapacity){
+      markToolWork(worker,{kind:'mine',cell:soilAt(point),target:nav,aim:point,order})
     }
   }
 }
@@ -667,7 +701,7 @@ function simulateWork(world:World,dt:number){
       &&activeOrders.some(o=>o.id===job.order&&eligibleFor(o,worker)))claims.set(job.nav,worker)
   }
   for(const w of world.workers){
-    activeMining.delete(w)
+    activeToolWork.delete(w)
     if(advanceWorker(world,terrain,w,dt))continue
     const team=world.teams.find(t=>t.id===w.team)
     const job=teamJob(world,team)
@@ -708,6 +742,7 @@ function simulateWork(world:World,dt:number){
           else{
             w.status='제련소 건설 중'
             forge.progress=Math.min(forgeSize(forge).seconds,forge.progress+dt*effective(world,w.team,{kind:'build'}))
+            if(!forgeReady(forge))markToolWork(w,{kind:'build'})
           }
           continue
         }
@@ -720,6 +755,7 @@ function simulateWork(world:World,dt:number){
         else {
           w.status='숙소 건설 중'
           housing.progress=Math.min(housingTypes[housing.kind].seconds,housing.progress+dt*effective(world,w.team,{kind:'build'}))
+          if(!housingReady(housing))markToolWork(w,{kind:'build'})
         }
         continue
       }
@@ -780,7 +816,7 @@ function simulateWork(world:World,dt:number){
         cell.roomProgress=0
         cell.room=true
         expose(world,terrain,terrain.room(xAt(room)*cellSize,yAt(room)*cellSize,cellSize,nav=>!ore.tiles.has(nav)),w,true)
-      }
+      }else markToolWork(w,{kind:'dig',order:order.id,aim:cellCenter(room)})
       continue
     }
     const assignedMiners=[...claims.values()]
@@ -830,6 +866,7 @@ function simulateWork(world:World,dt:number){
     const points=portion(tunnel.path,tunnel.opened,end)
     for(let i=1;i<points.length;i++)expose(world,terrain,terrain.passage(points[i-1],points[i],nav=>!ore.tiles.has(nav)),lead,true)
     tunnel.opened=end
+    if(end<tunnel.path.at(-1)!.distance)markToolWork(lead,{kind:'dig',order:order.id,aim:ahead})
   }
   const unfinished=new Set(digOrders.filter(o=>{
     const tunnel=tunnels.get(o.id)

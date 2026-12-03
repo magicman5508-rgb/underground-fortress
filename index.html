@@ -15,8 +15,12 @@
 <div id="canvas" aria-label="지하 요새 광산"></div>
 <div class="update-notice" data-update-notice hidden><button class="primary" type="button">새 버전이 있습니다. 업데이트</button><small role="status"></small></div>
 <button class="location" id="expedition" aria-label="드래곤 공물과 탐사"><small id="day"></small><strong id="deadline"></strong><small id="tribute-cost-summary"></small></button>
-<aside id="activity" aria-label="팀별 현장 작업" aria-live="off"><strong>팀별 현장 작업</strong>
-  <small id="field-counts"></small><div id="field-teams" tabindex="0" aria-label="팀 작업 현황"></div></aside>
+<aside id="activity" aria-label="대기 인부 현황">
+  <button id="field-idle" type="button" aria-haspopup="dialog" aria-label="대기 인부와 팀별 현장 작업 보기">
+    <span class="idle-hud-head"><strong id="field-idle-title">대기 인부 없음</strong><span id="field-idle-more"></span><span aria-hidden="true">›</span></span>
+    <span id="field-idle-teams"></span>
+  </button>
+</aside>
 <aside id="deposit-card" aria-label="선택한 광맥" hidden>
   <div><strong id="deposit-name"></strong><button id="close-deposit" aria-label="광맥 정보 닫기">×</button></div>
   <p id="deposit-remaining"></p>

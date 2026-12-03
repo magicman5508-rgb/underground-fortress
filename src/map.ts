@@ -1,12 +1,12 @@
-import {warehouseCapacity,warehouseLevel,warehouseTotal} from './warehouse.ts'
+import {stockFraction,warehouseBaseHeight,warehouseCapacity,warehouseFillColors,warehouseFloorHeight,warehouseHeight,warehouseLevel,warehouseRoofHeight,warehouseTargetRatio,warehouseTotal} from './warehouse.ts'
 import {forgeReady,forgeSize} from './facilities.ts'
 import {housingCells,housingPlot,housingReady,housingTypes} from './organization.ts'
 import Phaser from 'phaser'
-import {cellSize as size,columns,rows,surface,origin,depot,idAt,xAt,yAt,oreColors,isDigOrder,digPlanState,miningSite,miningTarget,terrainFor,ground,starterPassage,soilAt,type World} from './world.ts'
+import {cellSize as size,columns,rows,surface,origin,depot,idAt,xAt,yAt,oreColors,isDigOrder,digPlanState,terrainFor,workerToolWork,ground,starterPassage,soilAt,type World} from './world.ts'
 import {depositHit,depositLayout} from './deposits.ts'
 import {drawDeposit} from './deposit-art.ts'
 import {oreGround,oreUnits} from './ore-ground.ts'
-import {createWorkerActor,prepareWorkerArt,professionOf,updateWorkerActor,type WorkerActor} from './worker-art.ts'
+import {createWorkerActor,prepareWorkerArt,professionOf,updateWorkerActor,workerPose,type WorkerActor} from './worker-art.ts'
 import {distance,pointOn,portion,trace,tunnelRadius,type Point} from './tunnel.ts'
 export type Mode='pan'|'dig'|'mine'
 const strata=[0x8a5744,0x754837,0x624051,0x53364b,0x433446,0x342e40]
@@ -112,8 +112,8 @@ export class MineMap extends Phaser.Scene {
           return
         }
         const warehouseX=xAt(depot)*size+size/2
-        const warehouseTop=ground-80-(warehouseLevel(world)-1)*22
-        const warehouseEdge=point.y>=warehouseTop+31?49:(point.y-warehouseTop)*58/31
+        const warehouseTop=ground-warehouseHeight(warehouseLevel(world))
+        const warehouseEdge=point.y>=warehouseTop+warehouseRoofHeight?49:(point.y-warehouseTop)*53/warehouseRoofHeight
         if(this.mode==='pan'&&Math.abs(point.x-warehouseX)<=warehouseEdge&&point.y<=ground){
           this.inspectWarehouse();this.tapStart=null;this.fingers.delete(p.id);return
         }
@@ -145,7 +145,7 @@ export class MineMap extends Phaser.Scene {
   focusWarehouse(){
     const camera=this.cameras.main
     if(!camera)return
-    const height=80+(warehouseLevel(this.world())-1)*22
+    const height=warehouseHeight(warehouseLevel(this.world()))
     camera.setZoom(Phaser.Math.Clamp((camera.height-20)/height,.36,1.2))
     camera.centerOn(xAt(depot)*size+size/2,ground-height/2)
     this.constrain()
@@ -259,32 +259,51 @@ export class MineMap extends Phaser.Scene {
   }
   private drawWarehouse(world:World){
     const level=warehouseLevel(world)
-    const total=world.stock.reduce((sum,count)=>sum+count,0)
-    const crates=total?Math.ceil(8*Math.min(total/warehouseTotal(world),1)):0
-    const caps=warehouseCapacity(world)
-    const palette=world.stock.flatMap((count,type)=>count>0?[type]:[])
-      .sort((a,b)=>world.stock[b]/caps[b]-world.stock[a]/caps[a])
-    const key=level+'/'+crates+'/'+palette.join(',')
+    const key=level+'/'+world.stock.join(',')
     if(this.warehouseKey===key)return
     this.warehouseKey=key
+    const total=world.stock.reduce((sum,count)=>sum+count,0)
+    const usage=stockFraction(total,warehouseTotal(world))
+    const caps=warehouseCapacity(world)
     const x=xAt(depot)*size+size/2,y=ground,g=this.warehouseArt.clear()
-    g.fillStyle(0x443831).fillRoundedRect(x-49,y-58,98,58,7)
-    g.fillStyle(0xb68758).fillRoundedRect(x-45,y-50,90,45,5)
-    g.fillStyle(0x263443).fillRoundedRect(x-13,y-32,26,32,3)
-    for(let floor=1;floor<level;floor++){
-      const top=y-49-22*floor
-      g.fillStyle(0x443831).fillRoundedRect(x-49,top,98,26,3)
-      g.fillStyle(0xb68758).fillRect(x-45,top+3,90,18)
-      g.fillStyle(0x795643).fillRect(x-49,top+20,98,4)
-      g.fillStyle(0xf8d38b).fillRoundedRect(x-15,top+7,30,8,2)
-      g.lineStyle(2,0x7b563c).lineBetween(x,top+7,x,top+15)
+    const baseHeight=warehouseBaseHeight-warehouseRoofHeight
+    g.fillStyle(0x382f2e).fillRoundedRect(x-49,y-baseHeight,98,baseHeight,5)
+    g.fillStyle(0xa87752).fillRect(x-45,y-baseHeight+3,90,baseHeight-5)
+    // Cutaway: every resource keeps its own bay and threshold. No material
+    // disappears into the aggregate or takes another material's display slot.
+    g.fillStyle(0x222633).fillRoundedRect(x-44,y-70,88,60,3)
+    for(let i=0;i<caps.length;i++){
+      const left=x-42+i*12
+      const ratio=stockFraction(world.stock[i],caps[i]),fill=Math.round(ratio*40)
+      const color=warehouseFillColors[i]
+      g.fillStyle(0x3b4253).fillRect(left,y-63,10,40)
+      if(fill)g.fillStyle(color).fillRect(left+1,y-23-fill,8,fill)
+      g.lineStyle(1,0x9ea3a8,.75).lineBetween(left,y-23-40*warehouseTargetRatio,left+10,y-23-40*warehouseTargetRatio)
+      g.fillStyle(0x171b25).fillRect(left,y-20,10,10)
+      this.drawBaySymbol(g,left+5,y-15,i,color)
     }
-    const roof=y-49-(level-1)*22
-    g.fillStyle(0x344755).fillTriangle(x-58,roof,x,roof-31,x+58,roof)
-    for(let i=0;i<crates;i++){
-      const side=i%2?-1:1,layer=Math.floor(i/2),cx=x+side*29-7,cy=y-7-layer*7
-      g.fillStyle(oreColors[palette[i%palette.length]]??0xe1ae83).fillRoundedRect(cx,cy,14,7,1)
-      g.lineStyle(1,0x57443c).strokeRoundedRect(cx,cy,14,7,1).lineBetween(cx+3,cy+1,cx+11,cy+6)
+    g.fillStyle(0x272b36).fillRoundedRect(x-43,y-80,86,7,2)
+    if(usage>0)g.fillStyle(usage>=warehouseTargetRatio?0xffd184:0x85e4bc).fillRect(x-42,y-79,84*usage,5)
+    g.lineStyle(1,0xffe6b4).lineBetween(x-42+84*warehouseTargetRatio,y-80,x-42+84*warehouseTargetRatio,y-73)
+    for(let floor=1;floor<level;floor++){
+      const top=y-baseHeight-warehouseFloorHeight*floor
+      g.fillStyle(0x382f2e).fillRect(x-49,top,98,warehouseFloorHeight+1)
+      g.fillStyle(0xb48660).fillRect(x-45,top+3,90,16)
+      for(let window=-1;window<=1;window++)g.fillStyle(0xf8d38b).fillRoundedRect(x+window*25-7,top+7,14,8,2)
+    }
+    const roof=y-baseHeight-(level-1)*warehouseFloorHeight
+    g.fillStyle(0x344755).fillTriangle(x-53,roof,x,roof-warehouseRoofHeight,x+53,roof)
+  }
+  private drawBaySymbol(g:Phaser.GameObjects.Graphics,x:number,y:number,ore:number,color:number){
+    g.fillStyle(color)
+    switch(ore){
+      case 0:g.fillTriangle(x-4,y+3,x,y-4,x+4,y+3);break
+      case 1:g.fillRect(x-3,y-3,6,6);break
+      case 2:g.fillCircle(x,y,3.6);break
+      case 3:g.fillCircle(x-2,y+1,2.4).fillCircle(x+2,y-1,2.4);break
+      case 4:g.fillTriangle(x-4,y+3,x-2,y-3,x+4,y+3);break
+      case 5:g.fillTriangle(x-4,y,x,y-4,x+4,y).fillTriangle(x-4,y,x,y+4,x+4,y);break
+      case 6:g.fillCircle(x,y+2,2).fillCircle(x-3,y,1.5).fillCircle(x+2,y-2,1.4);break
     }
   }
   private stroke(g:Phaser.GameObjects.Graphics,points:readonly Point[],radius:number,color:number,opacity=1){
@@ -415,24 +434,17 @@ export class MineMap extends Phaser.Scene {
       const x=Phaser.Math.Linear(at.x,to.x,worker.step)+(worker.id%3-1)*3
       const y=Phaser.Math.Linear(at.y,to.y,worker.step)+10
       if(x<view.left-30||x>view.right+30||y<view.top-30||y>view.bottom+30)continue
-      const stride=worker.next===null?0:Math.sin(world.time*14+worker.id)*4
-      const site=miningSite(worker)
-      const target=miningTarget(worker)
-      const face=target===undefined?undefined:terrain.point(target)
+      const work=world.over?undefined:workerToolWork(worker)
       const team=worker.team===null?undefined:teams.get(worker.team)
-      const role=professionOf(team?parts.get(team.part):undefined,team,worker,face!==undefined)
-      const digging=worker.status.includes('굴착 중')
-      const building=worker.status.includes('건설 중')
-      const heading=face??(digging&&worker.status.includes('선두')?world.tunnels.filter(t=>world.orders.some(o=>o.id===t.id)&&t.opened<t.path.at(-1)!.distance)
-        .map(t=>({tip:pointOn(t.path,t.opened+8),span:distance(at,pointOn(t.path,t.opened))})).sort((a,b)=>a.span-b.span)[0]?.tip:undefined)
-      const facing=(heading?.x??to.x)<at.x?-1:1
-      const swing=face||digging||building?(heading?Math.atan2(heading.y-at.y,heading.x-at.x):-.75)+Math.sin(world.time*12)*.65:undefined
+      const role=professionOf(team?parts.get(team.part):undefined,team,worker,work?.kind==='mine')
+      const {stride,facing,swing}=workerPose(world.time,worker,at,to,work)
       const cargo=worker.forgeCargo??worker.load
       const actor=this.workerActors[actorCount]??(this.workerActors[actorCount]=createWorkerActor(this,this.actorLayer))
       actorCount++
       updateWorkerActor(actor,role,x,y,stride,facing,swing,cargo?.type)
-      if(face&&site!==undefined){
-        const vein=world.veins[world.cells[site].vein!]
+      if(work?.kind==='mine'){
+        const face=work.aim
+        const vein=world.veins[world.cells[work.cell].vein!]
         const phase=(world.time*2.6+worker.id*.31)%1
         if(phase<.45&&vein?.remaining>0){
           const color=oreColors[vein.ore]

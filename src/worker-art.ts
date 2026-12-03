@@ -1,5 +1,6 @@
 import type Phaser from 'phaser'
-import {oreColors} from './world.ts'
+import {oreColors,type workerToolWork} from './world.ts'
+import type {Point} from './tunnel.ts'
 import type {Part,Role,Team,Worker} from './world.ts'
 
 export type Profession=Role|'idle'
@@ -135,16 +136,28 @@ export function createWorkerActor(scene:Phaser.Scene,layer:Phaser.GameObjects.Co
   return {view,body,tool,cargo}
 }
 
+export function workerPose(time:number,worker:Pick<Worker,'at'|'next'|'id'>,at:Point,to:Point,work?:ReturnType<typeof workerToolWork>){
+  const walking=worker.next!==null&&worker.next!==worker.at
+  const active=walking?undefined:work
+  const aim=active?.aim
+  return {
+    stride:walking?Math.sin(time*14+worker.id)*4:0,
+    facing:(aim?.x??to.x)<at.x?-1:1,
+    swing:active?(aim?Math.atan2(aim.y-at.y,aim.x-at.x):-.75)+Math.sin(time*12)*.65:undefined,
+  }
+}
+
 export function updateWorkerActor(actor:WorkerActor,role:Profession,x:number,y:number,stride:number,facing:number,toolAngle?:number,cargo?:number){
   actor.view.setVisible(true).setPosition(x,y)
-    const bodyName=bodyFrame(role,facing,Math.round(stride))
+  const bodyName=bodyFrame(role,facing,Math.round(stride))
   if(actor.body.frame.name!==bodyName)actor.body.setFrame(bodyName)
   actor.tool.setVisible(holdsTool(role))
   if(holdsTool(role)){
-    const idleAngle=facing===1?-.78:-Math.PI+.78
+    // A carried tool points down; only actual work raises and swings it.
+    const idleAngle=facing===1?.73:Math.PI-.73
     const toolName=toolFrame(role,facing)
     if(actor.tool.frame.name!==toolName)actor.tool.setFrame(toolName)
-    actor.tool.setPosition(facing*4,-12).setRotation(toolAngle??idleAngle)
+    actor.tool.setPosition(facing*4,toolAngle===undefined?-14:-12).setRotation(toolAngle??idleAngle)
   }
   actor.cargo.setVisible(cargo!==undefined)
   if(cargo!==undefined){
