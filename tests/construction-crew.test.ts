@@ -30,14 +30,14 @@ test('builders add effort only when they arrive at distinct forge work spots',()
   assert.ok(buildForge(world,anchor))
   const forge=world.forge!
   tick(world,1)
-  assert.equal(forge.progress,1)
+  assert.equal(forge.progress,.5)
   assert.deepEqual(hammers(world),[first])
   assert.match(second.status,/이동/)
   until(world,()=>hammers(world).length===2)
   assert.notEqual(first.at,second.at)
   const before=forge.progress
   tick(world,1)
-  assert.ok(Math.abs(forge.progress-before-2)<1e-8)
+  assert.ok(Math.abs(forge.progress-before-1)<1e-8)
   tick(world,60)
   assert.equal(forge.progress,forgeSize(forge).seconds)
   assert.equal(hammers(world).length,0)
@@ -57,7 +57,7 @@ test('two projects get crews, several builders share housing, and progress survi
   assert.equal(hammers(world).filter(w=>w.status==='제련소 건설 중').length,2)
   const oldForge=forge.progress,oldHousing=housing.progress
   tick(world,1)
-  assert.ok(Math.abs(forge.progress-oldForge-2)<1e-8)
+  assert.ok(Math.abs(forge.progress-oldForge-1)<1e-8)
   assert.ok(Math.abs(housing.progress-oldHousing-0.8)<1e-8)
   const loaded=readGame({getItem:()=>JSON.stringify(world)}).world!
   assert.equal(loaded.housing[0].progress,housing.progress)

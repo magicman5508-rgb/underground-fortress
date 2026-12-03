@@ -1,6 +1,6 @@
 import {materials,nextTribute,rollPickaxe,spendable,tributeReserve,type Pickaxe} from './expedition.ts'
 import {warehouseCapacity,warehouseIngotSpace} from './warehouse.ts'
-import {housingTypes,teamJob} from './organization.ts'
+import {efficiency,housingTypes,teamJob} from './organization.ts'
 import {cellCenter,cellSize,columns,depot,idAt,origin,soilResource,surface,terrainFor,tributeAltarAnchor,xAt,yAt,type Worker,type World} from './world.ts'
 
 export const forgeSizes=[
@@ -12,6 +12,7 @@ export const forgeSizes=[
 export const forgeWidth=forgeSizes[0].width
 export const forgeBuildSeconds=forgeSizes[0].seconds
 export const forgeCost=forgeSizes[0].cost
+// Stored progress is measured in the original work units, not game seconds.
 export const ingotSeconds=15
 export const queueLimit=25
 export const stoneRecipeType=4,soilPerStone=8
@@ -107,6 +108,15 @@ export function surfaceFits(world:World,anchor:number,width:number){
 
 export const forgeLevel=(forge:Forge)=>Math.max((forge.kind??0)+1,Number.isSafeInteger(forge.level)?forge.level!:1)
 export const forgeSpeed=(forge:Forge)=>1+Math.max(0,forgeLevel(forge)-3)*.15
+export const forgeBuildPace=(world:World)=>world.specializedRoles?0.5:1
+const forgeProductionPace=(world:World)=>world.specializedRoles?0.5:1
+export function forgeOutputWorkRate(world:World,effort:number){
+  return world.forge&&Number.isFinite(effort)&&effort>0?effort*forgeSpeed(world.forge)*forgeProductionPace(world):0
+}
+export function forgeUnitSeconds(world:World,effort:number){
+  const rate=forgeOutputWorkRate(world,effort)
+  return rate>0?ingotSeconds/rate:undefined
+}
 export const forgeConstructionTarget=(forge:Forge)=>forgeLevel(forge)<=3?forgeSize(forge).seconds:35+(forgeLevel(forge)-4)*5
 export const forgeReady=(forge:Forge)=>forge.progress>=forgeConstructionTarget(forge)
 export const forgeLoad=(forge:Forge)=>forge.queue.reduce((total,order)=>total+order.count,0)
@@ -124,6 +134,16 @@ export function stoneRecipeAvailability(world:World){
 
 export const forgeProgressPercent=(work:number)=>Math.min(99,Math.max(0,Math.floor(100*work/ingotSeconds)))
 type ForgeMapState='working'|'materials'|'crew'|'storage'|'paused'
+
+export function forgeProductionTiming(world:World,paused=false){
+  const forge=world.forge,order=forge?.queue[0]
+  if(!forge||!order||paused||world.over||!forgeReady(forge)||!forgeOrderReady(order)||forgeOutputFull(world,order))return
+  const effort=requiresForgeCrew(world)?forgeWorkstations(world).reduce((sum,{worker,at})=>
+    sum+(worker?.next===null&&worker.at===at?efficiency(world,worker.team,{kind:'smelt'}):0),0):1
+  const secondsPerUnit=forgeUnitSeconds(world,effort)
+  if(secondsPerUnit===undefined)return
+  return {secondsPerUnit,nextSeconds:secondsPerUnit*Math.max(0,1-forge.work/ingotSeconds)}
+}
 
 /** Read the head of the actual queue; never infer production from inventory. */
 export function forgeMapActivity(world:World,paused=false):{type:number;percent:number;state:ForgeMapState;material?:number}|undefined{
@@ -264,7 +284,7 @@ function enqueueForgeOrder(world:World,forge:Forge,type:number,count:number){
 export function advanceSmelting(world:World,dt:number){
   const forge=world.forge
   if(world.over||!forge||!forgeReady(forge)||!forge.queue.length||!forgeOrderReady(forge.queue[0])||forgeOutputFull(world,forge.queue[0])||!Number.isFinite(dt)||dt<=0)return
-  forge.work+=dt*forgeSpeed(forge)
+  forge.work+=forgeOutputWorkRate(world,dt)
   while(forge.queue.length&&forgeOrderReady(forge.queue[0])&&forge.work+1e-8>=ingotSeconds){
     const order=forge.queue[0]
     if(forgeOutputFull(world,order)){

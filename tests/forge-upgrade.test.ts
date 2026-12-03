@@ -101,14 +101,14 @@ test('levels beyond the largest building improve actual production and leave act
   finish(world)
   assert.equal(forge.work,4)
   advanceSmelting(world,1)
-  assert.ok(Math.abs(forge.work-5.15)<1e-8)
+  assert.ok(Math.abs(forge.work-4.575)<1e-8)
   world.stock[6]=120;world.stock[4]=18
   assert.ok(upgradeForge(world))
   finish(world)
   assert.equal(forgeLevel(forge),5)
   const before=forge.work
   advanceSmelting(world,1)
-  assert.ok(Math.abs(forge.work-before-1.3)<1e-8)
+  assert.ok(Math.abs(forge.work-before-.65)<1e-8)
 })
 
 test('cancelling a live batch refunds only unfinished items and clears in-flight supplies once',()=>{

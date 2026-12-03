@@ -46,7 +46,7 @@ test('small, medium and large forges cap workers physically present and produce 
     assert.ok(atForge.every(worker=>worker.team===team.id))
     assert.equal(w.workers.filter(worker=>worker.status==='제련소 작업 자리 대기').length,6-size.crew)
     const before=w.ingots[1]
-    advance(w,15)
+    advance(w,30)
     assert.equal(w.ingots[1]-before,size.crew)
     const paid=Math.floor(12-forge.queue.reduce((count,o)=>count+o.count,0))
     assert.equal(w.ingots[1],paid)

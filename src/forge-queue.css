@@ -61,3 +61,8 @@
 .forge-crew-description small{font-size:10px;line-height:1.15;color:#e0cabe}
 .forge-crew-slot[data-state=vacant] strong{color:#c4c0cf}
 .forge-crew-slot[data-state=working] small{color:#9de4c2}
+
+.forge-queue-timing{display:flex;align-items:baseline;gap:10px;padding:3px 6px;border-radius:5px;background:#293634;font-variant-numeric:tabular-nums}
+.forge-queue-timing[hidden]{display:none}
+.forge-output-rate{font-size:13px;color:#baf0d3}
+.forge-output-eta{font-size:11px;color:#d9e9de}

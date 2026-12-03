@@ -1,5 +1,5 @@
 import {undergroundWarehouseReady,undergroundWarehouseSeconds,warehouseCapacity,warehouseTarget,warehouseTotal,type UndergroundWarehouse} from './warehouse.ts'
-import {advanceSmelting,altarPlot,forgeConstructionTarget,forgeOrderReady,forgeOutputFull,forgeReady,forgeSize,forgeWorkstations,requiresForgeCrew,stoneRecipeType,forgeHaulInputs,type Forge,type ForgeCargo} from './facilities.ts'
+import {advanceSmelting,altarPlot,forgeBuildPace,forgeConstructionTarget,forgeOrderReady,forgeOutputFull,forgeReady,forgeSize,forgeWorkstations,requiresForgeCrew,stoneRecipeType,forgeHaulInputs,type Forge,type ForgeCargo} from './facilities.ts'
 import {crowdFactor,efficiency,ensureForgeSupplyOrganization,ensureSmeltingOrganization,haulCapacity,founder,teamPresets,housingReady,housingTypes,hireWorkers,oreJobs,teamCanDig,teamCanMine,teamJob,type Candidate,type Housing,type Job,type Officer,type WorkContext} from './organization.ts'
 import {generateVeins,type OreDensity,type Vein} from './geology.ts'
 import {balanceOreReserves,oreAhead,oreGround,oreUnits,solidOre} from './ore-ground.ts'
@@ -361,11 +361,15 @@ function move(w:Worker,target:number,routes:Map<number,number>,status:string){
   w.next=next
   w.step=0
 }
-function skill(world:World,w:Worker,at:Point,work:Point,mining:boolean,ore:number){
+function skillContext(at:Point,work:Point,mining:boolean,ore:number):WorkContext{
   const depth=Math.floor(work.y/cellSize)
   const dx=Math.abs(at.x-work.x),dy=Math.abs(at.y-work.y)
   const direction=dy>dx*1.5?'vertical':dx>dy*1.5?'horizontal':'slope'
-  return effective(world,w.team,{kind:mining?'mine':'dig',ore,depth,direction})
+  return {kind:mining?'mine':'dig',ore,depth,direction}
+}
+function skill(world:World,w:Worker,at:Point,work:Point,mining:boolean,ore:number){
+  const context=skillContext(at,work,mining,ore),depth=context.depth!
+  return effective(world,w.team,context)
     *toolMultiplier(activeWorkerTools.get(world)?.get(w.id),!mining,ore,depth>9,depth>16)
     *(hasRelic(world,mining?3:1)?mining?1.25:1.2:1)
 }
@@ -685,14 +689,16 @@ function routesFor(terrain:Terrain,id:number){
   cache.entries+=routes.size
   return routes
 }
+export const walkRate=(direction:WorkContext['direction'])=>direction==='vertical'?74:direction==='slope'?97:130
 function advanceWorker(world:World,terrain:Terrain,w:Worker,dt:number){
   if(w.next===null)return false
   const a=terrain.point(w.at),b=terrain.point(w.next)
   const ladder=Math.abs(b.y-a.y)>Math.abs(b.x-a.x)*1.5
   const slope=a.x!==b.x&&a.y!==b.y
   const depth=Math.floor(b.y/cellSize)
-  w.step+=dt*(ladder?74:slope?97:130)/distance(a,b)
-    *effective(world,w.team,{kind:'move',direction:ladder?'vertical':slope?'slope':'horizontal',depth,loaded:!!(w.load||w.forgeCargo)})
+  const direction=ladder?'vertical':slope?'slope':'horizontal'
+  w.step+=dt*walkRate(direction)/distance(a,b)
+    *effective(world,w.team,{kind:'move',direction,depth,loaded:!!(w.load||w.forgeCargo)})
   if(w.step<1)return true
   w.at=w.next;w.next=null;w.step=0
   return false
@@ -799,8 +805,25 @@ function mine(world:World,terrain:Terrain,w:Worker,order:MineOrder|BoreOrder,tar
   return 'working'
 }
 
+export type MiningRate={worker:Worker;team:number|null;vein:number;order:number;context:WorkContext;physicalFactor:number;perSecond:number}
+const miningRateSnapshot=new WeakMap<World,MiningRate[]>()
+// Read the last productive simulation step, not assigned headcount or a guessed base rate.
+export function activeMiningRates(world:World){
+  if(world.over)return []
+  const rates=miningRateSnapshot.get(world)
+  if(!rates?.length)return []
+  const liveOrders=new Set(world.orders.filter(order=>!order.paused).map(order=>order.id))
+  return rates.filter(row=>row.worker.team===row.team&&row.worker.next===null&&liveOrders.has(row.order)
+    &&workerToolWork(row.worker)?.kind==='mine')
+}
+export function miningToolRate(pick:Pickaxe|undefined,context:WorkContext){
+  const depth=context.depth??7
+  return toolMultiplier(pick,false,context.ore??-1,depth>9,depth>16)
+}
 function produceOre(world:World,terrain:Terrain,actions:MiningAction[],dt:number){
   const ore=oreGround(world,terrain)
+  const readings:MiningRate[]=[]
+  miningRateSnapshot.set(world,readings)
   const active=new Set(actions.map(a=>a.worker.id))
   for(const worker of world.workers)if(!active.has(worker.id))delete worker.crowd
   for(const {worker,vein} of actions){
@@ -815,7 +838,11 @@ function produceOre(world:World,terrain:Terrain,actions:MiningAction[],dt:number
     const vein=world.veins[id],tile=ore.tiles.get(nav)!
     if(cell.pile[vein.ore]>=orePileCapacity)continue
     const order=worker.mining!.order
-    worker.mining!.work+=dt*skill(world,worker,terrain.point(worker.at),point,true,vein.ore)*crowdFactor(rank)
+    const context=skillContext(terrain.point(worker.at),point,true,vein.ore)
+    const physicalFactor=crowdFactor(rank)*(hasRelic(world,3)?1.25:1)
+    const workPerSecond=effective(world,worker.team,context)*miningToolRate(activeWorkerTools.get(world)?.get(worker.id),context)*physicalFactor
+    readings.push({worker,team:worker.team,vein:id,order,context,physicalFactor,perSecond:workPerSecond/oreProductionSeconds})
+    worker.mining!.work+=dt*workPerSecond
     if(worker.mining!.work+1e-8<oreProductionSeconds){
       markToolWork(worker,{kind:'mine',cell:soilAt(point),target:nav,aim:point,order})
       continue
@@ -852,8 +879,8 @@ function buildSites(world:World,terrain:Terrain){
       [terrain.id(center)]
     sites.set(building,{building,name,seconds:type.seconds,pace,stands:stands.filter(at=>terrain.open[at]),assigned:0,working:[]})
   }
-  if(world.forge)add(world.forge,'제련소',{width:forgeSize(world.forge).width,seconds:forgeConstructionTarget(world.forge)},true)
-  for(const housing of world.housing)add(housing,'숙소',housingTypes[housing.kind],!!housing.surface,world.specializedRoles?0.4:1)
+  if(world.forge)add(world.forge,'제련소',{width:forgeSize(world.forge).width,seconds:forgeConstructionTarget(world.forge)},true,forgeBuildPace(world))
+  for(const housing of world.housing)add(housing,'숙소',housingTypes[housing.kind],!!housing.surface,housingWorkPace(world))
   for(const building of world.undergroundWarehouses??[]){
     if(undergroundWarehouseReady(building))continue
     const center=cellCenter(building.anchor)
@@ -862,6 +889,7 @@ function buildSites(world:World,terrain:Terrain){
   }
   return sites
 }
+export const housingWorkPace=(world:World)=>world.specializedRoles?0.4:1
 const canConstruct=(world:World,job:Job|undefined)=>job==='build'||!world.specializedRoles&&job==='mixed'
 
 export function tick(world:World,dt:number){

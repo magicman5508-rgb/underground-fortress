@@ -2,11 +2,12 @@ import {pickaxePicture} from './forge-visual.ts'
 import {ingotNames,materials} from './expedition.ts'
 import {forgeLoad,forgeOrderReady,forgeProgressPercent,queueLimit,stoneRecipeType,type Forge,type ForgeOrder} from './facilities.ts'
 
-type QueueStatus={workers:number;onSite:number;couriers:number;inTransit:number;staffed:boolean;over:boolean;storageFull?:boolean;upgrading?:boolean}
+type QueueStatus={workers:number;onSite:number;couriers:number;inTransit:number;staffed:boolean;over:boolean;paused?:boolean;storageFull?:boolean;upgrading?:boolean;timing?:{secondsPerUnit:number;nextSeconds:number}}
 export function forgeQueueStatus(forge:Forge,status:QueueStatus){
   if(!forge.queue.length)return '예약된 제련이 없어요.'
   if(status.over)return '회차가 종료됐어요.'
   if(status.upgrading)return '증축 중 · 예약과 제작 진행률 보존'
+  if(status.paused)return '일시정지'
   if(status.storageFull)return forge.queue[0].type===stoneRecipeType?'석재 보관 칸 가득 참':'주괴 보관 칸 가득 참'
   if(!forgeOrderReady(forge.queue[0]))return status.couriers||status.inTransit?
     '제련 자재 도착 대기':'운반파트의 제련보급팀에 인부를 배치하세요.'
@@ -92,7 +93,14 @@ export function forgeQueueView(onCancel?:((order:ForgeOrder,label:string)=>void)
   const state=make('p','forge-queue-state')
   state.setAttribute('aria-live','polite')
   header.append(heading,state,capacity)
-  section.append(header,list)
+  const timing=make('div','forge-queue-timing')
+  const rate=make('strong','forge-output-rate')
+  rate.title='현장 작업 인원 기준 · 게임 시간'
+  const eta=make('small','forge-output-eta')
+  eta.title='다음 완성 예상 · 게임 시간'
+  timing.hidden=true
+  timing.append(rate,eta)
+  section.append(header,timing,list)
   let visible=new Map<ForgeOrder,Tile>()
   function update(forge:Forge,status:QueueStatus){
     const cards=new Map<ForgeOrder,Tile>()
@@ -130,6 +138,11 @@ export function forgeQueueView(onCancel?:((order:ForgeOrder,label:string)=>void)
     list.hidden=!cards.size
     text(capacity,forgeLoad(forge)+' / '+queueLimit+'개')
     text(state,forgeQueueStatus(forge,status))
+    timing.hidden=!status.timing
+    if(status.timing){
+      text(rate,'1개 / '+Math.max(.1,Math.round(status.timing.secondsPerUnit*10)/10)+'초')
+      text(eta,status.timing.nextSeconds<=.1?'곧 완료':'다음 '+Math.ceil(status.timing.nextSeconds)+'초')
+    }
   }
   return {section,update}
 }

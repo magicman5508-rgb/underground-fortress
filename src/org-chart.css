@@ -186,3 +186,6 @@
   .org-compare-toolbar>strong{order:2;width:100%}
   .org-compare-officer .workforce-options{grid-template-columns:minmax(0,1fr)}
 }
+
+.org-rate-label,.org-compare-effect.org-live-rate b{color:#aee5cf}
+.org-rate-context{color:#a9bece;font-size:11px}

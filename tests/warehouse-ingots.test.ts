@@ -45,7 +45,7 @@ test('a full ingot bay pauses production without discarding work or consuming ex
   assert.equal(w.forge.work,12)
   assert.equal(w.ingots[1],100)
   w.ingots[1]--
-  advanceSmelting(w,3.5)
+  advanceSmelting(w,7)
   assert.equal(w.ingots[1],100)
   assert.equal(w.forge.work,.5)
   assert.equal(forgeOutputFull(w,w.forge.queue[0]),true)
@@ -57,7 +57,7 @@ test('a full ingot bay pauses production without discarding work or consuming ex
   assert.equal(forgeOutputFull(w,w.forge.queue[0]),false)
   // Newly reserved ingredients still need to arrive independently of the bay.
   w.forge.queue[1].pending=0
-  advanceSmelting(w,29.5)
+  advanceSmelting(w,59)
   assert.deepEqual([w.stock[1],w.stock[3],w.ingots[1]],[2,4,102])
   assert.equal(w.forge.queue.length,0)
 })
