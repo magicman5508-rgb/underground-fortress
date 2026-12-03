@@ -389,7 +389,7 @@ export function management(api:{
         else manage.append(labeled('작업 종류',job))
         if(jobId==='forgeSupply')manage.append(node('small','창고에서 제련 예약 자재를 받아 제련소까지 운반합니다.'))
         if(jobId==='haul'){
-          const priorities:[string,string][]=[['','자동 · 가까운 적치물부터'],...resources.map((name,index)=>[String(index),name] as [string,string])]
+          const priorities:[string,string][]=[['','자동 · 공물 → 부족 재고 → 거리'],...resources.map((name,index)=>[String(index),name] as [string,string])]
           const priority=select('운반 우선 자원',priorities,team.haulPriority===undefined?'':String(team.haulPriority))
           priority.dataset.orgFocus='haul-'+team.id
           priority.onchange=()=>{
@@ -397,7 +397,7 @@ export function management(api:{
             else team.haulPriority=Number(priority.value)
             commit(org)
           }
-          manage.append(labeled('운반 우선 자원',priority))
+          manage.append(labeled('공물 다음에 옮길 자원',priority))
         }
         manage.append(actions)
         if(members){

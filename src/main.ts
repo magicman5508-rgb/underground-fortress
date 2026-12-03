@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import {buildHousing,canAffordHousing,housingBuildCost,ensureForgeSupplyOrganization,ensureSmeltingOrganization,housingFits,housingSurfacePlots,housingTypes,teamSize} from './organization.ts'
+import {buildHousing,canAffordHousing,housingBuildCost,housingCapacity,ensureForgeSupplyOrganization,ensureSmeltingOrganization,housingFits,housingSurfacePlots,housingTypes,teamSize} from './organization.ts'
 import Phaser from 'phaser'
 import {idleActivity,teamActivity,waitingTeamsFirst} from './team-activity.ts'
 import {MineMap} from './map.ts'
@@ -1111,11 +1111,11 @@ function resourceIcon(i:number){
   svg.append(shape)
   return svg
 }
-function resourceGroup(label:string,kind:string){
+function resourceGroup(label:string,kind:string,parent=el('resources')){
   const group=make('div',undefined,'resource-group resource-group-'+kind)
   group.setAttribute('role','group')
   group.setAttribute('aria-label',label)
-  el('resources').append(group)
+  parent.append(group)
   return group
 }
 function resourceBadge(group:HTMLElement,name:string,icon:SVGSVGElement){
@@ -1127,10 +1127,41 @@ function resourceBadge(group:HTMLElement,name:string,icon:SVGSVGElement){
   group.append(item)
   return {item,name,quantity}
 }
+function housingCapacityIcon(){
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
+  svg.setAttribute('viewBox','0 0 18 18')
+  svg.setAttribute('aria-hidden','true')
+  const house=document.createElementNS(svg.namespaceURI,'path')
+  house.setAttribute('d','M1.5 8 9 2l7.5 6M3.5 7v8.5h11V7')
+  house.setAttribute('fill','none')
+  house.setAttribute('stroke','currentColor')
+  house.setAttribute('stroke-width','1.6')
+  house.setAttribute('stroke-linecap','round')
+  house.setAttribute('stroke-linejoin','round')
+  const worker=document.createElementNS(svg.namespaceURI,'path')
+  worker.setAttribute('d','M9 7.5a1.6 1.6 0 1 1 0 3.2 1.6 1.6 0 0 1 0-3.2ZM6 14a3 2.8 0 0 1 6 0Z')
+  worker.setAttribute('fill','currentColor')
+  svg.append(house,worker)
+  return svg
+}
 const rawGroup=resourceGroup('원자재 보유량','raw')
-const ingotGroup=resourceGroup('주괴 보유량','ingots')
+const stockSummary=make('div',undefined,'resource-stock-summary')
+el('resources').append(stockSummary)
+const ingotGroup=resourceGroup('주괴 보유량','ingots',stockSummary)
 const badges=resources.map((name,i)=>resourceBadge(rawGroup,name,resourceIcon(i)))
 const ingotBadges=ingotNames.map((name,i)=>resourceBadge(ingotGroup,name,ingotIcon(i)))
+const housingBadge=resourceBadge(stockSummary,'인부 / 숙소 정원',housingCapacityIcon())
+housingBadge.item.classList.add('badge-housing')
+function updateHousingBadge(){
+  const workers=world.workers.length,capacity=housingCapacity(world)
+  const text=workers+'/'+capacity
+  if(housingBadge.quantity.textContent===text)return
+  housingBadge.quantity.textContent=text
+  const label='인부 '+workers+'명 / 숙소 정원 '+capacity+'명'
+  housingBadge.item.setAttribute('aria-label',label)
+  housingBadge.item.title=label
+  housingBadge.item.classList.toggle('badge-housing-over',workers>capacity)
+}
 function updateResourceBadges(values:readonly number[],views:ReturnType<typeof resourceBadge>[]){
   for(const [i,{item,name,quantity}] of views.entries()){
     const text=String(values[i]??0)
@@ -1252,6 +1283,7 @@ function hud(){
   refreshWarehouse()
   updateResourceBadges(world.stock,badges)
   updateResourceBadges(world.ingots,ingotBadges)
+  updateHousingBadge()
   const report=tributeReport(world)
   const remaining=timeRemaining(world)
   el('day').textContent=currentDay(world)+'일 차 · 최고 '+formatTime(Math.max(best,Math.floor(world.time)))
