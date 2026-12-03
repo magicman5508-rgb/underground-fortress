@@ -1,10 +1,11 @@
-import {advanceSmelting,forgeBuildSeconds,forgeReady,type Forge} from './facilities.ts'
-import {crowdFactor,efficiency,haulCapacity,founder,housingReady,housingTypes,hireWorkers,oreJobs,teamCanDig,teamCanMine,teamJob,type Candidate,type Housing,type Job,type Officer,type WorkContext} from './organization.ts'
+import {warehouseCapacity,warehouseTotal} from './warehouse.ts'
+import {advanceSmelting,forgeReady,forgeSize,requiresForgeCrew,smeltingWorkers,type Forge} from './facilities.ts'
+import {crowdFactor,efficiency,ensureSmeltingOrganization,haulCapacity,founder,housingReady,housingTypes,hireWorkers,oreJobs,teamCanDig,teamCanMine,teamJob,type Candidate,type Housing,type Job,type Officer,type WorkContext} from './organization.ts'
 import {generateVeins,type Vein} from './geology.ts'
 import {balanceOreReserves,oreAhead,oreGround,oreUnits,solidOre} from './ore-ground.ts'
 import {Terrain,gridStep} from './terrain.ts'
 import {distance,pointOn,portion,supportFactor,trace,type Point,type Tunnel} from './tunnel.ts'
-import {advanceClock,discoverRelic,hasRelic,type Pickaxe,type TributeReport} from './expedition.ts'
+import {advanceClock,autoWorkerTools,discoverRelic,hasRelic,toolMultiplier,type Pickaxe,type TributeReport} from './expedition.ts'
 
 export const columns=86, rows=33, cellSize=36, surface=5
 export const idAt=(x:number,y:number)=>y*columns+x
@@ -14,12 +15,11 @@ export const depot=idAt(12,surface)
 export const origin=idAt(19,surface)
 export const resources=['금광석','철광석','구리광석','석탄','석재','꿈의 광물','흙']
 export const oreColors=[0xffc967,0xaab9cc,0xe58a60,0x8f8dba,0xbf9d82,0x94f4dd,0xc39166]
-export const storageCaps=[16,35,30,32,10,7,110]
-export const stockLimit=storageCaps.reduce((sum,cap)=>sum+cap,0)
+export {storageCaps,stockLimit} from './warehouse.ts'
 export const soilResource=6
 export const soilUnitsPerLoad=3
 export const stoneUnitsPerLoad=12
-export type Role='mine'|'dig'|'haul'|'build'
+export type Role='mine'|'dig'|'haul'|'build'|'smelt'
 export type Cell={room:boolean;vein:number|null;site:number|null;pile:number[];roomProgress:number}
 export type Part={id:number;name:string;role:Role}
 export type Team={id:number;name:string;part:number;job?:Job;haulPriority?:number}
@@ -39,13 +39,15 @@ export function digPlanState(order:DigOrder,bore:undefined|Work){
 export const oreProductionSeconds=25
 export const orePileCapacity=8
 export type World={
-  version:7;rulesVersion?:2;specializedRoles?:true;forge?:Forge;officers:Officer[];cards:Candidate[];housing:Housing[];oreMined:Record<number,number>;oreExcluded:number[];oreBaseline?:number[];soilRemainder:number;stoneRemainder:number;cells:Cell[];veins:Vein[];workers:Worker[];parts:Part[];teams:Team[];orders:Order[];tunnels:Tunnel[]
+  version:7;warehouseLevel?:number;rulesVersion?:2;specializedRoles?:true;staffedSmelting?:true;forge?:Forge;officers:Officer[];cards:Candidate[];housing:Housing[];oreMined:Record<number,number>;oreExcluded:number[];oreBaseline?:number[];soilRemainder:number;stoneRemainder:number;cells:Cell[];veins:Vein[];workers:Worker[];parts:Part[];teams:Team[];orders:Order[];tunnels:Tunnel[]
   stock:number[];ingots:number[];serial:number;time:number;tribute:number;tributeNoticeSeen?:number;over:boolean;tributeFailure?:TributeReport
   altar:boolean;revived:boolean;pickaxes:Pickaxe[];relics:number[];activeRelics:number[]
 }
 const emptyPile=()=>resources.map(()=>0)
 export function createCampaignWorld(random=Math.random):World{
-  return createWorld(random,2,true)
+  const world=createWorld(random,2,true)
+  ensureSmeltingOrganization(world)
+  return world
 }
 export function createWorld(random=Math.random,rulesVersion?:2,specializedRoles?:true):World {
   const {membership,veins}=generateVeins(random)
@@ -172,7 +174,7 @@ export function addRoom(world:World,cells:number[],target:string){
 export function roleOf(world:World,w:Worker) {
   const team=world.teams.find(t=>t.id===w.team)
   const job=teamJob(world,team)
-  return job==='haul'||job==='build'||!job?job:'mine'
+  return job==='haul'||job==='build'||job==='smelt'||!job?job:'mine'
 }
 export function digRate(depth:number){
   return cellSize/(5*(depth<10?4.8:depth<17?7:9.5))
@@ -319,9 +321,11 @@ function skill(world:World,w:Worker,at:Point,work:Point,mining:boolean,ore:numbe
   const dx=Math.abs(at.x-work.x),dy=Math.abs(at.y-work.y)
   const direction=dy>dx*1.5?'vertical':dx>dy*1.5?'horizontal':'slope'
   return effective(world,w.team,{kind:mining?'mine':'dig',ore,depth,direction})
+    *toolMultiplier(activeWorkerTools.get(world)?.get(w.id),!mining,ore,depth>9,depth>16)
     *(hasRelic(world,mining?3:1)?mining?1.25:1.2:1)
 }
 
+const activeWorkerTools=new WeakMap<World,ReadonlyMap<number,Pickaxe>>()
 const workEffects=new WeakMap<World,Map<string,number>>()
 function effective(world:World,team:number|null,context:WorkContext){
   const values=workEffects.get(world)!
@@ -333,8 +337,8 @@ function effective(world:World,team:number|null,context:WorkContext){
   return value
 }
 function storageSpace(world:World,type:number){
-  const space=stockLimit-world.stock.reduce((a,b)=>a+b,0)
-  return Math.min(space,storageCaps[type]-world.stock[type])
+  const space=warehouseTotal(world)-world.stock.reduce((a,b)=>a+b,0)
+  return Math.min(space,warehouseCapacity(world)[type]-world.stock[type])
 }
 const haulRotation=new WeakMap<Worker,number>()
 const routeLengths=new WeakMap<Map<number,number>,Map<number,number>>()
@@ -385,7 +389,8 @@ function haul(world:World,terrain:Terrain,w:Worker,routes:Map<number,number>,pil
   const first=haulRotation.get(w)??soilResource
   const preference=world.teams.find(team=>team.id===w.team)?.haulPriority
   const occupied=world.stock.reduce((sum,count,type)=>sum+count+incoming[type],0)
-  const space=storageCaps.map((cap,type)=>Math.max(0,Math.min(stockLimit-occupied,cap-world.stock[type]-incoming[type])))
+  const total=warehouseTotal(world)
+  const space=warehouseCapacity(world).map((cap,type)=>Math.max(0,Math.min(total-occupied,cap-world.stock[type]-incoming[type])))
   let pickup:{cell:Cell;site:number;type:number;preferred:boolean;distance:number;rotation:number}|undefined
   for(const cell of piles){
     const site=cell.site
@@ -556,9 +561,21 @@ export function tick(world:World,dt:number){
   advanceClock(world,dt,elapsed=>simulateWork(world,elapsed))
 }
 function simulateWork(world:World,dt:number){
-  advanceSmelting(world,dt)
+  const crewRequired=requiresForgeCrew(world)
+  if(!crewRequired)advanceSmelting(world,dt)
   const terrain=terrainFor(world),ore=oreGround(world,terrain)
+  const forge=world.forge
+  const forgeSlots=new Map<number,number>()
+  let forgeEffort=0
+  if(crewRequired&&forge&&forgeReady(forge)){
+    const type=forgeSize(forge),center=cellCenter(forge.anchor)
+    smeltingWorkers(world).filter(worker=>worker.load===null).slice(0,type.crew).forEach((worker,index)=>{
+      const x=center.x-cellSize/2+(index+.5)*type.width*cellSize/type.crew
+      forgeSlots.set(worker.id,terrain.id({x,y:center.y}))
+    })
+  }
   workEffects.set(world,new Map())
+  activeWorkerTools.set(world,autoWorkerTools(world))
   const actions:MiningAction[]=[]
   const piles=world.cells.filter(cell=>cell.site!==null&&cell.pile.some(Boolean))
   const incoming=resources.map(()=>0)
@@ -606,6 +623,19 @@ function simulateWork(world:World,dt:number){
     if(role==='haul'||w.load){haul(world,terrain,w,routes,piles,incoming);continue}
     const team=world.teams.find(t=>t.id===w.team)
     const job=teamJob(world,team)
+    if(job==='smelt'){
+      const at=forgeSlots.get(w.id)
+      if(!forge||!forgeReady(forge))w.status='제련소 건설 대기'
+      else if(at===undefined)w.status='제련소 작업 자리 대기'
+      else if(!routes.has(at))w.status='제련소 경로 대기'
+      else if(w.at!==at)move(w,at,routes,'제련소로 이동')
+      else if(!forge.queue.length)w.status='제련 예약 대기'
+      else {
+        w.status='제련 중'
+        forgeEffort+=effective(world,w.team,{kind:'smelt'})
+      }
+      continue
+    }
     const canDig=teamCanDig(world,team)
     const canMine=teamCanMine(world,team)||!world.specializedRoles&&job==='dig'
     const specialty=job?oreJobs[job]:undefined
@@ -618,7 +648,7 @@ function simulateWork(world:World,dt:number){
           if(w.at!==at)move(w,at,routes,'제련소 건설지로 이동')
           else{
             w.status='제련소 건설 중'
-            forge.progress=Math.min(forgeBuildSeconds,forge.progress+dt*effective(world,w.team,{kind:'build'}))
+            forge.progress=Math.min(forgeSize(forge).seconds,forge.progress+dt*effective(world,w.team,{kind:'build'}))
           }
           continue
         }
@@ -722,6 +752,7 @@ function simulateWork(world:World,dt:number){
     const stopped=orders.some(o=>isDigOrder(o)&&o.waiting)
     w.status=full?'광석 적치 공간 가득 참 · 운반 대기':stopped?'광맥으로 굴착 중단 · 관통 채굴 대기':'작업면 · 경로 대기'
   }
+  if(crewRequired)advanceSmelting(world,dt*forgeEffort)
   produceOre(world,terrain,actions,dt)
   for(const {order,tunnel,lead,ready,helpers} of fronts.values()){
     if(!ready)continue

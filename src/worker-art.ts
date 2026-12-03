@@ -18,6 +18,7 @@ const uniforms={
   dig:{cloth:0xba733c,hat:0xffc999},
   haul:{cloth:0x4c9c8c,hat:0x9ce1cf},
   build:{cloth:0x8172b8,hat:0xbfc5ff},
+  smelt:{cloth:0x9c473f,hat:0xffa9a1},
   idle:{cloth:0x747785,hat:0xbec4cb},
 }
 const outline=0x24222c
@@ -65,6 +66,7 @@ export function drawWorker(g:Phaser.GameObjects.Graphics,role:Profession,x:numbe
   g.fillStyle(outline).fillRoundedRect(x-7,y-17,14,13,4)
   g.fillStyle(cloth).fillRoundedRect(x-6,y-16,12,11,3)
   if(role==='build')g.fillStyle(0xe6dcff).fillRect(x-5,y-11,10,2)
+  if(role==='smelt')g.fillStyle(0x47323e).fillRoundedRect(x-4,y-15,8,9,1).fillRect(x-2,y-17,4,3)
   if(role==='dig')g.lineStyle(2,0xffdfaa).lineBetween(x-3,y-15,x+3,y-7)
   g.fillStyle(0xe2af86).fillCircle(x,y-18,4.5)
   g.fillStyle(outline).fillRoundedRect(x-8,y-26,16,8,3)
@@ -75,6 +77,9 @@ export function drawWorker(g:Phaser.GameObjects.Graphics,role:Profession,x:numbe
   }else if(role==='build'){
     g.fillStyle(0x47375d).fillRoundedRect(x-4,y-20,8,3,1)
     g.fillStyle(0xe1deff).fillRect(x-3,y-20,2,1).fillRect(x+1,y-20,2,1)
+  }else if(role==='smelt'){
+    g.fillStyle(0x462b37).fillRoundedRect(x-5,y-22,10,7,2)
+    g.fillStyle(0xffc482).fillRect(x-3,y-21,6,2)
   }
   if(role==='mine'||role==='dig'||role==='build'){
     const idleAngle=facing===1?-.78:-Math.PI+.78

@@ -2,7 +2,7 @@ import {queueSmelting} from './facilities.ts'
 import type {Profile, Perk} from './recruit.ts'
 import {rarities} from './recruit.ts'
 import {resources,soilResource,type World} from './world.ts'
-import {newOfficer,reserveCount,reserveLimit,type Officer} from './organization.ts'
+import {newOfficer,oreJobs,reserveCount,reserveLimit,teamCanDig,teamCanMine,teamJob,type Officer} from './organization.ts'
 
 // This export and the original schedule remain stable for pre-v2 saves.
 export const dayLength=60
@@ -158,13 +158,72 @@ export function equip(world:World,worker:Officer,id:number|null){
   worker.pickaxe=id
   return true
 }
+/** Old officer equipment keeps its original command bonus. Free tools go to ordinary workers. */
 export function pickaxeBonus(world:World,worker:Officer,digging:boolean,ore:number,hard:boolean,deep:boolean){
-  const pickaxe=world.pickaxes.find(p=>p.id===worker.pickaxe)
+  return toolMultiplier(world.pickaxes.find(p=>p.id===worker.pickaxe),digging,ore,hard,deep)
+}
+export function toolMultiplier(pickaxe:Pickaxe|undefined,digging:boolean,ore:number,hard:boolean,deep:boolean){
   if(!pickaxe)return 1
   return materials[pickaxe.material].power*(1+pickaxe.perks.reduce((sum,perk)=>{
-    const applies=digging?(perk.id===0||perk.id===(hard?2:1)):(perk.id===ore+3||perk.id===7&&deep)
+    const applies=digging?(perk.id===0||perk.id===(hard?2:1)):(ore>=0&&ore<4&&perk.id===ore+3||perk.id===7&&deep)
     return sum+(applies?perk.value/100:0)
   },0))
+}
+
+const emptyTools:ReadonlyMap<number,Pickaxe>=new Map()
+type EquippedTools={
+  picks:Pickaxe[];officers:(number|null)[];roles:[number,World['parts'][number]['role']][];
+  teams:[number,number,World['teams'][number]['job']][];workers:[number,number|null][];
+  specialists:boolean;assignments:ReadonlyMap<number,Pickaxe>;
+}
+const workerTools=new WeakMap<World,EquippedTools>()
+export function autoWorkerTools(world:World):ReadonlyMap<number,Pickaxe>{
+  if(!world.pickaxes.length)return emptyTools
+  const cached=workerTools.get(world)
+  const specialists=Boolean(world.specializedRoles)
+  // Finished gear is immutable. Check exact inputs without serializing all
+  // rolls or matching workers to every tool again on each simulation tick.
+  if(cached&&cached.specialists===specialists&&
+    cached.picks.length===world.pickaxes.length&&world.pickaxes.every((p,i)=>cached.picks[i]===p)&&
+    cached.officers.length===world.officers.length&&world.officers.every((o,i)=>cached.officers[i]===o.pickaxe)&&
+    cached.roles.length===world.parts.length&&world.parts.every((p,i)=>cached.roles[i][0]===p.id&&cached.roles[i][1]===p.role)&&
+    cached.teams.length===world.teams.length&&world.teams.every((t,i)=>cached.teams[i][0]===t.id&&cached.teams[i][1]===t.part&&cached.teams[i][2]===t.job)&&
+    cached.workers.length===world.workers.length&&world.workers.every((w,i)=>cached.workers[i][0]===w.id&&cached.workers[i][1]===w.team))return cached.assignments
+
+  const reserved=new Set(world.officers.flatMap(o=>o.pickaxe===null?[]:[o.pickaxe]))
+  const available=world.pickaxes.filter(pick=>!reserved.has(pick.id))
+  // Score each real item against the work a crew can do. Worker IDs break ties
+  // so saving/reloading or opening the organization panel never reshuffles tools.
+  const pairs:{worker:number;pick:Pickaxe;score:number}[]=[]
+  for(const team of world.teams){
+    const digging=teamCanDig(world,team)
+    const mining=teamCanMine(world,team)
+    const job=teamJob(world,team)
+    if(!digging&&!mining||!job)continue
+    const workers=world.workers.filter(w=>w.team===team.id)
+    const ore=oreJobs[job]
+    const ores=ore===undefined?[0,1,2,3,4,5]:[ore]
+    for(const pick of available){
+      const digScore=digging?(toolMultiplier(pick,true,-1,false,false)+toolMultiplier(pick,true,-1,true,false))/2:0
+      const mineScore=mining?ores.reduce((total,type)=>total+(toolMultiplier(pick,false,type,false,false)+toolMultiplier(pick,false,type,true,true))/2,0)/ores.length:0
+      const score=Math.max(digScore,mineScore)
+      for(const worker of workers)pairs.push({worker:worker.id,pick,score})
+    }
+  }
+  pairs.sort((a,b)=>b.score-a.score||b.pick.rarity-a.pick.rarity||a.pick.id-b.pick.id||a.worker-b.worker)
+  const assignments=new Map<number,Pickaxe>(), equipped=new Set<number>()
+  for(const {worker,pick} of pairs){
+    if(assignments.has(worker)||equipped.has(pick.id))continue
+    assignments.set(worker,pick)
+    equipped.add(pick.id)
+    if(equipped.size===available.length)break
+  }
+  workerTools.set(world,{
+    picks:[...world.pickaxes],officers:world.officers.map(o=>o.pickaxe),
+    roles:world.parts.map(p=>[p.id,p.role]),teams:world.teams.map(t=>[t.id,t.part,t.job]),
+    workers:world.workers.map(w=>[w.id,w.team]),specialists,assignments,
+  })
+  return assignments
 }
 
 export const relics=[

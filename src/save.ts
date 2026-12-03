@@ -1,3 +1,4 @@
+import {isWarehouseLevel} from './warehouse.ts'
 import {columns,rows,type World} from './world.ts'
 
 export const saveKey='underground-fortress-v7'
@@ -13,6 +14,7 @@ function currentWorld(raw:string|null):World|null{
   if(!current)return null
   // Old balances no longer have any in-game use. Keep the rest of the round intact.
   delete world.coins
+  if(!isWarehouseLevel(world.warehouseLevel))delete world.warehouseLevel
   return world
 }
 

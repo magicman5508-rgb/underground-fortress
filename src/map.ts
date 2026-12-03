@@ -1,5 +1,6 @@
-import {forgeReady,forgeWidth} from './facilities.ts'
-import {housingCells,housingReady,housingTypes} from './organization.ts'
+import {warehouseCapacity,warehouseLevel,warehouseTotal} from './warehouse.ts'
+import {forgeReady,forgeSize} from './facilities.ts'
+import {housingCells,housingPlot,housingReady,housingTypes} from './organization.ts'
 import Phaser from 'phaser'
 import {cellSize as size,columns,rows,surface,origin,depot,idAt,xAt,yAt,oreColors,isDigOrder,digPlanState,miningSite,miningTarget,terrainFor,ground,starterPassage,soilAt,type World} from './world.ts'
 import {depositHit,depositLayout} from './deposits.ts'
@@ -23,18 +24,21 @@ export class MineMap extends Phaser.Scene {
   private deposits!:Phaser.GameObjects.Graphics
   private excavation!:Phaser.GameObjects.Graphics
   private surfaceArt!:Phaser.GameObjects.Graphics
+  private warehouseArt!:Phaser.GameObjects.Graphics
+  private warehouseKey=''
   private actors!:Phaser.GameObjects.Graphics
   private plans!:Phaser.GameObjects.Graphics
   private terrainKey=''
   private depositKey=''
   private lastWorld?:World
-  private buildingPreview?:{plots:ReadonlySet<number>;selected:number;width:number;height:number;isForge:boolean}
-  constructor(private world:()=>World,private changed:()=>void,private selectDeposit:(id:number|null)=>void,private inspectHousing:(anchor:number)=>void,private inspectForge:()=>void=()=>{},private chooseBuildingPlot:(anchor:number)=>void=()=>{}){super('mine')}
+  private buildingPreview?:{plots:ReadonlySet<number>;selected?:number;width:number;height:number;isForge:boolean}
+  constructor(private world:()=>World,private changed:()=>void,private selectDeposit:(id:number|null)=>void,private inspectHousing:(anchor:number)=>void,private inspectForge:()=>void=()=>{},private chooseBuildingPlot:(anchor:number)=>void=()=>{},private inspectWarehouse:()=>void=()=>{}){super('mine')}
   create(){
     this.terrain=this.add.graphics()
     this.excavation=this.add.graphics()
     this.deposits=this.add.graphics()
     this.surfaceArt=this.add.graphics()
+    this.warehouseArt=this.add.graphics()
     this.plans=this.add.graphics()
     this.actors=this.add.graphics()
     this.cameras.main.setBackgroundColor(0x9bb5bd)
@@ -84,21 +88,31 @@ export class MineMap extends Phaser.Scene {
         const world=this.world()
         const point=this.worldPoint(p)
         if(this.buildingPreview){
-          const anchor=idAt(Math.floor(point.x/size),surface)
-          if(point.y>=ground-this.buildingPreview.height*size-14&&point.y<=ground+16&&this.buildingPreview.plots.has(anchor))this.chooseBuildingPlot(anchor)
+          const column=Math.floor(point.x/size)
+          const anchor=[...this.buildingPreview.plots].filter(plot=>xAt(plot)===column).find(plot=>{
+            const base=ground-(surface-yAt(plot))*size
+            return point.y>=base-size+5&&point.y<=base+7
+          })
+          if(anchor!==undefined)this.chooseBuildingPlot(anchor)
           this.tapStart=null
           this.fingers.delete(p.id)
           return
         }
+        const warehouseX=xAt(depot)*size+size/2
+        const warehouseTop=ground-80-(warehouseLevel(world)-1)*22
+        const warehouseEdge=point.y>=warehouseTop+31?49:(point.y-warehouseTop)*58/31
+        if(this.mode==='pan'&&Math.abs(point.x-warehouseX)<=warehouseEdge&&point.y<=ground){
+          this.inspectWarehouse();this.tapStart=null;this.fingers.delete(p.id);return
+        }
         const forge=world.forge
-        if(this.mode==='pan'&&forge&&this.hitsSurface(point,forge.anchor,forgeWidth,1)){
+        if(this.mode==='pan'&&forge&&this.hitsSurface(point,forge.anchor,forgeSize(forge).width,forgeSize(forge).height)){
           this.inspectForge();this.tapStart=null;this.fingers.delete(p.id);return
         }
-        const housing=world.housing.find(h=>{
+        const housing=world.housing.slice().reverse().find(h=>{
           const type=housingTypes[h.kind]
-          return h.surface?this.hitsSurface(point,h.anchor,type.width,type.height):housingCells(h.anchor,h.kind).includes(soilAt(point))
+          return h.surface?this.hitsSurface(point,h.anchor,type.width,type.height,h.level):housingCells(h.anchor,h.kind).includes(soilAt(point))
         })
-        if(this.mode==='pan'&&housing){this.inspectHousing(housing.anchor);this.tapStart=null;this.fingers.delete(p.id);return}
+        if(this.mode==='pan'&&housing){this.inspectHousing(housingPlot(housing));this.tapStart=null;this.fingers.delete(p.id);return}
         const vein=point.y>=ground?depositHit(depositLayout(world),point,6/this.cameras.main.zoom):undefined
         this.selectDeposit(vein?.id??null)
       }
@@ -115,13 +129,22 @@ export class MineMap extends Phaser.Scene {
     this.input.on('wheel',(p:Phaser.Input.Pointer,_items:unknown,_dx:number,dy:number)=>this.zoom(dy>0?-.13:.15,p.x,p.y))
   }
   resetView(){this.cameras.main.centerOn(22*size,8.4*size);this.zoom(0)}
-  previewBuilding(plots:number[],selected:number,width:number,height:number,isForge:boolean,center=false){
+  focusWarehouse(){
+    const camera=this.cameras.main
+    if(!camera)return
+    const height=80+(warehouseLevel(this.world())-1)*22
+    camera.setZoom(Phaser.Math.Clamp((camera.height-20)/height,.36,1.2))
+    camera.centerOn(xAt(depot)*size+size/2,ground-height/2)
+    this.constrain()
+  }
+  previewBuilding(plots:number[],selected:number|undefined,width:number,height:number,isForge:boolean,center=false){
     this.buildingPreview={plots:new Set(plots),selected,width,height,isForge}
     if(center){
       const camera=this.cameras.main
       if(!camera)return
       camera.setZoom(Phaser.Math.Clamp(camera.zoom,.9,1.2))
-      camera.centerOn((xAt(selected)+width/2)*size,ground-height*size/3)
+      const target=selected??plots[0]
+      camera.centerOn((xAt(target)+width/2)*size,ground-(surface-yAt(target))*size-height*size/3)
       this.constrain()
     }
   }
@@ -158,7 +181,7 @@ export class MineMap extends Phaser.Scene {
     const c=this.cameras.main
     const x=c.scrollX+c.width/2+(p.x-c.width/2)/c.zoom
     const y=c.scrollY+c.height/2+(p.y-c.height/2)/c.zoom
-    return {x:Phaser.Math.Clamp(x,0,columns*size-.01),y:Phaser.Math.Clamp(y,starterPassage[0].y,rows*size-.01)}
+    return {x:Phaser.Math.Clamp(x,0,columns*size-.01),y:Phaser.Math.Clamp(y,this.mode==='dig'?starterPassage[0].y:0,rows*size-.01)}
   }
   update(){
     const world=this.world()
@@ -173,6 +196,7 @@ export class MineMap extends Phaser.Scene {
     if(world!==this.lastWorld||key!==this.terrainKey){
       this.drawExcavation(world);this.terrainKey=key
     }
+    this.drawWarehouse(world)
     this.lastWorld=world
     this.drawPlans(world)
     this.drawWorkers(world)
@@ -201,18 +225,39 @@ export class MineMap extends Phaser.Scene {
       for(let x=0;x<=width+60;x+=60)sky.lineTo(x,ground-21-layer*9-(Math.sin(x/(95+layer*23)+layer)+1)*(20-layer*3)-noise(x,layer)*20)
       sky.lineTo(width,ground).closePath().fillPath()
     }
-    const bx=xAt(depot)*size+size/2, by=ground
-    sky.fillStyle(0x443831).fillRoundedRect(bx-49,by-58,98,58,7)
-    sky.fillStyle(0xb68758).fillRoundedRect(bx-45,by-50,90,45,5)
-    sky.fillStyle(0x344755).fillTriangle(bx-58,by-49,bx,by-80,bx+58,by-49)
-    sky.fillStyle(0x263443).fillRoundedRect(bx-13,by-32,26,32,3)
-    for(const side of [-1,1]){
-      sky.fillStyle(0xf8d38b).fillRoundedRect(bx+side*31-7,by-37,14,13,3)
-      sky.lineStyle(2,0x7b563c).lineBetween(bx+side*31,by-37,bx+side*31,by-24)
-    }
     const entrance=xAt(origin)*size
     sky.lineStyle(5,0x4f3d36).beginPath().moveTo(entrance-3,ground).lineTo(entrance-3,ground-20).lineTo(entrance+size+3,ground-20).lineTo(entrance+size+3,ground).strokePath()
     sky.fillStyle(0xffcb7a).fillCircle(entrance+size/2,ground-19,4)
+  }
+  private drawWarehouse(world:World){
+    const level=warehouseLevel(world)
+    const total=world.stock.reduce((sum,count)=>sum+count,0)
+    const crates=total?Math.ceil(8*Math.min(total/warehouseTotal(world),1)):0
+    const caps=warehouseCapacity(world)
+    const palette=world.stock.flatMap((count,type)=>count>0?[type]:[])
+      .sort((a,b)=>world.stock[b]/caps[b]-world.stock[a]/caps[a])
+    const key=level+'/'+crates+'/'+palette.join(',')
+    if(this.warehouseKey===key)return
+    this.warehouseKey=key
+    const x=xAt(depot)*size+size/2,y=ground,g=this.warehouseArt.clear()
+    g.fillStyle(0x443831).fillRoundedRect(x-49,y-58,98,58,7)
+    g.fillStyle(0xb68758).fillRoundedRect(x-45,y-50,90,45,5)
+    g.fillStyle(0x263443).fillRoundedRect(x-13,y-32,26,32,3)
+    for(let floor=1;floor<level;floor++){
+      const top=y-49-22*floor
+      g.fillStyle(0x443831).fillRoundedRect(x-49,top,98,26,3)
+      g.fillStyle(0xb68758).fillRect(x-45,top+3,90,18)
+      g.fillStyle(0x795643).fillRect(x-49,top+20,98,4)
+      g.fillStyle(0xf8d38b).fillRoundedRect(x-15,top+7,30,8,2)
+      g.lineStyle(2,0x7b563c).lineBetween(x,top+7,x,top+15)
+    }
+    const roof=y-49-(level-1)*22
+    g.fillStyle(0x344755).fillTriangle(x-58,roof,x,roof-31,x+58,roof)
+    for(let i=0;i<crates;i++){
+      const side=i%2?-1:1,layer=Math.floor(i/2),cx=x+side*29-7,cy=y-7-layer*7
+      g.fillStyle(oreColors[palette[i%palette.length]]??0xe1ae83).fillRoundedRect(cx,cy,14,7,1)
+      g.lineStyle(1,0x57443c).strokeRoundedRect(cx,cy,14,7,1).lineBetween(cx+3,cy+1,cx+11,cy+6)
+    }
   }
   private stroke(g:Phaser.GameObjects.Graphics,points:readonly Point[],radius:number,color:number,opacity=1){
     if(!points.length)return
@@ -242,29 +287,32 @@ export class MineMap extends Phaser.Scene {
       g.fillStyle(0x302630).fillRect(x-3,y-3,6,6)
     }
   }
-  private hitsSurface(point:Point,anchor:number,width:number,height:number){
-    const x=xAt(anchor)*size
-    return point.x>=x&&point.x<x+width*size&&point.y>=ground-height*size-10&&point.y<=ground
+  private hitsSurface(point:Point,anchor:number,width:number,height:number,level=0){
+    const x=xAt(anchor)*size,base=ground-level*size
+    return point.x>=x&&point.x<x+width*size&&point.y>=base-height*size-10&&point.y<=base
   }
-  private drawSurfaceBuilding(g:Phaser.GameObjects.Graphics,anchor:number,width:number,height:number,ready:boolean,forge=false){
-    const x=xAt(anchor)*size+3,y=ground-height*size,w=width*size-6
+  private drawSurfaceBuilding(g:Phaser.GameObjects.Graphics,anchor:number,width:number,height:number,ready:boolean,forge=false,level=0){
+    const x=xAt(anchor)*size+3,base=ground-level*size,y=base-height*size,w=width*size-6
     if(!ready){
       g.lineStyle(2,0xd8ac70,.9).strokeRoundedRect(x,y+4,w,height*size-5,4)
-      g.fillStyle(0xb58152,.8).fillRect(x+2,ground-8,w-4,6)
+      g.fillStyle(0xb58152,.8).fillRect(x+2,base-8,w-4,6)
       return
     }
     g.fillStyle(forge?0x765753:0x45635d).fillRoundedRect(x,y+7,w,height*size-8,4)
     g.fillStyle(forge?0x54424a:0x6f8585).fillTriangle(x-2,y+9,x+w/2,y-7,x+w+2,y+9)
     g.fillStyle(forge?0xca814e:0xb7d7bf).fillRoundedRect(x+10,y+15,14,9,2)
-    g.fillStyle(forge?0x553640:0x34454a).fillRoundedRect(x+w-23,ground-17,15,17,2)
+    g.fillStyle(forge?0x553640:0x34454a).fillRoundedRect(x+w-23,base-17,15,17,2)
     if(forge)g.fillStyle(0x5f565b).fillRect(x+w-18,y-7,9,17)
   }
   private drawPlans(world:World){
     const g=this.plans.clear()
-    if(world.forge)this.drawSurfaceBuilding(g,world.forge.anchor,forgeWidth,1,forgeReady(world.forge),true)
+    if(world.forge){
+      const type=forgeSize(world.forge)
+      this.drawSurfaceBuilding(g,world.forge.anchor,type.width,type.height,forgeReady(world.forge),true)
+    }
     for(const lodging of world.housing){
       const type=housingTypes[lodging.kind]
-      if(lodging.surface){this.drawSurfaceBuilding(g,lodging.anchor,type.width,type.height,housingReady(lodging));continue}
+      if(lodging.surface){this.drawSurfaceBuilding(g,lodging.anchor,type.width,type.height,housingReady(lodging),false,lodging.level);continue}
       const x=xAt(lodging.anchor)*size,y=yAt(lodging.anchor)*size
       g.fillStyle(housingReady(lodging)?0x3d685c:0x775c45,.9)
         .fillRoundedRect(x+3,y+3,type.width*size-6,type.height*size-6,6)
@@ -299,18 +347,17 @@ export class MineMap extends Phaser.Scene {
     if(this.buildingPreview){
       const {plots,selected,width,height,isForge}=this.buildingPreview
       for(const anchor of plots){
-        const x=xAt(anchor)*size
-        g.fillStyle(0x18382e,.92).fillRoundedRect(x+2,ground-27,size-4,23,4)
-        g.lineStyle(1,0x9debd0,1).strokeRoundedRect(x+2,ground-27,size-4,23,4)
-        g.fillStyle(0xc4fae9,1).fillTriangle(x+size/2,ground-8,x+size/2-4,ground-16,x+size/2+4,ground-16)
+        const x=xAt(anchor)*size,base=ground-(surface-yAt(anchor))*size
+        g.fillStyle(0x18382e,.92).fillRoundedRect(x+2,base-27,size-4,23,4)
+        g.lineStyle(1,0x9debd0,1).strokeRoundedRect(x+2,base-27,size-4,23,4)
+        g.fillStyle(0xc4fae9,1).fillTriangle(x+size/2,base-8,x+size/2-4,base-16,x+size/2+4,base-16)
       }
-      const x=xAt(selected)*size,w=width*size
-      this.drawSurfaceBuilding(g,selected,width,height,true,isForge)
-      g.lineStyle(2,0xffdf9e,1)
-        .lineBetween(x+2,ground-1,x+w-2,ground-1)
-        .lineBetween(x+2,ground-1,x+2,ground-11)
-        .lineBetween(x+w-2,ground-1,x+w-2,ground-11)
-      g.fillStyle(0xffdf9e,1).fillTriangle(x+size/2,ground-3,x+size/2-6,ground-13,x+size/2+6,ground-13)
+      if(selected!==undefined){
+        const level=surface-yAt(selected),base=ground-level*size,x=xAt(selected)*size,w=width*size
+        this.drawSurfaceBuilding(g,selected,width,height,true,isForge,level)
+        g.lineStyle(2,0xffdf9e,1).strokeRoundedRect(x+2,base-height*size+1,w-4,height*size-2,4)
+        g.fillStyle(0xffdf9e,1).fillTriangle(x+size/2,base-3,x+size/2-6,base-13,x+size/2+6,base-13)
+      }
     }
     if(this.mode==='dig'&&this.planned.length){
       const points=this.planned

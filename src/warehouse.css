@@ -1,0 +1,27 @@
+.warehouse-summary{display:grid;gap:4px}
+.warehouse-headline{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.warehouse-headline button{font-size:12px;min-height:36px;padding-inline:9px}
+.warehouse-summary strong{color:#ffe3b5;font-size:16px}
+.warehouse-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
+.warehouse-resource{display:grid;align-content:start;justify-items:center;gap:3px;padding:6px 2px;text-align:center;border:1px solid #515669;border-radius:7px;background:#2c3241;min-width:0}
+.warehouse-resource strong,.warehouse-count{font-size:12px}
+.warehouse-target{font-size:10px;overflow-wrap:anywhere}
+.warehouse-resource[data-load="target"] .warehouse-target{color:#fcd896}
+.warehouse-resource[data-load="full"] .warehouse-target{color:#ffb39a}
+.warehouse-chart{position:relative;display:flex;flex-direction:column-reverse;align-items:center;gap:1px;width:90%;height:53px}
+.warehouse-crate{display:block;flex:1;width:30px;max-width:65%;border:1px solid #737786;border-radius:2px;box-shadow:inset 0 0 0 1px #161b2b66;
+  background:linear-gradient(100deg,transparent 39%,#24233577 40%,#24233577 58%,transparent 59%),linear-gradient(to top,var(--ore) var(--fill,0%),#252a37 var(--fill,0%))}
+.warehouse-mark{position:absolute;left:0;right:0;bottom:75%;height:0;border-top:2px dashed #ffdca3;pointer-events:none}
+.warehouse-tone-0{--ore:#ffc967}.warehouse-tone-1{--ore:#aab9cc}.warehouse-tone-2{--ore:#e58a60}.warehouse-tone-3{--ore:#aaa0cc}
+.warehouse-tone-4{--ore:#bf9d82}.warehouse-tone-5{--ore:#94f4dd}.warehouse-tone-6{--ore:#e1ae83}
+.warehouse-upgrade{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.warehouse-upgrade button{min-height:40px;flex:none}
+.warehouse-ingots{font-size:11px;color:#d9d0c1}
+@media(max-width:560px){.warehouse-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-height:410px){
+  #panel-body:has(.warehouse-grid){gap:5px;padding-block:6px}
+  .warehouse-summary{gap:1px}
+  .warehouse-resource{gap:2px;padding-block:4px}
+  .warehouse-chart{height:45px}
+  .warehouse-upgrade{padding-block:5px}
+}

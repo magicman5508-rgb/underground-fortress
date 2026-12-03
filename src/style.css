@@ -135,6 +135,7 @@ details>*+*{margin-top:6px}
 }
 .org-role-haul{--org-accent:#9ce1cf}
 .org-role-build{--org-accent:#bfc5ff}
+.org-role-smelt{--org-accent:#ffb4a9}
 .org-part-head{display:flex;align-items:center;gap:10px;justify-content:space-between;padding:8px 10px}
 .org-title{min-width:0;display:grid;gap:1px}
 .org-title h3{font-size:17px;line-height:1.2;overflow-wrap:anywhere}
@@ -159,6 +160,10 @@ details>*+*{margin-top:6px}
 .org-team-manage{display:grid;gap:6px;margin:0;padding:6px 7px 7px;border-top:1px solid var(--org-border)}
 .org-team-actions,.org-settings-actions{display:flex;gap:5px;flex-wrap:wrap}
 .org-team-actions button,.org-settings-actions button{padding-inline:7px;font-size:12px}
+.org-worker-tools{margin:0;padding:0;list-style:none;display:grid;max-height:9rem;overflow:auto;border:1px solid var(--org-border);border-radius:6px;background:var(--org-surface)}
+.org-worker-tools li{display:grid;grid-template-columns:minmax(60px,auto) minmax(0,1fr);align-items:baseline;column-gap:9px;padding:5px 7px;font-size:12px;overflow-wrap:anywhere}
+.org-worker-tools li+li{border-top:1px solid var(--org-border)}
+.org-worker-tools small{grid-column:2;font-size:11px}
 .org-danger{color:#ffc7b5}
 .org-part-actions{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:5px;padding:0 7px 7px;align-items:start}
 .org-part-actions>button{color:var(--org-accent);background:#293340;border-color:#606d81}

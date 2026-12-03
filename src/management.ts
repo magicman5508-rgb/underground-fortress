@@ -1,12 +1,11 @@
-import {surfaceChoices} from './facilities.ts'
 import {officerPortrait} from './officer-portrait.ts'
 import {options,rarities,train,trainingCost,trainingResource,resolveTraining,type Profile} from './recruit.ts'
-import {equipmentOptions,equip,ingotNames,materials,nextTribute,snapshot,type Legacy,type Pickaxe} from './expedition.ts'
+import {autoWorkerTools,equipmentOptions,equip,ingotNames,materials,nextTribute,snapshot,type Legacy,type Pickaxe} from './expedition.ts'
 import {resources,soilResource,xAt,yAt,type World,type Role} from './world.ts'
 import {addPart,addTeam,changeTeamJob,nextPartName,nextTeamName,partPresets,shownTeamEffects,teamCategories,teamPresets,appoint,batchSizes,bestDuty,buildHousing,cardsMissing,comparisons,discardCards,dismiss,drawCards,hireWorkers,
-  housingCapacity,housingFits,housingOccupancy,housingReady,housingTypes,jobNames,jobsFor,keepCard,moveWorkers,
+  canRemoveHousing,housingCapacity,housingFits,housingOccupancy,housingPlot,housingReady,housingSurfacePlots,housingTypes,jobNames,jobsFor,keepCard,moveWorkers,
   officerAt,optionActive,positionName,positions,profileEffect,removeHousing,removePart,removeTeam,reserveCount,
-  reserveLimit,teamJob,teamLimit,teamSize,traitActive,workerCost,type Officer,type Position,type Job} from './organization.ts'
+  reserveLimit,teamCanDig,teamCanMine,teamJob,teamLimit,teamSize,traitActive,workerCost,type Officer,type Position,type Job} from './organization.ts'
 
 const node=<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string,style?:string)=>{
   const element=document.createElement(tag)
@@ -119,7 +118,7 @@ export function management(api:{
     const scrollTop=returning?dialog?.scrollTop??0:0
     const focused=document.activeElement instanceof HTMLElement?document.activeElement.dataset.orgFocus:undefined
     show('조직')
-    const w=world(), unassigned=teamSize(w,null)
+    const w=world(), unassigned=teamSize(w,null), tools=autoWorkerTools(w)
     const dashboard=node('section',undefined,'org-dashboard')
     const counts=node('div',undefined,'org-overview')
     const stat=(label:string,value:string,kind='')=>{
@@ -280,6 +279,22 @@ export function management(api:{
           manage.append(labeled('운반 우선 자원',priority))
         }
         manage.append(actions)
+        if(members){
+          const list=node('ul',undefined,'org-worker-tools')
+          list.setAttribute('aria-label',team.name+' 인부 장비')
+          list.tabIndex=0
+          const usesPick=teamCanDig(w,team)||teamCanMine(w,team)
+          for(const worker of w.workers.filter(member=>member.team===team.id)){
+            const item=node('li')
+            const pick=tools.get(worker.id)
+            const gear=node('span',pick?'#'+pick.id+' '+pickTitle(pick):usesPick?'기본 곡괭이':'곡괭이 미사용')
+            if(pick)gear.style.color=rarities[pick.rarity].color
+            item.append(node('strong',worker.name),gear)
+            if(pick)item.append(node('small',pickDetail(pick)))
+            list.append(item)
+          }
+          manage.append(node('strong','인부 장비 · 자동 장착'),list)
+        }
         detail.append(manage)
         group.append(detail)
       }
@@ -411,22 +426,25 @@ export function management(api:{
     detail.append(officerHead)
     const slots=positions(w)
     const seat=select('임명할 직책',[['','미임명'],...slots.map(s=>[s.id,s.name+(officerAt(w,s.id)?.locked?' · 잠금':'')] as [string,string])],officer.position??'')
-    const picks=select('장착 곡괭이',[['','기본 장비'],...w.pickaxes.filter(p=>!w.officers.some(o=>o!==officer&&o.pickaxe===p.id)).map(p=>[String(p.id),'#'+p.id+' '+pickTitle(p)] as [string,string])],officer.pickaxe===null?'':String(officer.pickaxe))
-    picks.onchange=()=>{if(equip(w,officer,Number(picks.value)||null))commit(officers);else feedback('장비를 장착할 수 없습니다.')}
     const controls=node('div',undefined,'row workforce-controls')
     controls.append(seat,action('직책 적용',()=>{
       const target=seat.value as Position||null
       const incumbent=target?officerAt(w,target):undefined
       if(incumbent&&incumbent!==officer&&!confirm(displayName(incumbent)+'와 직책을 교체할까요?'))return
       if(appoint(w,officer,target))commit(officers);else feedback('예비 슬롯과 잠긴 직책자를 확인하세요.')
-    }),picks,action(officer.locked?'잠금 해제':'잠금',()=>{
+    }),action(officer.locked?'잠금 해제':'잠금',()=>{
       officer.locked=!officer.locked;commit(officers)
     }),action('해고',()=>{
       if(confirm(officer.name+'을 해고할까요? 곡괭이는 창고로 돌아갑니다.')&&dismiss(w,officer))commit(officers)
     },officer.locked))
     detail.append(controls)
     const pick=w.pickaxes.find(p=>p.id===officer.pickaxe)
-    if(pick)detail.append(node('small',pickDetail(pick)))
+    if(pick){
+      const previous=node('div',undefined,'group')
+      previous.append(node('strong','기존 장착 · #'+pick.id+' '+pickTitle(pick)),node('small',pickDetail(pick)),
+        action('장비 해제 및 자동 배치',()=>{if(equip(w,officer,null))commit(officers)},w.over))
+      detail.append(previous)
+    }
     detail.append(node('h3','능력 옵션 5개'),profileView(profile))
     split.append(detail)
     board.append(split)
@@ -603,14 +621,16 @@ export function management(api:{
     body.append(action('조직으로',org))
     const onSurface=w.rulesVersion===2
     body.append(node('h3','일반 인부 '+w.workers.length+' / 정원 '+housingCapacity(w)))
-    body.append(node('small','숙소 크기를 고른 후 지도에서 부지를 선택하세요. '+(w.specializedRoles?'건설팀':'건설팀 또는 종합작업팀')+'이 완공하면 정원이 늘어납니다.'))
+    body.append(node('small','숙소 크기를 고른 후 지도에서 빈 땅이나 완공된 숙소 지붕을 누르세요. '+(w.specializedRoles?'건설팀':'건설팀 또는 종합작업팀')+'이 완공하면 정원이 늘어납니다.'))
     for(const facility of w.housing){
-      if(anchor!==undefined&&anchor!==facility.anchor)continue
+      if(anchor!==undefined&&anchor!==housingPlot(facility))continue
       const type=housingTypes[facility.kind],line=node('div',undefined,'group')
-      line.append(node('strong',type.name+' #'+facility.id),
-        node('p','수용 '+housingOccupancy(w,facility.id)+' / '+type.beds+'명 · '+(facility.surface?'지상 부지 '+(xAt(facility.anchor)+1)+'번':'위치 '+xAt(facility.anchor)+', '+yAt(facility.anchor))+
+      const removable=canRemoveHousing(w,facility.id)
+      line.append(node('strong',type.name),
+        node('p','수용 '+housingOccupancy(w,facility.id)+' / '+type.beds+'명 · '+(facility.surface?'지상 '+((facility.level??0)+1)+'층':'지하')+
           ' · '+(housingReady(facility)?'완공':'건설 '+Math.floor(100*facility.progress/type.seconds)+'%')),
-        action('철거',()=>{if(confirm('숙소를 철거할까요? 기존 인부는 유지됩니다.')&&removeHousing(w,facility.id))commit(()=>housing())}))
+        action('철거',()=>{if(confirm('숙소를 철거할까요? 기존 인부는 유지됩니다.')&&removeHousing(w,facility.id))commit(()=>housing())},!removable))
+      if(!removable&&!w.over)line.append(node('small','위에 지은 숙소를 먼저 철거하세요.'))
       body.append(line)
     }
     if(anchor!==undefined)body.append(action('전체 숙소 보기',()=>housing()))
@@ -619,7 +639,7 @@ export function management(api:{
       const line=node('div',undefined,'group')
       line.append(node('strong',type.name+' · +'+type.beds+'명 · '+type.width+'×'+type.height),
         node('small','흙 '+type.soil+' · 석재 '+type.stone+' · 철괴 '+type.iron))
-      const surfaceAvailable=surfaceChoices(type.width).some(id=>housingFits(w,id,kind))
+      const surfaceAvailable=housingSurfacePlots(w,kind).length>0
       line.append(action(surfaceAvailable?'지도에서 '+type.name+' 자리 선택':'빈 지상 부지가 필요합니다',()=>api.placeHousing(kind),!surfaceAvailable||w.over))
       if(!onSurface){
         const choices=w.cells.flatMap((cell,id)=>cell.room&&housingFits(w,id,kind)?[[String(id),'방 '+xAt(id)+', '+yAt(id)] as [string,string]]:[])
