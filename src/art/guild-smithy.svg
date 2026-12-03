@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="288" height="172" viewBox="0 0 144 86">
+<defs>
+ <linearGradient id="roof" x2="0" y2="1"><stop stop-color="#9a7265"/><stop offset="1" stop-color="#644958"/></linearGradient>
+ <linearGradient id="iron" x2="1" y2="1"><stop stop-color="#96766b"/><stop offset="1" stop-color="#4f414c"/></linearGradient>
+ <linearGradient id="stove" x2="0" y2="1"><stop stop-color="#d99465"/><stop offset="1" stop-color="#73434a"/></linearGradient>
+ <radialGradient id="heat"><stop stop-color="#d0643e" stop-opacity=".78"/><stop offset="1" stop-color="#d0643e" stop-opacity="0"/></radialGradient>
+</defs>
+<ellipse cx="72" cy="82" rx="67" ry="3" fill="#201e26" opacity=".66"/>
+<path d="M103 30V4h14v28" fill="url(#iron)" stroke="#472e3a" stroke-width="2"/>
+<path d="M100 4h19v4h-19zm2 10h15m-13 7h13" fill="#916e63" stroke="#62454b" stroke-width="1.6"/>
+<path d="M8 32h128v47H8Z" fill="url(#iron)" stroke="#322a36" stroke-width="2"/>
+<path d="M14 37h116v39H14Z" fill="#302637"/>
+<ellipse cx="72" cy="67" rx="48" ry="19" fill="url(#heat)"/>
+<path d="M48 71v-9q0-24 24-24t24 24v9Z" fill="#583747" stroke="#87665d" stroke-width="1.6"/>
+<path d="M54 71V61q0-17 18-17t18 17v10Z" fill="#2d2331" stroke="#b37e64" stroke-width="2"/>
+<path d="M65 70q-5-7 5-14l1 8q4-2 5-10 9 7 6 16Z" fill="url(#stove)"/>
+<path d="M68 69q5-7 6-9 2 5 1 9Z" fill="#fff0bc"/>
+<path d="M7 33 23 17h98l16 16Z" fill="url(#roof)" stroke="#3a2a3a" stroke-width="2.6"/>
+<path d="M14 28h116M21 23h104m-94-4v8m17-9v8m19-8v8m20-8v8m20-8v8" stroke="#e0a888" stroke-opacity=".62" fill="none"/>
+<path d="M7 34h130v5H7Zm0 43h130v4H7Z" fill="#835f5e" stroke="#543e4a" stroke-width="1"/>
+<path d="M11 38h6v38h-6Zm116 0h6v38h-6Z" fill="#8d6c5e" stroke="#5e484f" stroke-width="1"/>
+<path d="M17 76h110m-101-4h91" stroke="#e0ab7e" stroke-opacity=".6"/>
+<path d="M22 47h19m-18 0v9m5-9v13m8-13v7m66-7h19m-15 0v9m7-9v13" stroke="#c59b79" stroke-opacity=".68" fill="none"/>
+<g fill="#f6c77d"><circle cx="23" cy="59" r="1.2"/><circle cx="119" cy="63" r="1.5"/><circle cx="76" cy="53" r="1.1"/></g>
+<path d="M64 30h16l-4 3h-8Z" fill="#f0bb7d"/>
+</svg>

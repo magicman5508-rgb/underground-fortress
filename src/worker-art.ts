@@ -62,6 +62,7 @@ function drawWorkerBody(g:Phaser.GameObjects.Graphics,role:Profession,x:number,y
   const {cloth,hat}=uniforms[role]
   g.fillStyle(0x171821,.42).fillEllipse(x,y+1,18,5)
   g.lineStyle(3,outline).lineBetween(x-2,y-6,x-3-stride,y).lineBetween(x+2,y-6,x+3+stride,y)
+  g.fillStyle(0x99816d).fillRoundedRect(x-5-stride,y-1,4,2,1).fillRoundedRect(x+1+stride,y-1,4,2,1)
   if(role==='haul'){
     // A big rounded pack is part of the hauler silhouette, including while empty.
     const packX=facing===1?x-11:x+3
@@ -71,12 +72,20 @@ function drawWorkerBody(g:Phaser.GameObjects.Graphics,role:Profession,x:number,y
   }
   g.fillStyle(outline).fillRoundedRect(x-7,y-17,14,13,4)
   g.fillStyle(cloth).fillRoundedRect(x-6,y-16,12,11,3)
+  g.fillStyle(0xe3bd8d,.30).fillRoundedRect(x-4,y-16,8,2,1)
+  g.fillStyle(0x302c38,.75).fillRect(x-5,y-8,10,2)
+  g.fillStyle(0xe3b277).fillRect(x+facing-1,y-8.3,2,2)
   if(role==='build')g.fillStyle(0xe6dcff).fillRect(x-5,y-11,10,2)
   if(role==='smelt')g.fillStyle(0x47323e).fillRoundedRect(x-4,y-15,8,9,1).fillRect(x-2,y-17,4,3)
   if(role==='dig')g.lineStyle(2,0xffdfaa).lineBetween(x-3,y-15,x+3,y-7)
   g.fillStyle(0xe2af86).fillCircle(x,y-18,4.5)
+  g.fillStyle(0x5e4140).fillCircle(x+facing*2,y-18,0.85)
+  g.fillStyle(0xf6c69f,.9).fillCircle(x-facing*2,y-17,1.2)
   g.fillStyle(outline).fillRoundedRect(x-8,y-26,16,8,3)
   g.fillStyle(hat).fillRoundedRect(x-7,y-25,14,6,3)
+  g.fillStyle(0xffe2b8,.45).fillRoundedRect(x-5,y-25,8,1.4,1)
+  g.fillStyle(0x372d3a,.66).fillRect(x-6,y-21,12,1)
+  g.fillStyle(0xebc28f).fillCircle(x-facing*4,y-22,1)
   if(role==='mine'){
     g.fillStyle(0x34496a).fillCircle(x+facing*4,y-22,3.8)
     g.fillStyle(0xfff5be).fillCircle(x+facing*4,y-22,2.4)

@@ -1,0 +1,15 @@
+/* Bundled, self-hosted subsets. Missing characters fall back to platform fonts. */
+@font-face{
+  font-family:"Fortress UI";src:url("./fonts/fortress-ui.woff2") format("woff2");
+  font-weight:45 930;font-style:normal;font-display:swap;
+}
+@font-face{
+  font-family:"Fortress Display";src:url("./fonts/fortress-display.woff2") format("woff2");
+  font-weight:700;font-style:normal;font-display:swap;
+}
+:root{
+  --font-ui:"Fortress UI","Noto Sans KR",system-ui,sans-serif;
+  --font-display:"Fortress Display","Noto Serif KR","Batang",serif;
+  font-family:var(--font-ui);
+}
+.brand,.panel-head h2{font-family:var(--font-display);font-weight:700;letter-spacing:-.02em}

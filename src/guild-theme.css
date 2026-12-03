@@ -1,0 +1,108 @@
+/* The Twilight Guild: game-wide UI materials. Control names and hit targets stay clear of chrome. */
+:root{
+  --panel:#1f242d;--trim:#645447;--gold:#efc385;--muted:#beb1a6;--mint:#9ce5d0;
+  --guild-border:#786147;--guild-shadow:#0b0e15;--guild-ink:#f3e5d3;
+  color:var(--guild-ink);background:#14171d;
+}
+header, #game-tools{
+  background:linear-gradient(180deg,#30313b 0%,#232630 38%,#1d2028 100%);
+  border-color:#7e634a;
+  box-shadow:0 1px #e5b9763b,0 4px 15px #08091164;
+}
+.brand{display:flex;align-items:center;gap:5px;letter-spacing:-.035em;text-shadow:0 2px 0 #100f15}
+.brand img{width:25px;height:25px;filter:drop-shadow(0 2px 2px #110d17a0)}
+.brand strong{font:inherit;font-weight:700;background:linear-gradient(#fff0cc,#e1ad69);background-clip:text;-webkit-text-fill-color:transparent;text-shadow:none}
+.build-info{padding-left:2px}
+#build-label{color:#cbb496;font-size:9px}
+#save-format{color:#ac9d96;font-size:9px}
+#resources{border-radius:7px}
+#resources .badge{
+  color:#fff5de;border-color:#686073;background:linear-gradient(#383947,#262733);box-shadow:inset 0 1px #fff1d618,0 1px 1px #120e16;
+}
+#resources .resource-group-ingots .badge{background:linear-gradient(#4a3b47,#332a36);border-color:#8e6e5e}
+#resources .badge.badge-housing{background:linear-gradient(#355752,#263c3b);border-color:#76ada0}
+#resources .badge.badge-housing-over{background:linear-gradient(#74484a,#3a303a);border-color:#dc987e}
+#resources .badge svg{filter:drop-shadow(0 1px 1px #17111c)}
+#game-tools{position:relative;box-shadow:0 -1px #c8987755,0 -4px 14px #160f18ae}
+#app>#game-tools button{
+  position:relative;border-color:#69584e;border-radius:6px;
+  background:linear-gradient(180deg,#393743,#2a2a37 48%,#232831);
+  box-shadow:inset 0 1px #e7b77a31,inset 0 -2px #15131c,0 2px 3px #0a0b11;
+}
+#game-tools button .toolbar-picture{filter:drop-shadow(0 2px 2px #15101a)}
+#app>#game-tools button.active,#app>#game-tools button[aria-pressed="true"]{
+  background:linear-gradient(180deg,#466057,#2d4745 52%,#263539);border-color:#8acbb6;
+  box-shadow:inset 0 1px #d4f2d17e,inset 0 -3px #9ce5d0ab,0 2px 3px #090c12;
+}
+#app>#game-tools button:hover{border-color:#dba97a;background-color:#4a3b39}
+#app>#game-tools button:active{translate:0 1px}
+@media(prefers-reduced-motion:no-preference){
+  #app>#game-tools button{transition:border-color .12s,box-shadow .12s}
+}
+button:not(.primary),select{
+  border-color:#655d63;background-color:#30313e;color:#f7ead9;
+}
+button:not(.primary):hover,select:hover{border-color:#b99b7e}
+button:focus-visible,select:focus-visible,summary:focus-visible,input:focus-visible{outline:2px solid #ffda93;outline-offset:2px}
+button.primary{
+  border-color:#ffdfa1;background:linear-gradient(#f9d9a4,#d7a163);color:#301e1b;
+  box-shadow:inset 0 1px #fff6d0,0 2px 4px #0b0d17;
+}
+button.primary:hover{background:linear-gradient(#ffe4b9,#edb779)}
+button:disabled{box-shadow:none}
+button[aria-pressed="true"]:not(.primary),.workforce-nav button[aria-current="page"]{border-color:#8abbaf;color:#d3f6e8}
+#panel,#save-dialog{
+  border:1px solid #9b7a56;border-radius:10px;
+  background:radial-gradient(ellipse at 52% 0%,#353341 0%,transparent 61%),linear-gradient(145deg,#24252e,#1a202a);
+  box-shadow:0 21px 66px #080910cf,inset 0 0 0 3px #141720;
+}
+dialog::backdrop{background:radial-gradient(ellipse,#11131b85,#0d0e18b9)}
+.panel-head{
+  background:radial-gradient(ellipse at 18% -25%,#5b494a 0%,transparent 69%),linear-gradient(#3c3441,#272a35 90%);
+  border-color:#8c6a51;box-shadow:0 2px 0 #1e1b26;
+  padding-inline:14px;gap:8px;
+}
+.panel-head h2{color:#fff0d3;letter-spacing:-.026em;text-shadow:0 1px 2px #201018}
+.panel-head h2::before{content:'';display:inline-block;width:7px;height:7px;vertical-align:.23em;margin-right:10px;transform:rotate(45deg);background:#d5a872;box-shadow:0 0 0 2px #4d373b}
+.panel-head button{min-height:36px;min-width:36px}
+#panel-body{scrollbar-color:#8a715a #20232e}
+.location,#activity button,#deposit-card,#message,#confirm{
+  background:linear-gradient(145deg,#302935f5,#202632f5);
+  border-color:#987354;
+  box-shadow:0 2px 8px #0b0d1977,inset 0 1px #ead2a41f;
+}
+#message{border:1px solid #79634d}
+.location strong{color:#ffcf91}
+#activity .idle-hud-head{color:#f5cc9b}
+#deposit-card #deposit-meter::-webkit-meter-optimum-value{background:linear-gradient(90deg,#6ebaad,#b1ead2)}
+.zoom button{border-color:#786451;background:linear-gradient(#3b3846,#282a36);box-shadow:0 2px 6px #180f1b88}
+.group,.workforce-detail,.workforce-training-head,.workforce-result-option,.org-part,.org-chart-settings,.org-compare-panel{
+  background:linear-gradient(135deg,#353241,#282b37 73%);border-color:#706073;box-shadow:inset 0 1px #dbc5ac14;
+}
+.org-chart-part.org-team-toggle,.org-chart-team-toggle,.org-team{
+  background:linear-gradient(145deg,#353342,#292c37);box-shadow:inset 0 1px #ded1af14;
+}
+.org-chart-leader.org-team-toggle{background:linear-gradient(#513d39,#35303a);border-color:#cb9b60;box-shadow:inset 0 1px #ecc28553}
+.org-chart-symbol,.org-team-title svg,.recruit-art-heading svg{filter:drop-shadow(0 2px 3px #0b0e18a0)}
+.guild-card{border-color:color-mix(in srgb,var(--guild-rarity,#d0bda1) 54%,#282634);box-shadow:inset 0 1px #ddc29b20}
+.guild-card-detail .guild-portrait,.guild-card-roster .guild-portrait{background:radial-gradient(ellipse at 50% 33%,#536070,#222835)}
+.guild-card-name{color:#fff0d9}
+.workforce-officer,.roster-bulk-list .workforce-officer{background:linear-gradient(135deg,#36323d,#272a35)}
+.workforce-officer.is-appointed{background:linear-gradient(135deg,#304c45,#252d34)}
+.workforce-officer[aria-pressed="true"]{background:linear-gradient(135deg,#59413d,#312b35);border-color:#dfb578}
+.building-card,.building-size-card,.recruit-art-card,.forge-stock-card,.forge-recipe,.warehouse-resource,.work-row{
+  background:radial-gradient(ellipse at 50% -20%,#51424b,#2b2b39 70%);border-color:#786357;
+  box-shadow:inset 0 1px #ddc7a323;
+}
+.building-card .building-picture{filter:drop-shadow(0 3px 5px #1c141da3)}
+.building-card strong,.recruit-art-heading h3,.forge-queue strong,.warehouse-headline strong{color:#f6d49d}
+.forge-queue,.forge-crew,.warehouse-summary,.reveal-repeat{
+  background:linear-gradient(142deg,#332e3b,#232632);border-color:#846a55;
+}
+.recruit-reveal{border-color:#a38362;background:radial-gradient(ellipse,color-mix(in srgb,var(--reveal-color) 30%,#241a31),#171824 77%)}
+.work-counts span,.org-stat{border-color:#625a62;background:#302c3a}
+#portrait{
+  background:radial-gradient(ellipse at 50% 40%,#46404a,#171923);
+}
+@media(max-height:410px){.brand img{width:20px;height:20px}.panel-head{padding-block:6px}}
+@media(max-width:620px){.brand{gap:3px}.brand img{width:17px;height:17px}.panel-head h2::before{margin-right:7px}}
