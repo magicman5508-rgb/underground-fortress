@@ -1,8 +1,7 @@
 import {stockFraction,undergroundWarehouseReady,undergroundWarehouseSeconds,visibleWarehouseFloors,warehouseBaseHeight,warehouseCapacity,warehouseCombinedCapacity,warehouseFillColors,warehouseFloorHeight,warehouseHeight,warehouseIngotCapacity,warehouseIngotColors,warehouseLevel,warehouseRoofHeight,warehouseStored,warehouseTargetRatio} from './warehouse.ts'
 import {altarSite,forgeConstructionWork,forgeLot,forgeLotWidth,forgeMapActivity,forgeReady,forgeSize,stoneRecipeType} from './facilities.ts'
 import altarArtwork from './art/dragon-altar.svg?url'
-import lodgeArtwork from './art/guild-lodge.svg?url'
-import lodgeHighArtwork from './art/guild-lodge-high.svg?url'
+import {apartmentArtKey,apartmentArtUrl,apartmentWidths} from './apartment-art.ts'
 import smithArtwork from './art/guild-smithy.svg?url'
 import {altarBadge,drawAltarBadgeIcon,drawTribute,tributeTop} from './tribute-art.ts'
 import {ingotNames,materials} from './expedition.ts'
@@ -61,8 +60,8 @@ export class MineMap extends Phaser.Scene {
   constructor(private world:()=>World,private changed:()=>void,private selectDeposit:(id:number|null)=>void,private inspectHousing:(anchor:number)=>void,private inspectForge:()=>void=()=>{},private chooseBuildingPlot:(anchor:number)=>void=()=>{},private inspectWarehouse:()=>void=()=>{},private paused:()=>boolean=()=>false,private inspectTribute:()=>void=()=>{},private selectExcavation:(id:number|undefined)=>void=()=>{}){super('mine')}
   preload(){
     this.load.svg('dragon-altar',altarArtwork,{width:288,height:216})
-    this.load.image('guild-lodge',lodgeArtwork)
-    this.load.image('guild-lodge-high',lodgeHighArtwork)
+    for(const width of apartmentWidths)for(const groundFloor of [true,false])for(const roof of [true,false])
+      this.load.image(apartmentArtKey(width,groundFloor,roof),apartmentArtUrl(width,groundFloor,roof))
     this.load.image('guild-smithy',smithArtwork)
   }
   create(){
@@ -443,15 +442,15 @@ export class MineMap extends Phaser.Scene {
     const x=xAt(anchor)*size,base=ground-level*size
     return point.x>=x&&point.x<x+width*size&&point.y>=base-height*size-10&&point.y<=base
   }
-  private drawSurfaceBuilding(g:Phaser.GameObjects.Graphics,anchor:number,width:number,height:number,ready:boolean,forge=false,level=0){
+  private drawSurfaceBuilding(g:Phaser.GameObjects.Graphics,anchor:number,width:number,height:number,ready:boolean,forge=false,level=0,roof=true,preview=false){
     const x=xAt(anchor)*size+3,base=ground-level*size,y=base-height*size,w=width*size-6
     if(!ready){
       g.lineStyle(2,0xd8ac70,.9).strokeRoundedRect(x,y+4,w,height*size-5,4)
       g.fillStyle(0xb58152,.8).fillRect(x+2,base-8,w-4,6)
       return
     }
-    const art=forge?'guild-smithy':height>1?'guild-lodge-high':'guild-lodge'
-    const key=(forge?'forge':'housing')+'-'+anchor+'-'+level
+    const art=forge?'guild-smithy':apartmentArtKey(width,level===0,roof)
+    const key=(preview?'preview-':'')+(forge?'forge':'housing')+'-'+anchor+'-'+level
     this.visibleFacilities.add(key)
     let sprite=this.facilityArt.get(key)
     if(!sprite){
@@ -460,7 +459,7 @@ export class MineMap extends Phaser.Scene {
       this.facilityArt.set(key,sprite)
     }
     if(sprite.texture.key!==art)sprite.setTexture(art)
-    sprite.setPosition(x+w/2,base).setDisplaySize(w+4,height*size+10)
+    sprite.setPosition(x+w/2,base).setDisplaySize(w+4,height*size+(forge?10:roof?7:0)).setAlpha(preview?.72:1)
     if(forge){
       const crew=width===2?1:width===3?2:4
       for(let n=0;n<crew;n++){
@@ -606,12 +605,19 @@ export class MineMap extends Phaser.Scene {
         showProgress(world.forge.anchor,type.width,ground-type.height*size,work.progress,work.seconds)
       }
     }
+    const completedLodgings=world.housing.filter(h=>h.surface&&housingReady(h))
     for(const lodging of world.housing){
       const type=housingTypes[lodging.kind]
       const ready=housingReady(lodging)
       const top=lodging.surface?ground-((lodging.level??0)+type.height)*size:yAt(lodging.anchor)*size
       if(!ready)showProgress(lodging.anchor,type.width,top,lodging.progress,type.seconds)
-      if(lodging.surface){this.drawSurfaceBuilding(g,lodging.anchor,type.width,type.height,ready,false,lodging.level);continue}
+      if(lodging.surface){
+        const column=xAt(lodging.anchor),level=lodging.level??0
+        const covered=ready&&completedLodgings.some(other=>other.level===level+type.height
+          &&xAt(other.anchor)<column+type.width&&xAt(other.anchor)+housingTypes[other.kind].width>column)
+        this.drawSurfaceBuilding(g,lodging.anchor,type.width,type.height,ready,false,level,!covered)
+        continue
+      }
       const x=xAt(lodging.anchor)*size,y=yAt(lodging.anchor)*size
       g.fillStyle(housingReady(lodging)?0x3d685c:0x775c45,.9)
         .fillRoundedRect(x+3,y+3,type.width*size-6,type.height*size-6,6)
@@ -620,7 +626,6 @@ export class MineMap extends Phaser.Scene {
         g.fillStyle(0x92a9a0).fillRoundedRect(x+9+i*size,y+17,19,10,2)
       }
     }
-    for(const [key,sprite] of this.facilityArt)if(!this.visibleFacilities.has(key)){sprite.destroy();this.facilityArt.delete(key)}
     for(const site of world.undergroundWarehouses??[]){
       const x=(xAt(site.anchor)+.5)*size,y=(yAt(site.anchor)+.5)*size
       const ready=undergroundWarehouseReady(site)
@@ -671,11 +676,12 @@ export class MineMap extends Phaser.Scene {
       }
       if(selected!==undefined&&!underground){
         const level=surface-yAt(selected),base=ground-level*size,x=xAt(selected)*size,w=width*size
-        this.drawSurfaceBuilding(g,selected,width,height,true,isForge,level)
+        this.drawSurfaceBuilding(g,selected,width,height,true,isForge,level,true,true)
         g.lineStyle(2,0xffdf9e,1).strokeRoundedRect(x+2,base-height*size+1,w-4,height*size-2,4)
         g.fillStyle(0xffdf9e,1).fillTriangle(x+size/2,base-3,x+size/2-6,base-13,x+size/2+6,base-13)
       }
     }
+    for(const [key,sprite] of this.facilityArt)if(!this.visibleFacilities.has(key)){sprite.destroy();this.facilityArt.delete(key)}
     if(this.mode==='dig'&&this.planned.length){
       const points=this.planned
       const end=points.at(-1)!
