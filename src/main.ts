@@ -8,7 +8,7 @@ import {tunnelPlans} from './excavation-hit.ts'
 import './excavation-hit.css'
 import {activeDigRates,activeMiningRates,addBoreOrder,cellSize,assignMineOrder,addTunnel,cancelOrder,isDigOrder,setOrderPaused,setOrderTarget,columns,rows,createCampaignWorld,miningAccess,miningSite,tunnelAllowed,resources,takeOreDiscoveries,teamsForOrder,tick,xAt,yAt,surface,workerToolWork,type Order,type World} from './world.ts'
 import {optionName,rarities} from './recruit.ts'
-import {acknowledgeTributePopup,altarItems,autoWorkerTools,buildAltar,craft,currentDay,hasRelic,ingotNames,legacyKey,materials,earlyTributeTickets,payTribute,relics,resurrect,setRelic,smelt,snapshot,roundDayLength,showTributePopup,spendable,timeRemaining,tributeReport,tributeRequirementText,tributeWarning,type Legacy,type TributeReport} from './expedition.ts'
+import {acknowledgeTributePopup,altarItems,autoWorkerTools,buildAltar,craft,currentDay,hasRelic,ingotNames,legacyKey,materials,earlyTributeTickets,payTribute,relics,resurrect,setRelic,smelt,snapshot,roundDayLength,showTributePopup,spendable,timeRemaining,tributeReport,tributeWarning,type Legacy,type TributeReport} from './expedition.ts'
 import {soilResource as buildingSoilResource} from './world.ts'
 import {availableForgePlots,buildForge,cancelForgeOrder,type ForgeOrder,forgeConstructionWork,forgeLevel,forgeProductionTiming,forgeSpeed,forgeUpgrade,upgradeForge,forgeLoad,forgeOutputFull,queueStone,soilPerStone,stoneRecipeAvailability,forgeReady,forgeSize,forgeSizes,forgeSupplyCounts,queueLimit,requiresForgeCrew,smeltingWorkers,supplyWorkers} from './facilities.ts'
 import {backupKey,readBackup,readGame,writeRound} from './save.ts'
@@ -32,6 +32,8 @@ import './building-cards.css'
 import {stockPercent,upgradeWarehouse,warehouseIngotSpace,warehouseFillColors,warehouseCapacity,warehouseCombinedCapacity,warehouseIngotCapacity,warehouseLevel,warehouseStored,warehouseTarget,warehouseUpgradeCost,buildUndergroundWarehouse,canAffordUndergroundWarehouse,undergroundWarehouseCost,undergroundWarehouseCount,undergroundWarehousePlots} from './warehouse.ts'
 import './typography.css'
 import './guild-theme.css'
+import './first-shift.css'
+import {firstShift, type FirstShift} from './first-shift.ts'
 
 const el=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T
 const bestKey='underground-fortress-best-v2'
@@ -90,10 +92,10 @@ const scene=new MineMap(()=>world,()=>{
     for(const team of teamsForOrder(world,'tunnel')) select.add(new Option(team.name,'t'+team.id))
   }
   el('confirm').hidden=!show
-},selectDeposit,anchor=>manage.housing(anchor),forge,anchor=>selectBuildingPlot(anchor),market,()=>paused,expedition,selectExcavation)
+},selectDeposit,anchor=>manage.housing(anchor),forge,anchor=>selectBuildingPlot(anchor),market,()=>paused,()=>toggleTributeDock(true),selectExcavation)
 new Phaser.Game({type:Phaser.AUTO,parent:'canvas',scene,scale:{mode:Phaser.Scale.RESIZE},render:{antialias:true,pixelArt:false},backgroundColor:'#9bb5bd',audio:{noAudio:true}})
 for(const mode of ['pan','dig','mine'] as const) el(mode==='mine'?'ore-mine':mode).onclick=()=>{
-  leaveBuildingPlacement();scene.mode=mode;scene.clearDraft()
+  toggleTributeDock(false);leaveBuildingPlacement();scene.mode=mode;scene.clearDraft()
   if(mode!=='pan')selectDeposit(null)
   for(const name of ['pan','dig','mine'] as const){
     const tool=el(name==='mine'?'ore-mine':name)
@@ -101,7 +103,8 @@ for(const mode of ['pan','dig','mine'] as const) el(mode==='mine'?'ore-mine':mod
     tool.setAttribute('aria-pressed',String(mode===name))
   }
   if(mode==='mine')message('발견한 광맥을 누르고 담당 채굴팀을 고르세요.')
-  else if(mode==='dig')message('열린 곳에서 시작해 터널을 그리세요.')
+  else if(mode==='dig'&&el('first-shift').hidden)message('열린 곳에서 시작해 터널을 그리세요.')
+  refreshFirstShift(tributeReport(world))
 }
 el('plus').onclick=()=>scene.zoom(.24)
 el('minus').onclick=()=>scene.zoom(-.2)
@@ -142,6 +145,7 @@ el('apply').onclick=()=>{
   if(!addTunnel(world,scene.draft,target)){message('손가락으로 터널 경로를 조금 더 길게 그리세요.');return}
   scene.clearDraft()
   persist()
+  refreshFirstShift(tributeReport(world))
   message('굴착 명령을 등록했습니다.')
 }
 el('pause').onclick=()=>{
@@ -165,6 +169,7 @@ function button(text:string,action:()=>void,kind?:string) {
   return b
 }
 function show(title:string){
+  toggleTributeDock(false)
   scene.setExcavationSelection(undefined)
   leaveBuildingPlacement()
   el('panel-title').textContent=title
@@ -768,12 +773,6 @@ function tributeDetails(report:TributeReport){
   }
   return details
 }
-const tributeBanner=make('small',undefined,'tribute-warning')
-tributeBanner.id='tribute-warning'
-tributeBanner.setAttribute('role','status')
-tributeBanner.hidden=true
-el('expedition').append(tributeBanner)
-el('expedition').setAttribute('aria-describedby','deadline tribute-cost-summary tribute-warning')
 function tributeWarningCopy(warning:TributeReport|null){
   if(!warning)return ''
   const missing=warning.resources.filter(item=>item.missing>0)
@@ -786,7 +785,7 @@ function dismissTributeNotice(){
   el('tribute-notice').hidden=true
 }
 el('tribute-notice-close').onclick=dismissTributeNotice
-el('tribute-notice-open').onclick=()=>{dismissTributeNotice();expedition()}
+el('tribute-notice-open').onclick=()=>{dismissTributeNotice();toggleTributeDock(true)}
 function refreshTributeNotice(warning:TributeReport|null){
   const notice=el('tribute-notice')
   notice.hidden=!showTributePopup(world,warning)
@@ -816,15 +815,11 @@ function expedition(){
   refreshExpeditionTribute(tribute,tributeWarning(world))
   body.append(tribute)
   row.append(button('지금 공물 납부',()=>{
-    const missing=tributeReport(world).resources.filter(item=>item.missing>0)
-    const tickets=world.recruitTickets??0
-    if(!payTribute(world)){
-      expedition()
-      feedback(missing.length?'창고 부족 · '+missing.map(item=>item.name+' '+item.missing+'개').join(' · '):'종료된 회차에서는 공물을 납부할 수 없습니다.')
-      return
-    }
-    const reward=(world.recruitTickets??0)-tickets
-    commit(expedition);feedback(reward?'공물 납부 · 직책자 뽑기권 +'+reward+'장':'공물을 납부했습니다.')
+    const reward=offerTribute()
+    if(reward===undefined){
+      const missing=tributeReport(world).resources.filter(item=>item.missing>0)
+      feedback(missing.length?missing.map(item=>item.name+' '+item.missing+'개 부족').join(' · '):'종료된 회차에서는 공물을 납부할 수 없습니다.')
+    }else {expedition();feedback(reward?'공물 납부 · 직책자 뽑기권 +'+reward+'장':'공물을 납부했습니다.')}
   },'primary'))
   row.append(button('새로고침',expedition))
   body.append(row,make('small','공물은 창고에서 먼저 따로 떼고, 운반팀이 제단에 쌓습니다. 마감에는 제단과 창고의 공물을 자동 납부합니다. 현장 적치물은 제외됩니다. 1배속에서 하루는 '+roundDayLength(world)+'초입니다.'))
@@ -1158,6 +1153,8 @@ function backupCurrent(){
 
 function loadRound(round:World){
   world=round
+  shiftDismissed=false
+  el('shift-result').hidden=true
   ensureSmeltingOrganization(world)
   ensureForgeSupplyOrganization(world)
   clearOreDiscovery()
@@ -1186,7 +1183,7 @@ function startNewRound(){
 }
 paintToolbar(el('game-tools'))
 el('org').onclick=manage.org;el('roster').onclick=manage.officers;el('market').onclick=market;el('forge').onclick=forge;el('recruit').onclick=()=>manage.recruitment()
-el('expedition').onclick=expedition
+el('expedition').onclick=()=>toggleTributeDock(Boolean(el('tribute-dock').hidden))
 el('work').onclick=()=>workOrders()
 el('construction').onclick=construction
 panel.addEventListener('cancel',event=>{if(world.over)event.preventDefault()})
@@ -1218,7 +1215,7 @@ el('saveMenu').onclick=()=>{
   }),button('새 회차 시작',()=>{
     if(confirm('현재 회차를 백업하고 새 지하 요새를 시작할까요?'))startNewRound()
   }))
-  body.append(make('p','저장 형식 v'+world.version+' · 최고 생존 '+formatTime(best)),current,backup)
+  body.append(make('p',(el('build-label').textContent||'개발 빌드')+' · 저장 형식 v'+world.version+' · 최고 생존 '+formatTime(best)),current,backup)
   if(startup.notice)body.append(make('small',startup.notice))
 }
 // Match the silhouettes used in the warehouse cutaway. Shape and color
@@ -1297,6 +1294,7 @@ function updateResourceBadges(values:readonly number[],views:ReturnType<typeof r
   for(const [i,{item,name,quantity}] of views.entries()){
     const text=String(values[i]??0)
     if(quantity.textContent===text)continue
+    item.dataset.empty=String(text==='0'&&name!=='흙')
     quantity.textContent=text
     item.setAttribute('aria-label',name+' '+text+'개')
   }
@@ -1406,6 +1404,114 @@ function refreshOreNotice(){
   discoveryNotice.hidden=false
   persist()
 }
+let shiftDismissed=false
+let resultTimer=0
+function setText(element:HTMLElement,text:string){
+  if(element.textContent!==text)element.textContent=text
+}
+function showShiftResult(first:boolean,automatic:boolean,reward:number){
+  const result=el('shift-result')
+  setText(result.querySelector('strong')!,first?'첫 공물 납부 완료':'공물 납부 완료')
+  setText(result.querySelector('small')!,reward?'직책자 뽑기권 +'+reward+'장':automatic?'드래곤이 마감에 공물을 가져갔어요':'드래곤이 공물을 가져갔어요')
+  result.hidden=false
+  clearTimeout(resultTimer)
+  resultTimer=window.setTimeout(()=>{result.hidden=true},4600)
+}
+function offerTribute(){
+  const first=world.tribute===0,tickets=world.recruitTickets??0
+  if(!payTribute(world))return
+  const reward=(world.recruitTickets??0)-tickets
+  showShiftResult(first,false,reward)
+  persist();hud()
+  return reward
+}
+function toggleTributeDock(showDock:boolean){
+  const dock=el('tribute-dock')
+  const open=showDock&&!world.over
+  dock.hidden=!open
+  el('expedition').setAttribute('aria-expanded',String(open))
+  if(open){
+    selectDeposit(null)
+    refreshTributeDock(tributeReport(world))
+  }
+}
+el('tribute-dock-close').onclick=()=>{
+  toggleTributeDock(false)
+  el('expedition').focus()
+}
+el('tribute-dock').addEventListener('keydown',event=>{
+  if(event.key==='Escape'){event.preventDefault();el('tribute-dock-close').click()}
+})
+el('tribute-dock-details').onclick=expedition
+el('tribute-dock-pay').onclick=()=>{
+  if(offerTribute()!==undefined){
+    toggleTributeDock(false)
+    el('expedition').focus()
+  }
+}
+function refreshTributeDock(report:TributeReport){
+  const dock=el('tribute-dock')
+  if(dock.hidden)return
+  if(world.over){toggleTributeDock(false);return}
+  setText(el('tribute-dock-day'),report.day+'일 차 · '+formatTime(Math.ceil(timeRemaining(world))))
+  const rows=el('tribute-dock-rows')
+  const signature=JSON.stringify(report.resources)
+  if(rows.dataset.signature!==signature){
+    rows.dataset.signature=signature
+    rows.replaceChildren(...report.resources.map(item=>{
+      const row=make('div',undefined,'tribute-dock-row')
+      row.classList.toggle('ready',item.missing===0)
+      const material=make('span',undefined,'tribute-material')
+      const icon=tributeResourceIcon(item.name)
+      if(icon)material.append(icon)
+      material.append(make('strong',item.name+' '+item.available+' / '+item.required))
+      const meter=make('meter')
+      meter.max=item.required;meter.value=Math.min(item.required,item.available)
+      meter.setAttribute('aria-label',item.name+' 공물 준비량')
+      const placed=item.staged??0
+      const status=(item.missing?item.missing+'개 부족':'준비 완료')+(placed?' · 제단 '+placed:'')
+      row.append(material,make('small',status),meter)
+      return row
+    }))
+  }
+  const pay=el<HTMLButtonElement>('tribute-dock-pay')
+  pay.disabled=report.resources.some(item=>item.missing>0)
+}
+function refreshFirstShift(report:TributeReport){
+  const guide=el('first-shift')
+  const phase=shiftDismissed?undefined:firstShift({over:world.over,tribute:world.tribute,
+    hasTunnel:world.tunnels.length>0,digging:scene.mode==='dig',report})
+  guide.hidden=!phase
+  if(!phase)return
+  const goal=report.resources[0]
+  const digActive=world.orders.some(o=>isDigOrder(o)&&!o.paused&&!o.waiting)
+  const copy:Record<FirstShift,[string,string,string]> = {
+    dig:['1 / 3','광산 입구에서 첫 터널을 열어요','굴착 도구'],
+    aim:['1 / 3','입구에서 지하로 선을 그리세요','입구 보기'],
+    collect:['2 / 3',goal?goal.name+' '+Math.min(goal.required,goal.available)+' / '+goal.required:'공물 준비',digActive?'공물 보기':'터널 더 굴착'],
+    offer:['3 / 3','첫 공물이 준비됐어요','제단 열기'],
+  }
+  const [step,title,action]=copy[phase]
+  setText(el('first-shift-step'),'첫 공물 · '+step)
+  setText(el('first-shift-title'),title)
+  const control=el('first-shift-action')
+  setText(control,action)
+  control.classList.toggle('primary',phase==='dig'||phase==='offer')
+  control.onclick=()=>{
+    if(phase==='dig'||phase==='aim'){
+      scene.resetView()
+      if(phase==='dig')el('dig').click()
+    }else if(phase==='collect'&&!digActive){
+      if(scene.mode!=='dig')el('dig').click()
+      else message('열린 터널에서 옆으로 더 굴착하세요.')
+    }else toggleTributeDock(true)
+  }
+}
+el('first-shift-dismiss').onclick=()=>{
+  shiftDismissed=true
+  refreshFirstShift(tributeReport(world))
+  el(scene.mode==='dig'?'dig':'pan').focus()
+}
 function hud(){
   if(selectedExcavation!==undefined)refreshExcavationSelection()
   refreshBuildingPlacement()
@@ -1419,32 +1525,13 @@ function hud(){
   updateHousingBadge()
   const report=tributeReport(world)
   const remaining=timeRemaining(world)
-  el('day').textContent=currentDay(world)+'일 차 · 최고 '+formatTime(Math.max(best,Math.floor(world.time)))
-  el('deadline').textContent=world.over?'공물 미납':report.day+'일 차 공물 · '+formatTime(Math.ceil(remaining))
-  const summary=el('tribute-cost-summary')
-  if(!world.over){
-    const cost=tributeRequirementText(report)
-    if(summary.dataset.cost!==cost){
-      summary.dataset.cost=cost
-      summary.replaceChildren(...report.resources.map(item=>{
-        const chip=make('span',undefined,'tribute-material')
-        chip.setAttribute('role','img')
-        chip.setAttribute('aria-label',item.name+' '+item.required+'개')
-        chip.title=item.name
-        const icon=tributeResourceIcon(item.name)
-        if(icon)chip.append(icon)
-        chip.append(make('b',String(item.required)))
-        return chip
-      }))
-    }
-  }
-  summary.hidden=world.over
+  setText(el('day'),world.over?'회차 종료':'공물 '+report.day+'일 차')
+  setText(el('deadline'),world.over?'미납':formatTime(Math.ceil(remaining)))
   const warning=tributeWarning(world)
   refreshTributeNotice(warning)
-  const warningCopy=tributeWarningCopy(warning)
-  if(tributeBanner.textContent!==warningCopy)tributeBanner.textContent=warningCopy
-  tributeBanner.hidden=!warning
   el('expedition').classList.toggle('danger',warning?.resources.some(item=>item.missing>0)??false)
+  refreshTributeDock(report)
+  refreshFirstShift(report)
   const tribute=panel.open?body.querySelector<HTMLElement>('[data-tribute-live]'):null
   if(tribute)refreshExpeditionTribute(tribute,warning)
   refreshIdleHud()
@@ -1462,9 +1549,10 @@ function frame(now:number){
     if(world.over){persist();hud();gameOver()}
     else if(world.tribute!==previousTribute){
       const wasExpedition=panel.open&&el('panel-title').textContent==='드래곤 공물과 탐사'
+      showShiftResult(previousTribute===0,true,0)
       persist();hud()
       if(wasExpedition){expedition();feedback('마감에 공물을 자동으로 납부했습니다.')}
-      else message('마감에 공물을 자동으로 납부했습니다.')
+
     }
   }
   requestAnimationFrame(frame)

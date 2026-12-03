@@ -1,5 +1,8 @@
 import {stockFraction,undergroundWarehouseReady,undergroundWarehouseSeconds,visibleWarehouseFloors,warehouseBaseHeight,warehouseCapacity,warehouseCombinedCapacity,warehouseFillColors,warehouseFloorHeight,warehouseHeight,warehouseIngotCapacity,warehouseIngotColors,warehouseLevel,warehouseRoofHeight,warehouseStored,warehouseTargetRatio} from './warehouse.ts'
 import {altarSite,forgeConstructionWork,forgeLot,forgeLotWidth,forgeMapActivity,forgeReady,forgeSize,stoneRecipeType} from './facilities.ts'
+import paintedStrata from './art/first-shift-strata.webp?url'
+import paintedHorizon from './art/first-shift-horizon.webp?url'
+import mineGate from './art/mine-gate.svg?url&no-inline'
 import altarArtwork from './art/dragon-altar.svg?url'
 import {apartmentArtKey,apartmentArtUrl,apartmentWidths} from './apartment-art.ts'
 import smithArtwork from './art/guild-smithy.svg?url'
@@ -14,7 +17,7 @@ import {oreGround,oreUnits} from './ore-ground.ts'
 import {createWorkerActor,forgeMotion,prepareWorkerArt,professionOf,updateWorkerActor,workerPose,type WorkerActor} from './worker-art.ts'
 import {distance,pointOn,portion,trace,tunnelRadius,type Point} from './tunnel.ts'
 import {excavationDotSpacing,excavationHit,tunnelPlans} from './excavation-hit.ts'
-import {paintFrontier} from './scene-art.ts'
+import {openingPainting,paintFrontier} from './scene-art.ts'
 export type Mode='pan'|'dig'|'mine'
 const landscapeTiles=24
 const landscapeHeight=rows*size
@@ -38,7 +41,6 @@ export class MineMap extends Phaser.Scene {
   private fingers=new Map<number,Point>()
   private deposits!:Phaser.GameObjects.Graphics
   private excavation!:Phaser.GameObjects.Graphics
-  private surfaceArt!:Phaser.GameObjects.Graphics
   private warehouseArt!:Phaser.GameObjects.Graphics
   private warehouseKey=''
   private warehouseFloorBadge?:Phaser.GameObjects.Text
@@ -59,6 +61,9 @@ export class MineMap extends Phaser.Scene {
   private buildingPreview?:{plots:ReadonlySet<number>;selected?:number;width:number;height:number;isForge:boolean;underground:boolean}
   constructor(private world:()=>World,private changed:()=>void,private selectDeposit:(id:number|null)=>void,private inspectHousing:(anchor:number)=>void,private inspectForge:()=>void=()=>{},private chooseBuildingPlot:(anchor:number)=>void=()=>{},private inspectWarehouse:()=>void=()=>{},private paused:()=>boolean=()=>false,private inspectTribute:()=>void=()=>{},private selectExcavation:(id:number|undefined)=>void=()=>{}){super('mine')}
   preload(){
+    this.load.image('first-shift-horizon',paintedHorizon)
+    this.load.image('first-shift-strata',paintedStrata)
+    this.load.svg('mine-gate',mineGate,{width:165,height:135})
     this.load.svg('dragon-altar',altarArtwork,{width:288,height:216})
     for(const width of apartmentWidths)for(const groundFloor of [true,false])for(const roof of [true,false])
       this.load.image(apartmentArtKey(width,groundFloor,roof),apartmentArtUrl(width,groundFloor,roof))
@@ -68,7 +73,7 @@ export class MineMap extends Phaser.Scene {
     this.drawLandscape()
     this.excavation=this.add.graphics()
     this.deposits=this.add.graphics()
-    this.surfaceArt=this.add.graphics()
+    this.add.image((xAt(origin)+.5)*size,ground,'mine-gate').setOrigin(.5,1).setDisplaySize(74,61)
     this.warehouseArt=this.add.graphics()
     this.altarArt=this.add.image(0,0,'dragon-altar').setOrigin(.5,1).setVisible(false)
     this.facilityLayer=this.add.container()
@@ -85,7 +90,6 @@ export class MineMap extends Phaser.Scene {
     this.cameras.main.setBackgroundColor(0x17263c)
     const center=()=>this.resetView()
     this.scale.on('resize',()=>{this.terrainKey='';this.zoom(0)})
-    this.drawSurfaceLandscape()
     center()
     this.input.addPointer(2)
     this.input.on('pointerdown',(p:Phaser.Input.Pointer)=>{
@@ -285,6 +289,10 @@ export class MineMap extends Phaser.Scene {
   private drawLandscape(){
     // Bake the whole illustration into four strips once, so pan and zoom use
     // ordinary cached textures instead of redrawing the scenery each frame.
+    const source=(key:string)=>this.textures.exists(key)?this.textures.get(key).getSourceImage() as HTMLImageElement:undefined
+    const skySource=source('first-shift-horizon'),stoneSource=source('first-shift-strata')
+    const sky=skySource?openingPainting(skySource,ground,'horizon'):undefined
+    const stone=stoneSource?openingPainting(stoneSource,480,'strata'):undefined
     for(let tile=0;tile<columns;tile+=landscapeTiles){
       const left=tile*size, width=Math.min(landscapeTiles,columns-tile)*size
       const key=landscapeKey(left)
@@ -293,34 +301,11 @@ export class MineMap extends Phaser.Scene {
         if(!texture)continue
         const p=texture.getContext()
         p.setTransform(landscapeScale,0,0,landscapeScale,-left*landscapeScale,0)
-        paintFrontier(p,left,width,ground,landscapeHeight)
+        paintFrontier(p,left,width,ground,landscapeHeight,sky,stone)
         texture.refresh()
       }
       this.add.image(left,0,key).setOrigin(0).setScale(1/landscapeScale)
     }
-  }
-  private drawSurfaceLandscape(){
-    const sky=this.surfaceArt.clear()
-    const x=xAt(origin)*size,y=ground
-    // The portal lines up with the existing first navigable passage.
-    sky.fillStyle(0x282735).fillRoundedRect(x-7,y-25,size+14,27,4)
-    sky.fillStyle(0x171e2b).fillRoundedRect(x+3,y-18,size-6,20,4)
-    for(const side of [-7,size-1]){
-      const p=x+side
-      sky.fillStyle(0x4b3a3c).fillRect(p,y-22,8,23)
-      sky.fillStyle(0x977050).fillRect(p+1,y-21,2,20)
-      sky.fillStyle(0x5d4650).fillRect(p-1,y-4,10,4)
-      sky.fillStyle(0xb79169).fillRect(p-1,y-7,10,2)
-      sky.fillStyle(0x7d6556).fillRect(p,y-18,8,2)
-    }
-    sky.fillStyle(0x44343c).fillRoundedRect(x-9,y-27,size+18,7,2)
-    sky.fillStyle(0xa77853).fillRect(x-6,y-26,size+12,2)
-    const center=x+size/2
-    sky.fillStyle(0xffb05c,.08).fillCircle(center,y-16,13)
-    sky.fillStyle(0xffb762,.17).fillCircle(center,y-16,8)
-    sky.fillStyle(0x322733).fillRoundedRect(center-3,y-21,6,9,2)
-    sky.fillStyle(0xffd488).fillRoundedRect(center-2,y-19,4,6,1)
-    sky.fillStyle(0xfff1c5).fillRect(center-1,y-18,2,4)
   }
   private drawWarehouse(world:World){
     const level=warehouseLevel(world)

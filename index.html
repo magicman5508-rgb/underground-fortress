@@ -10,16 +10,28 @@
 <body>
 <div id="app">
 <header><div class="brand-block"><div class="brand"><img src="./guild-mark.svg" alt=""> <strong>지하 요새</strong></div>
-<div class="build-info"><span id="build-label"></span><span id="save-format">저장 확인 중</span></div></div><div id="resources"></div><div class="speed"><button id="pause" aria-label="일시정지">Ⅱ</button><button id="speed">1×</button></div></header>
+<div class="build-info"><span id="build-label"></span><span id="save-format">저장 확인 중</span></div></div><div id="resources"></div><button id="expedition" class="tribute-clock" type="button" aria-label="공물 현황 열기" aria-controls="tribute-dock" aria-expanded="false">
+<svg viewBox="0 0 28 28" aria-hidden="true"><path d="M14 2 23 9v10l-9 7-9-7V9Z" fill="#553b37" stroke="#e4ad6d"/><path d="M14 7c3 3 1 5 4 7 3 4 1 8-4 8-5 0-7-4-4-8 0 3 2 3 2 2-1-4 2-5 2-9Z" fill="#ffba69"/><path d="M14 15c3 3 2 5 0 5s-2-2 0-5Z" fill="#fff0b7"/></svg>
+<span><small id="day"></small><strong id="deadline"></strong></span></button><div class="speed"><button id="pause" aria-label="일시정지">Ⅱ</button><button id="speed">1×</button></div></header>
 <main>
 <div id="canvas" aria-label="지하 요새 광산"></div>
 <div class="update-notice" data-update-notice hidden><button class="primary" type="button">새 버전이 있습니다. 업데이트</button><small role="status"></small></div>
-<button class="location" id="expedition" aria-label="드래곤 공물과 탐사"><small id="day"></small><strong id="deadline"></strong><small id="tribute-cost-summary"></small></button>
+
 <aside id="activity" aria-label="대기 인부 현황">
   <button id="field-idle" type="button" aria-haspopup="dialog" aria-label="대기 인부와 팀별 현장 작업 보기">
     <span class="idle-hud-head"><strong id="field-idle-title">대기 인부 없음</strong><span id="field-idle-more"></span><span aria-hidden="true">›</span></span>
     <span id="field-idle-teams"></span>
   </button>
+</aside>
+<aside id="first-shift" aria-label="첫 공물 안내" hidden>
+  <div><small id="first-shift-step"></small><strong id="first-shift-title"></strong></div>
+  <button id="first-shift-action" type="button"></button>
+  <button id="first-shift-dismiss" type="button" aria-label="첫 공물 안내 닫기">×</button>
+</aside>
+<aside id="tribute-dock" aria-label="공물 현황" hidden>
+  <div class="tribute-dock-head"><div><small id="tribute-dock-day"></small><strong>용의 제단</strong></div><button id="tribute-dock-close" type="button" aria-label="공물 현황 닫기">×</button></div>
+  <div id="tribute-dock-rows"></div>
+  <div class="tribute-dock-actions"><button id="tribute-dock-details" type="button">탐사 기록</button><button id="tribute-dock-pay" class="primary" type="button">공물 납부</button></div>
 </aside>
 <aside id="deposit-card" aria-label="선택한 광맥" hidden>
   <div><strong id="deposit-name"></strong><button id="close-deposit" aria-label="광맥 정보 닫기">×</button></div>
@@ -44,6 +56,7 @@
 </div>
 </div>
 <div id="message" role="status"></div>
+<div id="shift-result" role="status" hidden><strong></strong><small></small></div>
 <section id="forge-placement" aria-label="건설 위치 선택" hidden>
   <div class="forge-place-title"><strong id="forge-place-heading"></strong><small id="forge-place-status" role="status" tabindex="-1"></small></div>
   <div class="forge-place-controls">
