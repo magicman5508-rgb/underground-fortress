@@ -1,0 +1,29 @@
+.forge-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+.forge-stock-coal{display:inline-flex;align-items:center;gap:5px;border-radius:6px;padding:2px 6px;background:#2d2b42;color:#efe5ff}
+.forge-stock-coal svg,.forge-recipe-cost svg{width:17px;height:17px;flex:none}
+.forge-stock-card{gap:3px;padding:5px;border-top:2px solid var(--forge-metal)}
+.forge-stock-counts{position:relative;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center;gap:12px}
+.forge-stock-counts::before,.forge-stock-counts::after{content:"";position:absolute;top:50%;left:50%;pointer-events:none}
+.forge-stock-counts::before{height:1px;width:9px;margin-left:-5px;background:#c4b8a4}
+.forge-stock-counts::after{width:5px;height:5px;margin:-2px 0 0 -2px;border-top:1px solid #c4b8a4;border-right:1px solid #c4b8a4;transform:rotate(45deg)}
+.forge-stock-counts dt{display:flex}
+.forge-stock-counts div{justify-content:center;align-items:center;min-width:0}
+.forge-stock-counts dd{font-size:14px;white-space:normal;overflow-wrap:anywhere;text-align:center}
+.forge-stock-icon{width:clamp(15px,3vw,24px);height:22px;flex:none;filter:drop-shadow(0 2px 1px #10141d)}
+.forge-stock-actions button{min-height:42px}
+.forge-tools{display:grid;gap:5px;min-width:0}
+.forge-recipes{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}
+.forge-recipe{display:grid;justify-items:center;align-content:start;gap:3px;min-width:0;padding:3px 4px 5px;border-radius:7px;border:1px solid #545d70;background:#262e3e;text-align:center}
+.forge-recipe strong{font-size:12px;color:#f7eee1;line-height:1.12;white-space:normal}
+.forge-pick-picture{display:block;width:min(100%,58px);height:48px;filter:drop-shadow(0 2px 2px #080b17)}
+.forge-recipe-bonus{font-weight:750;font-variant-numeric:tabular-nums;color:#abe9ca}
+.forge-recipe-cost{display:inline-flex;gap:4px;align-items:center;justify-content:center;width:100%;min-height:40px;padding:2px 3px;font-size:12px;font-variant-numeric:tabular-nums}
+.forge-recipe-cost:not(:disabled){color:#bff1ce;border-color:#667e6b;background:#283e3e}
+.forge-recipe-cost[data-short=true]{opacity:.8;color:#ffc5af;border-color:#93635f;background:#3d303d}
+.forge-gear{color:#e4d8c8;font-size:12px}
+.forge-gear summary{min-height:38px;line-height:38px;cursor:pointer;font-weight:700}
+.forge-gear-grid{display:grid;gap:5px;max-height:14rem;overflow:auto}
+.forge-gear-entry{display:grid;grid-template-columns:36px minmax(0,1fr);align-items:center;gap:6px;border:1px solid #596173;border-radius:6px;padding:3px 6px;background:#282f40}
+.forge-gear-entry .forge-pick-picture{height:34px}
+.forge-gear-entry strong,.forge-gear-entry small{display:block}
+@media(max-width:430px){.forge-recipes{grid-template-columns:repeat(3,minmax(0,1fr))}.forge-stock-counts div{flex-direction:column;gap:0}.forge-stock-card{padding-inline:3px}}

@@ -27,7 +27,8 @@ export function distanceFromEntrance(tile:number){
 export const bypassColumns=[23,33,42,52,61,72] as const
 const bypasses=new Set<number>(bypassColumns.flatMap(x=>[x,x+1]))
 
-export function generateVeins(random:()=>number,sparse=false){
+export type OreDensity=false|true|'scarce'
+export function generateVeins(random:()=>number,sparse:OreDensity=false){
   const membership=new Map<number,number>()
   const veins:Vein[]=[]
   const integer=(min:number,max:number)=>min+Math.floor(random()*(max-min+1))
@@ -104,10 +105,10 @@ export function generateVeins(random:()=>number,sparse=false){
       if(veins.length===size)break
     }
   }
-  return sparse?thinVeins(veins,membership,surveyCount):{veins,membership}
+  return sparse?thinVeins(veins,membership,surveyCount,sparse==='scarce'):{veins,membership}
 }
 
-function thinVeins(veins:Vein[],membership:Map<number,number>,surveyCount:number){
+function thinVeins(veins:Vein[],membership:Map<number,number>,surveyCount:number,scarce:boolean){
   // Keep the starting survey belts and any rare vein in precisely the same
   // place. Thin each common ore independently so the useful variety survives.
   const keep=new Set(veins.filter(vein=>vein.id<surveyCount||vein.ore===5).map(vein=>vein.id))
@@ -118,7 +119,9 @@ function thinVeins(veins:Vein[],membership:Map<number,number>,surveyCount:number
     const candidates=district.filter(vein=>!keep.has(vein.id)).map(vein=>({
       vein,nearest:Math.min(...protectedVeins.map(saved=>distanceSquared(vein,saved))),
     }))
-    const cap=Math.ceil(district.length*.63)
+    // Coal was particularly crowded near the entrance. Keep its surveyed
+    // seam but spread the remaining pockets instead of forming nearby clusters.
+    const cap=Math.ceil(district.length*(scarce?[.31,.28,.29,.21][ore]:.63))
     // Preserve broad geographic coverage instead of just dropping the last
     // generated fields. This removes entire deposits without changing shape.
     for(let count=protectedVeins.length;count<cap&&candidates.length;count++){
