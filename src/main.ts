@@ -606,8 +606,12 @@ function depositInfo(){
   mine.disabled=world.over||vein.remaining===0
   mine.textContent=ordered?'채굴 명령 보기':'광맥 지속 채굴'
   mine.onclick=()=>{
-    if(!ordered&&addMineOrder(world,vein.id))persist()
-    workOrders()
+    if(ordered){workOrders();return}
+    if(addMineOrder(world,vein.id)){
+      persist()
+      hud()
+      message(oreNames[vein.ore]+' 지속 채굴을 등록했습니다.')
+    }else depositInfo()
   }
 }
 const discoveryNotice=el('ore-discovery')
