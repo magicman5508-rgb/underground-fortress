@@ -8,6 +8,14 @@ export const reserveLimit=3
 export const organizationCap=1
 export const equipmentShare=.25
 export const workerCost={stone:1}
+export function workerHireCost(world:Pick<World,'workers'|'specializedRoles'>,count:number){
+  if(!Number.isSafeInteger(count)||count<0)return Infinity
+  if(!world.specializedRoles)return workerCost.stone*count
+  const first=world.workers.length,last=first+count
+  const through20=Math.max(0,Math.min(last,20)-first)
+  const through40=Math.max(0,Math.min(last,40)-Math.max(first,20))
+  return through20*2+through40*4+(count-through20-through40)*6
+}
 export const batchSizes=[1,5,10] as const
 export type BatchSize=typeof batchSizes[number]
 export type Job='mixed'|'dig'|'mine'|'iron'|'copper'|'gold'|'coal'|'haul'|'build'|'smelt'|'forgeSupply'
@@ -22,6 +30,19 @@ export const housingTypes=[
   {name:'중형 숙소',beds:8,width:3,height:2,soil:18,stone:5,iron:2,seconds:45},
   {name:'대형 숙소',beds:16,width:4,height:2,soil:32,stone:8,iron:5,seconds:70},
 ]
+const specialistHousingCosts=[
+  {soil:12,stone:4,iron:0},
+  {soil:24,stone:8,iron:3},
+  {soil:42,stone:14,iron:7},
+] as const
+export function housingBuildCost(world:Pick<World,'specializedRoles'>,kind:number){
+  return world.specializedRoles?specialistHousingCosts[kind]:housingTypes[kind]
+}
+export function canAffordHousing(world:World,kind:number){
+  const cost=housingBuildCost(world,kind)
+  return !!cost&&!world.over&&world.stock[soilResource]>=cost.soil&&world.stock[4]>=cost.stone&&world.ingots[1]>=cost.iron
+}
+
 export function founder(id:number):Officer{
   return {id,name:'윤서',position:'leader',locked:false,pickaxe:null,legacy:false,
     profile:{rarity:0,perks:[{id:0,value:5},{id:8,value:8},{id:17,value:8},{id:31,value:5},{id:56,value:5}],traits:[],slot:null,attempts:0,pending:null}}
@@ -237,11 +258,11 @@ export function housingFits(world:World,anchor:number,kind:number){
   return cells.every(id=>!used.has(id))
 }
 export function buildHousing(world:World,anchor:number,kind:number){
-  const type=housingTypes[kind]
-  if(world.over||!type||!housingFits(world,anchor,kind)||world.stock[soilResource]<type.soil||world.stock[4]<type.stone||world.ingots[1]<type.iron)return false
-  world.stock[soilResource]-=type.soil
-  world.stock[4]-=type.stone
-  world.ingots[1]-=type.iron
+  const cost=housingBuildCost(world,kind)
+  if(!cost||!canAffordHousing(world,kind)||!housingFits(world,anchor,kind))return false
+  world.stock[soilResource]-=cost.soil
+  world.stock[4]-=cost.stone
+  world.ingots[1]-=cost.iron
   const level=surface-yAt(anchor)
   world.housing.push({id:world.serial++,anchor:level>0?idAt(xAt(anchor),surface):anchor,kind,progress:0,
     ...(level>=0?{surface:true as const}:{}),...(level>0?{level}:{})})
@@ -266,11 +287,136 @@ export function housingOccupancy(world:World,id:number){
   return 0
 }
 export function hireWorkers(world:World,count:BatchSize){
-  if(world.over||!batchSizes.includes(count)||world.workers.length+count>housingCapacity(world)||world.stock[4]<workerCost.stone*count)return false
-  world.stock[4]-=workerCost.stone*count
+  const cost=workerHireCost(world,count)
+  if(world.over||!batchSizes.includes(count)||world.workers.length+count>housingCapacity(world)||world.stock[4]<cost)return false
+  world.stock[4]-=cost
   for(let i=0;i<count;i++)addWorker(world,null)
   return true
 }
+const starterMiningJobs=['iron','coal','copper','gold'] as const
+type StarterMiningJob=typeof starterMiningJobs[number]
+type StarterRosterPlan={ready:boolean;change:boolean;hire:number;cost:number;reason?:string}
+
+function inspectStarterRoster(world:World){
+  const blocked=(reason:string,hire=0,cost=0)=>({report:{ready:false,change:true,hire,cost,reason}} as const)
+  if(!world.specializedRoles)return blocked('직무가 분리된 회차에서만 기본 편성을 적용할 수 있어요.')
+  if(world.over)return blocked('종료된 회차에서는 편성을 바꿀 수 없어요.')
+  const mines=world.parts.filter(p=>p.role==='mine'), digs=world.parts.filter(p=>p.role==='dig')
+  if(mines.length!==1||digs.length!==1)return blocked('광산파트와 터널굴착파트가 각각 하나일 때 적용할 수 있어요.')
+  const mine=mines[0],dig=digs[0]
+  const miners=world.teams.filter(t=>t.part===mine.id),digTeams=world.teams.filter(t=>t.part===dig.id)
+  if(miners.some(t=>!jobsFor('mine',true).includes(teamJob(world,t)!))||digTeams.some(t=>!teamCanDig(world,t)))
+    return blocked('기본과 다른 팀 직무가 있어요. 조직도에서 먼저 확인하세요.')
+  const destinations=new Map<StarterMiningJob,Team>()
+  for(const job of starterMiningJobs){
+    const matching=miners.filter(t=>teamJob(world,t)===job)
+    if(matching.length>1)return blocked('같은 광종의 팀이 두 개 이상 있어요. 유지할 팀을 먼저 정하세요.')
+    if(matching.length)destinations.set(job,matching[0])
+  }
+  const members=(id:number|null)=>world.workers.filter(w=>w.team===id)
+  const individualOrders=new Set(world.orders.filter(o=>o.target.startsWith('w')).map(o=>o.target))
+  const general=miners.filter(t=>teamJob(world,t)==='mine')
+  const generalOrders=(team:Team)=>world.orders.filter(o=>o.target==='t'+team.id||members(team.id).some(w=>o.target==='w'+w.id))
+  // Teams with named officers or assigned work keep their IDs. A general team
+  // can carry its existing work across only when that work uses one specialty.
+  const needsReuse=(team:Team)=>!!officerAt(world,`team:${team.id}`)||generalOrders(team).length>0
+  for(const team of general.filter(needsReuse).sort((a,b)=>generalOrders(b).length-generalOrders(a).length)){
+    const orders=generalOrders(team)
+    const possible=starterMiningJobs.filter(job=>!destinations.has(job)&&orders.every(o=>
+      o.kind==='mine'&&world.veins[o.vein]?.ore===oreJobs[job]))
+    if(!possible.length)return blocked('일반채굴팀의 직책자나 진행 중인 작업이 있어요. 팀의 작업과 임명을 먼저 정리하세요.')
+    destinations.set(possible[0],team)
+  }
+  for(const team of general.filter(t=>!needsReuse(t))){
+    const job=starterMiningJobs.find(j=>!destinations.has(j))
+    if(job)destinations.set(job,team)
+  }
+  for(const order of world.orders){
+    if(order.target!=='all'||order.kind!=='mine'&&order.kind!=='bore')continue
+    const ores=order.kind==='mine'?[world.veins[order.vein]?.ore]:
+      [...new Set(order.approvedVeins?.map(id=>world.veins[id]?.ore)??[])]
+    if(ores.some(ore=>ore!==undefined&&!starterMiningJobs.some(job=>oreJobs[job]===ore)))
+      return blocked('일반채굴팀이 필요한 작업이 남아 있어요. 그 작업을 먼저 마쳐 주세요.')
+    if(order.kind==='mine'){
+      const matching=starterMiningJobs.find(job=>oreJobs[job]===ores[0])
+      const team=matching?destinations.get(matching):undefined
+      if(team&&order.excludedTeams?.includes(team.id))return blocked('편성 후 채굴을 이어갈 팀이 제외된 작업이 있어요. 작업 배정을 먼저 확인하세요.')
+    }
+  }
+  const assignment=new Map<Worker,number|StarterMiningJob|'dig'|null>()
+  const pool=members(null).filter(w=>!individualOrders.has('w'+w.id))
+  const free=(workers:Worker[],count:number,target:number|StarterMiningJob)=>{
+    const bound=workers.filter(w=>individualOrders.has('w'+w.id))
+    if(bound.length>count)return false
+    const keep=new Set([...bound,...workers.filter(w=>!bound.includes(w))].slice(0,count))
+    for(const worker of workers){
+      assignment.set(worker,keep.has(worker)?target:null)
+      if(!keep.has(worker))pool.push(worker)
+    }
+    return true
+  }
+  const digging=world.workers.filter(w=>digTeams.some(t=>t.id===w.team))
+  const keepDig=digging.filter(w=>individualOrders.has('w'+w.id))
+  for(const team of digTeams.filter(t=>world.orders.some(o=>o.target==='t'+t.id))){
+    if(!keepDig.some(w=>w.team===team.id)){
+      const worker=digging.find(w=>w.team===team.id)
+      if(!worker)return blocked('인원이 없는 터널 팀에 지정된 작업이 있어요. 해당 작업을 먼저 확인하세요.')
+      keepDig.push(worker)
+    }
+  }
+  if(keepDig.length>2)return blocked('진행 중인 개별·팀 작업 때문에 터널 인원을 두 명으로 줄일 수 없어요.')
+  const keepDigSet=new Set([...keepDig,...digging.filter(w=>!keepDig.includes(w))].slice(0,2))
+  for(const w of digging)if(!keepDigSet.has(w)){assignment.set(w,null);pool.push(w)}
+  const removed=general.filter(t=>![...destinations.values()].includes(t))
+  for(const team of removed)for(const w of members(team.id)){assignment.set(w,null);pool.push(w)}
+  const missing:(StarterMiningJob|'dig')[]=[]
+  for(const job of starterMiningJobs){
+    const team=destinations.get(job), workers=team?members(team.id):[]
+    if(!free(workers,1,job))return blocked('개별 채굴 작업이 남아 있어 한 명씩 배치할 수 없어요.')
+    if(!workers.length)missing.push(job)
+  }
+  for(let i=keepDigSet.size;i<2;i++)missing.push('dig')
+  for(const [index,job] of missing.entries()){
+    const worker=pool[index]
+    if(worker)assignment.set(worker,job==='dig'?(digTeams[0]?.id??'dig'):job)
+  }
+  const hire=Math.max(0,missing.length-pool.length),cost=workerHireCost(world,hire)
+  if(hire&&world.workers.length+hire>housingCapacity(world))
+    return blocked('인부 '+hire+'명이 더 필요해요. 숙소 빈자리를 확보하세요.',hire,cost)
+  if(hire&&world.stock[4]<cost)return blocked('인부 '+hire+'명 고용에 석재 '+cost+'개가 필요해요.',hire,cost)
+  const change=hire>0||removed.length>0||!digTeams.length||starterMiningJobs.some(job=>teamJob(world,destinations.get(job))!==job)
+    ||[...assignment].some(([worker,target])=>(typeof target==='string'?(target==='dig'?digTeams[0]?.id:destinations.get(target)?.id):target)!==worker.team)
+  return {report:{ready:true,change,hire,cost},mine,dig,digTeams,destinations,removed,assignment,toHire:missing.slice(pool.length)} as const
+}
+
+export function planStarterRoster(world:World):StarterRosterPlan{
+  return inspectStarterRoster(world).report
+}
+
+export function applyStarterRoster(world:World){
+  const plan=inspectStarterRoster(world)
+  if(!('mine' in plan)||!plan.report.change)return false
+  const ids=new Map<StarterMiningJob|'dig',number>()
+  const digTeam=plan.digTeams[0]??addTeam(world,plan.dig.id,'dig')!
+  ids.set('dig',digTeam.id)
+  for(const job of starterMiningJobs){
+    const prior=plan.destinations.get(job)
+    if(prior)changeTeamJob(world,prior,job)
+    const team=prior??addTeam(world,plan.mine.id,job)!
+    ids.set(job,team.id)
+  }
+  for(const [worker,assignment] of plan.assignment){
+    const team=typeof assignment==='string'?ids.get(assignment)!:assignment
+    if(worker.team===team)continue
+    worker.team=team
+    delete worker.mining
+  }
+  for(const team of plan.removed)removeTeam(world,team.id)
+  world.stock[4]-=plan.report.cost
+  for(const job of plan.toHire)addWorker(world,ids.get(job)!)
+  return true
+}
+
 export function crowdFactor(rank:number){
   return rank<=9?1:rank<=14?.7:rank<=19?.5:.3
 }

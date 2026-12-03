@@ -1,5 +1,6 @@
 import {stockFraction,warehouseBaseHeight,warehouseCapacity,warehouseCombinedCapacity,warehouseFillColors,warehouseFloorHeight,warehouseHeight,warehouseIngotCapacity,warehouseIngotColors,warehouseLevel,warehouseRoofHeight,warehouseStored,warehouseTargetRatio} from './warehouse.ts'
-import {forgeReady,forgeSize} from './facilities.ts'
+import {forgeMapActivity,forgeReady,forgeSize,stoneRecipeType} from './facilities.ts'
+import {ingotNames,materials} from './expedition.ts'
 import {housingCells,housingPlot,housingReady,housingTypes} from './organization.ts'
 import Phaser from 'phaser'
 import {cellSize as size,columns,rows,surface,origin,depot,idAt,xAt,yAt,oreColors,isDigOrder,digPlanState,terrainFor,workerToolWork,ground,starterPassage,soilAt,type World} from './world.ts'
@@ -39,11 +40,12 @@ export class MineMap extends Phaser.Scene {
   private sparks!:Phaser.GameObjects.Graphics
   private plans!:Phaser.GameObjects.Graphics
   private constructionLabels:Phaser.GameObjects.Text[]=[]
+  private forgeBadge?:{container:Phaser.GameObjects.Container;icon:Phaser.GameObjects.Graphics;text:Phaser.GameObjects.Text;key:string}
   private terrainKey=''
   private depositKey=''
   private lastWorld?:World
   private buildingPreview?:{plots:ReadonlySet<number>;selected?:number;width:number;height:number;isForge:boolean}
-  constructor(private world:()=>World,private changed:()=>void,private selectDeposit:(id:number|null)=>void,private inspectHousing:(anchor:number)=>void,private inspectForge:()=>void=()=>{},private chooseBuildingPlot:(anchor:number)=>void=()=>{},private inspectWarehouse:()=>void=()=>{}){super('mine')}
+  constructor(private world:()=>World,private changed:()=>void,private selectDeposit:(id:number|null)=>void,private inspectHousing:(anchor:number)=>void,private inspectForge:()=>void=()=>{},private chooseBuildingPlot:(anchor:number)=>void=()=>{},private inspectWarehouse:()=>void=()=>{},private paused:()=>boolean=()=>false){super('mine')}
   create(){
     this.drawLandscape()
     this.excavation=this.add.graphics()
@@ -54,6 +56,7 @@ export class MineMap extends Phaser.Scene {
     this.actorLayer=this.add.container()
     this.workerActors=[]
     this.constructionLabels=[]
+    this.forgeBadge=undefined
     this.sparks=this.add.graphics()
     prepareWorkerArt(this)
     this.cameras.main.setBackgroundColor(0x9bb5bd)
@@ -215,6 +218,7 @@ export class MineMap extends Phaser.Scene {
     this.lastWorld=world
     this.drawPlans(world)
     this.drawWorkers(world)
+    this.drawForgeBadge(world)
   }
   private drawLandscape(){
     // Bake decorative soil once. Keeping thousands of vector commands in one
@@ -358,6 +362,40 @@ export class MineMap extends Phaser.Scene {
     g.fillStyle(forge?0xca814e:0xb7d7bf).fillRoundedRect(x+10,y+15,14,9,2)
     g.fillStyle(forge?0x553640:0x34454a).fillRoundedRect(x+w-23,base-17,15,17,2)
     if(forge)g.fillStyle(0x5f565b).fillRect(x+w-18,y-7,9,17)
+  }
+  private drawForgeBadge(world:World){
+    const state=forgeMapActivity(world,this.paused()),forge=world.forge
+    if(!state||!forge){this.forgeBadge?.container.setVisible(false);return}
+    if(!this.forgeBadge){
+      const icon=this.add.graphics()
+      const text=this.add.text(0,0,'',{fontFamily:'system-ui, sans-serif',fontSize:'12px',fontStyle:'bold',color:'#f9f1e4'}).setOrigin(0,.5)
+      this.forgeBadge={container:this.add.container(0,0,[icon,text]).setDepth(2),icon,text,key:''}
+    }
+    const {container,icon,text}=this.forgeBadge,shape=forgeSize(forge)
+    container.setPosition((xAt(forge.anchor)+shape.width/2)*size,ground-shape.height*size-9)
+      .setScale(Math.max(.8,1/this.cameras.main.zoom)).setVisible(true)
+    const short={working:state.percent+'%',materials:'자재 대기',crew:'인부 대기',storage:'보관 가득',paused:'일시정지'}[state.state]
+    const pick=state.material!==undefined
+    const stone=!pick&&state.type===stoneRecipeType
+    const caption=(pick?materials[state.material!].name+' 곡괭이':stone?'석재':ingotNames[state.type]??'주괴')+' '+short
+    const key=state.type+':'+(state.material??'')+':'+state.state+':'+state.percent
+    if(this.forgeBadge.key===key)return
+    this.forgeBadge.key=key
+    text.setText(caption)
+    const color=pick?[0xc2bfb2,0xc6d2e6,0xe69368,0xf6c96f,0x80f2d0][state.material!]:stone?warehouseFillColors[stoneRecipeType]:warehouseIngotColors[state.type]??warehouseIngotColors[1]
+    const width=Math.ceil(text.width)+31,left=-width/2
+    text.setPosition(left+26,-14)
+    icon.clear().fillStyle(0x232735,.97).fillRoundedRect(left,-26,width,24,5)
+      .lineStyle(1,state.state==='working'?color:0xcaac79,.9).strokeRoundedRect(left,-26,width,24,5)
+      .fillStyle(0x232735,.97).fillTriangle(-4,-3,4,-3,0,2)
+    const x=left+6,y=-19
+    if(pick)icon.lineStyle(2.5,0xb78157).lineBetween(x+4,y+13,x+11,y+3)
+      .lineStyle(3,color).beginPath().moveTo(x+3,y+7).lineTo(x+10,y+2).lineTo(x+17,y+5).strokePath()
+    else if(stone)icon.fillStyle(color).fillPoints([{x,y:y+11},{x:x+5,y:y+2},{x:x+10,y},{x:x+16,y:y+6},{x:x+18,y:y+11}],true)
+    else icon.fillStyle(color).fillPoints([{x,y:y+8},{x:x+4,y:y+2},{x:x+12,y},{x:x+17,y:y+5},{x:x+13,y:y+11},{x:x+4,y:y+12}],true)
+      .fillStyle(0xffffff,.45).fillPoints([{x,y:y+8},{x:x+4,y:y+2},{x:x+12,y},{x:x+17,y:y+5},{x:x+6,y:y+6}],true)
+    icon.fillStyle(0x4b5363).fillRect(left+5,-6,width-10,2)
+    if(state.percent>0)icon.fillStyle(color).fillRect(left+5,-6,(width-10)*state.percent/100,2)
   }
   private drawPlans(world:World){
     const g=this.plans.clear()

@@ -1,18 +1,19 @@
-import {ingotNames} from './expedition.ts'
-import {forgeLoad,forgeOrderReady,ingotSeconds,queueLimit,type Forge,type ForgeOrder} from './facilities.ts'
+import {pickaxePicture} from './forge-visual.ts'
+import {ingotNames,materials} from './expedition.ts'
+import {forgeLoad,forgeOrderReady,forgeProgressPercent,queueLimit,stoneRecipeType,type Forge,type ForgeOrder} from './facilities.ts'
 
 type QueueStatus={workers:number;onSite:number;couriers:number;inTransit:number;staffed:boolean;over:boolean;storageFull?:boolean}
 export function forgeQueueStatus(forge:Forge,status:QueueStatus){
   if(!forge.queue.length)return '예약된 제련이 없어요.'
   if(status.over)return '회차가 종료됐어요.'
-  if(status.storageFull)return '주괴 보관 칸 가득 참'
+  if(status.storageFull)return forge.queue[0].type===stoneRecipeType?'석재 보관 칸 가득 참':'주괴 보관 칸 가득 참'
   if(!forgeOrderReady(forge.queue[0]))return status.couriers||status.inTransit?
     '제련 자재 도착 대기':'운반파트의 제련보급팀에 인부를 배치하세요.'
   if(status.staffed&&!status.onSite)return status.workers?'제련팀 도착 대기':'제련팀에 인부를 배치하세요.'
   return '제련 중'
 }
 
-export const forgeQueueProgress=(work:number)=>Math.min(99,Math.max(0,Math.floor(100*work/ingotSeconds)))
+export const forgeQueueProgress=forgeProgressPercent
 const text=(target:HTMLElement,value:string)=>{
   if(target.textContent!==value)target.textContent=value
 }
@@ -42,17 +43,27 @@ export function ingotIcon(type:number){
   return svg
 }
 
+function stoneQueueIcon(){
+  const svg=ingotIcon(0)
+  const ns='http://www.w3.org/2000/svg'
+  const rock=document.createElementNS(ns,'path')
+  rock.setAttribute('fill','#e6bc91')
+  rock.setAttribute('d','M3 20 L8 8 L14 4 L23 7 L30 20 Z')
+  svg.replaceChildren(rock)
+  return svg
+}
+
 function tile(order:ForgeOrder){
   const node=make('li','forge-queue-tile')
   const stage=make('span','forge-queue-stage')
   const picture=make('div','forge-queue-icon')
   const count=make('strong','forge-queue-quantity')
-  picture.append(ingotIcon(order.type),count)
+  picture.append(order.pickaxe?pickaxePicture(order.pickaxe.material):order.type===stoneRecipeType?stoneQueueIcon():ingotIcon(order.type),count)
   const name=make('strong','forge-queue-metal')
-  name.textContent=ingotNames[order.type]??'주괴'
+  name.textContent=order.pickaxe?materials[order.pickaxe.material].name+' 곡괭이':order.type===stoneRecipeType?'석재':ingotNames[order.type]??'주괴'
   const progress=make('progress','forge-queue-progress')
   progress.max=100
-  progress.setAttribute('aria-label',name.textContent+' 다음 한 개 제련 진행률')
+  progress.setAttribute('aria-label',name.textContent+' 다음 한 개 제작 진행률')
   const detail=make('small','forge-queue-detail')
   node.append(stage,picture,name,progress,detail)
   return {node,stage,count,progress,detail}

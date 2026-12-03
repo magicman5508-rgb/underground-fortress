@@ -1,4 +1,5 @@
-import {warehouseIngotSpace} from './warehouse.ts'
+import {materials,nextTribute,rollPickaxe,type Pickaxe} from './expedition.ts'
+import {warehouseCapacity,warehouseIngotSpace} from './warehouse.ts'
 import {housingTypes,teamJob} from './organization.ts'
 import {columns,depot,idAt,origin,soilResource,surface,xAt,yAt,type World} from './world.ts'
 
@@ -13,7 +14,8 @@ export const forgeBuildSeconds=forgeSizes[0].seconds
 export const forgeCost=forgeSizes[0].cost
 export const ingotSeconds=15
 export const queueLimit=25
-export type ForgeOrder={type:number;count:number;id?:number;pending?:number}
+export const stoneRecipeType=4,soilPerStone=8
+export type ForgeOrder={type:number;count:number;id?:number;pending?:number;pickaxe?:Pickaxe}
 export type ForgeCargo={order:number;type:number;count:number}
 export type Forge={kind?:number;anchor:number;progress:number;queue:ForgeOrder[];work:number}
 
@@ -54,7 +56,31 @@ export function surfaceFits(world:World,anchor:number,width:number){
 export const forgeReady=(forge:Forge)=>forge.progress>=forgeSize(forge).seconds
 export const forgeLoad=(forge:Forge)=>forge.queue.reduce((total,order)=>total+order.count,0)
 export const forgeOrderReady=(order:ForgeOrder)=>order.count>(order.pending??0)
-export const forgeOutputFull=(world:World,order:ForgeOrder)=>warehouseIngotSpace(world,order.type)===0
+export const forgeOutputFull=(world:World,order:ForgeOrder)=>order.pickaxe?false:order.type===stoneRecipeType?
+  world.stock[stoneRecipeType]>=warehouseCapacity(world)[stoneRecipeType]:warehouseIngotSpace(world,order.type)===0
+export function stoneRecipeAvailability(world:World){
+  const due=nextTribute(world).soil
+  const availableSoil=Math.max(0,world.stock[soilResource]-due)
+  const reserved=world.forge?.queue.reduce((sum,order)=>sum+(!order.pickaxe&&order.type===stoneRecipeType?order.count:0),0)??0
+  const stoneSpace=Math.max(0,warehouseCapacity(world)[stoneRecipeType]-world.stock[stoneRecipeType]-reserved)
+  const queueSpace=world.forge?Math.max(0,queueLimit-forgeLoad(world.forge)):0
+  return {due,availableSoil,stoneSpace,queueSpace,max:Math.min(Math.floor(availableSoil/soilPerStone),stoneSpace,queueSpace)}
+}
+
+export const forgeProgressPercent=(work:number)=>Math.min(99,Math.max(0,Math.floor(100*work/ingotSeconds)))
+const forgeStationStatuses=new Set(['제련 중','제련 예약 대기','제련 자재 도착 대기','주괴 보관 칸 가득 참 · 입고 대기','창고 부족 · 석재 입고 대기'])
+type ForgeMapState='working'|'materials'|'crew'|'storage'|'paused'
+
+/** Read the head of the actual queue; never infer production from inventory. */
+export function forgeMapActivity(world:World,paused=false):{type:number;percent:number;state:ForgeMapState;material?:number}|undefined{
+  const forge=world.forge,order=forge?.queue[0]
+  if(!forge||!order||world.over||!forgeReady(forge))return
+  const percent=forgeProgressPercent(forge.work)
+  const state=paused?'paused':forgeOutputFull(world,order)?'storage':!forgeOrderReady(order)?'materials':
+    requiresForgeCrew(world)&&!world.workers.some(worker=>worker.next===null&&forgeStationStatuses.has(worker.status)
+      &&teamJob(world,world.teams.find(team=>team.id===worker.team))==='smelt')?'crew':'working'
+  return {type:order.type,percent,state,...(order.pickaxe?{material:order.pickaxe.material}:{})}
+}
 
 export function forgeSupplyCounts(world:World){
   const forge=world.forge
@@ -88,15 +114,43 @@ export function queueSmelting(world:World,type:number,count:number){
     ||world.stock[type]<count||world.stock[3]<count||forgeLoad(forge)+count>queueLimit)return false
   world.stock[type]-=count
   world.stock[3]-=count
+  enqueueForgeOrder(world,forge,type,count)
+  return true
+}
+export function queueStone(world:World,count:number){
+  const forge=world.forge
+  if(world.over||!forge||!forgeReady(forge)||!Number.isSafeInteger(count)||count<1||stoneRecipeAvailability(world).max<count)return false
+  world.stock[soilResource]-=count*soilPerStone
+  enqueueForgeOrder(world,forge,stoneRecipeType,count)
+  return true
+}
+export function queuePickaxe(world:World,material:number,random=Math.random){
+  const forge=world.forge,recipe=materials[material]
+  if(world.over||!forge||!forgeReady(forge)||!recipe||forgeLoad(forge)>=queueLimit)return false
+  const stock=recipe.ore<3?world.ingots:world.stock
+  if(stock[recipe.ore]<recipe.cost)return false
+  const pickaxe=rollPickaxe(world.serial++,material,random)
+  stock[recipe.ore]-=recipe.cost
+  forge.queue.push({type:recipe.ore,count:1,pickaxe,...(world.forgeSupply?{id:world.serial++,pending:1}:{})})
+  return true
+}
+
+export function forgeHaulInputs(order:ForgeOrder){
+  if(order.pickaxe){
+    const recipe=materials[order.pickaxe.material]
+    return {resource:recipe.ore,units:recipe.cost}
+  }
+  return order.type===stoneRecipeType?{resource:soilResource,units:soilPerStone}:{resource:order.type,units:2}
+}
+function enqueueForgeOrder(world:World,forge:Forge,type:number,count:number){
   const previous=forge.queue.at(-1)
   if(world.forgeSupply){
-    if(previous?.type===type&&previous.id!==undefined){
+    if(!previous?.pickaxe&&previous?.type===type&&previous.id!==undefined){
       previous.count+=count
       previous.pending=(previous.pending??0)+count
     }else forge.queue.push({type,count,id:world.serial++,pending:count})
-  }else if(previous?.type===type)previous.count+=count
+  }else if(!previous?.pickaxe&&previous?.type===type)previous.count+=count
   else forge.queue.push({type,count})
-  return true
 }
 
 export function advanceSmelting(world:World,dt:number){
@@ -111,7 +165,9 @@ export function advanceSmelting(world:World,dt:number){
       forge.work=ingotSeconds
       break
     }
-    world.ingots[order.type]++
+    if(order.pickaxe)world.pickaxes.push(order.pickaxe)
+    else if(order.type===stoneRecipeType)world.stock[stoneRecipeType]++
+    else world.ingots[order.type]++
     forge.work=Math.max(0,forge.work-ingotSeconds)
     if(--order.count===0)forge.queue.shift()
   }

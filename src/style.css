@@ -5,7 +5,12 @@ header,nav{display:flex;align-items:center;justify-content:space-between;gap:8px
 header{border-bottom:1px solid var(--trim)}nav{justify-content:center;border-top:1px solid var(--trim)}
 .brand{font-size:18px;font-weight:850;white-space:nowrap;letter-spacing:-.06em}.brand span{color:var(--gold);margin-right:6px}
 #resources,.speed,.row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-#resources{flex-wrap:nowrap}
+#resources{flex-wrap:nowrap;min-width:0;--stock-gap:5px;gap:var(--stock-gap)}
+.speed{flex:none;flex-wrap:nowrap}
+.resource-group{display:flex;align-items:center;gap:var(--stock-gap);flex:none}
+.resource-group-ingots{padding-left:var(--stock-gap);border-left:1px solid #6b645a}
+.resource-group-ingots .badge{background:#383343;border-color:#705e58}
+.resource-group-ingots .badge svg{width:17px}
 .badge{display:flex;align-items:center;gap:4px;padding:5px 7px;border-radius:6px;background:#2c3240;border:1px solid #434553;font-size:11px;white-space:nowrap}.badge svg{display:block;flex:none;width:14px;height:14px}.badge strong{font-size:13px;font-variant-numeric:tabular-nums}
 .ore-0,.ore-5{color:#f4c684}.ore-1{color:#aab9cc}.ore-2{color:#e58a60}.ore-3{color:#aaa0cc}.ore-4{color:#bf9d82}
 button,select{font:inherit;border:1px solid #575364;border-radius:7px;background:#323849;color:#f6eddf;min-height:36px;padding:5px 11px;white-space:nowrap;touch-action:manipulation}
@@ -40,7 +45,20 @@ dialog{width:min(730px,92vw);max-height:91dvh;padding:0;border:1px solid #806953
 #deposit-meter::-webkit-meter-bar{background:#3c3d49;border:0}
 #deposit-meter::-webkit-meter-optimum-value{background:#9ce1cf}
 
-@media(max-width:760px){#resources{gap:4px}.badge{padding-inline:4px}}
+@media(max-width:760px){#resources{--stock-gap:4px}.badge{padding-inline:4px}}
+@media(min-width:701px) and (max-width:760px){
+  #resources{--stock-gap:3px}
+  #resources .badge{padding-inline:3px;gap:3px}
+  #resources .badge strong{font-size:12px}
+}
+@media(max-width:700px){
+  #resources{--stock-gap:3px;flex-direction:column;gap:2px;align-items:flex-start;overflow-x:auto;scrollbar-width:none}
+  .resource-group-ingots{padding-left:0;border-left:0}
+  #resources .badge{padding:1px 4px;gap:3px;line-height:1.13}
+  #resources .badge strong{font-size:11px}
+  #resources .badge svg{width:11px;height:12px}
+  #resources .resource-group-ingots svg{width:14px}
+}
 
 .brand-block{flex:none;line-height:1.05}
 .build-info{display:grid;gap:2px;margin-top:3px;font-size:10px;white-space:nowrap}
@@ -104,7 +122,6 @@ details>*+*{margin-top:6px}
 .org-nav button{flex:1;min-width:0;background:#303949;border-color:#626d81}
 .org-nav button[aria-expanded]{background:#223447;border-color:#568299;color:#d1efff}
 .org-nav button.org-tool-active{background:#315163;border-color:#95d1e2}
-.org-transfer,.org-add-part{border:1px solid var(--org-border);border-radius:7px;background:var(--org-surface)}
 .org-dashboard [hidden]{display:none}
 .org-dashboard summary{list-style:none}
 .org-dashboard summary::-webkit-details-marker{display:none}
@@ -116,17 +133,11 @@ details>*+*{margin-top:6px}
   border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:translateY(-2px) rotate(45deg)
 }
 .org-dashboard details[open]>summary::after,.org-team-toggle[aria-expanded=true]::after{transform:translateY(2px) rotate(225deg)}
-.org-transfer{
-  display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 62px auto;
-  gap:6px;align-items:end;padding:8px
-}
 .org-field{display:grid;gap:3px;min-width:0;color:var(--org-muted);font-size:12px}
 .org-field :is(select,input){width:100%;min-width:0;color:var(--org-text);background:var(--org-raised);border:1px solid var(--org-border);border-radius:6px;padding:4px 6px}
-.org-transfer-hint{grid-column:1/-1}
-.org-add-part,.org-add-team{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:6px;padding:7px}
+.org-add-team{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:6px;padding:7px}
 .org-add-team{grid-column:1/-1;border:1px solid var(--org-border);border-radius:7px;background:var(--org-surface);grid-template-columns:repeat(2,minmax(0,1fr))}
 .org-add-team>button{grid-column:1/-1}
-.org-add-part button{padding-inline:6px}
 .org-hierarchy{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:start}
 .org-part{
   --org-accent:#f6c785;background:var(--org-surface);border:1px solid var(--org-border);

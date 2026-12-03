@@ -1,13 +1,13 @@
 /// <reference types="vite/client" />
-import {buildHousing,ensureForgeSupplyOrganization,ensureSmeltingOrganization,housingFits,housingSurfacePlots,housingTypes,teamSize} from './organization.ts'
+import {buildHousing,canAffordHousing,housingBuildCost,ensureForgeSupplyOrganization,ensureSmeltingOrganization,housingFits,housingSurfacePlots,housingTypes,teamSize} from './organization.ts'
 import Phaser from 'phaser'
 import {idleActivity,teamActivity,waitingTeamsFirst} from './team-activity.ts'
 import {MineMap} from './map.ts'
-import {addBoreOrder,addMineOrder,addTunnel,cancelOrder,isDigOrder,setOrderPaused,setOrderTarget,columns,rows,createCampaignWorld,miningSite,tunnelAllowed,resources,takeOreDiscoveries,teamsForOrder,tick,xAt,yAt,surface,workerToolWork,type Order,type World} from './world.ts'
+import {addBoreOrder,assignMineOrder,addTunnel,cancelOrder,isDigOrder,setOrderPaused,setOrderTarget,columns,rows,createCampaignWorld,miningAccess,miningSite,tunnelAllowed,resources,takeOreDiscoveries,teamsForOrder,tick,xAt,yAt,surface,workerToolWork,type Order,type World} from './world.ts'
 import {options,rarities} from './recruit.ts'
 import {acknowledgeTributePopup,autoWorkerTools,buildAltar,craft,currentDay,hasRelic,ingotNames,legacyKey,materials,payTribute,relics,resurrect,setRelic,smelt,snapshot,roundDayLength,showTributePopup,timeRemaining,tributeReport,tributeRequirementText,tributeWarning,type Legacy,type TributeReport} from './expedition.ts'
 import {soilResource as buildingSoilResource} from './world.ts'
-import {surfaceFits,availableForgePlots,buildForge,forgeLoad,forgeReady,forgeSize,forgeSizes,forgeSupplyCounts,queueLimit,requiresForgeCrew,smeltingWorkers,supplyWorkers} from './facilities.ts'
+import {surfaceFits,availableForgePlots,buildForge,forgeLoad,forgeOutputFull,queueStone,soilPerStone,stoneRecipeAvailability,forgeReady,forgeSize,forgeSizes,forgeSupplyCounts,queueLimit,requiresForgeCrew,smeltingWorkers,supplyWorkers} from './facilities.ts'
 import {backupKey,readBackup,readGame,writeRound} from './save.ts'
 import {management,pickDetail,pickTitle} from './management.ts'
 import './style.css'
@@ -80,7 +80,7 @@ const scene=new MineMap(()=>world,()=>{
     for(const team of teamsForOrder(world,'tunnel')) select.add(new Option(team.name,'t'+team.id))
   }
   el('confirm').hidden=!show
-},selectDeposit,anchor=>manage.housing(anchor),forge,anchor=>selectBuildingPlot(anchor),market)
+},selectDeposit,anchor=>manage.housing(anchor),forge,anchor=>selectBuildingPlot(anchor),market,()=>paused)
 new Phaser.Game({type:Phaser.AUTO,parent:'canvas',scene,scale:{mode:Phaser.Scale.RESIZE},render:{antialias:true,pixelArt:false},backgroundColor:'#9bb5bd',audio:{noAudio:true}})
 for(const mode of ['pan','dig','mine'] as const) el(mode==='mine'?'ore-mine':mode).onclick=()=>{
   leaveBuildingPlacement();scene.mode=mode;scene.clearDraft()
@@ -295,11 +295,14 @@ function housingConstruction(){
     }
     return plots[i]>0
   }
-  const cards=buildChoiceGrid('housing',housingTypes.map((type,i)=>({
-    name:buildSizes[i],title:type.name,tier:i,
-    cost:[...soilAndStone(type.soil,type.stone),{index:1,amount:type.iron,ingot:true}],
-    available:()=>isAvailable(i),open:()=>startHousingPlacement(i,housingConstruction),
-  })))
+  const cards=buildChoiceGrid('housing',housingTypes.map((type,i)=>{
+    const cost=housingBuildCost(world,i)
+    return {
+      name:buildSizes[i],title:type.name,tier:i,
+      cost:[...soilAndStone(cost.soil,cost.stone),{index:1,amount:cost.iron,ingot:true}],
+      available:()=>isAvailable(i),open:()=>startHousingPlacement(i,housingConstruction),
+    }
+  }))
   body.append(cards.grid)
   watchBuildCards(cards)
 }
@@ -394,7 +397,7 @@ function startHousingPlacement(kind:number,returnTo=()=>manage.housing()){
     name:type.name,width:type.width,height:type.height,isForge:false,
     plots:housingSurfacePlots(world,kind),
     returnTo,
-    affordable:()=>world.stock[buildingSoilResource]>=type.soil&&world.stock[4]>=type.stone&&world.ingots[1]>=type.iron,
+    affordable:()=>canAffordHousing(world,kind),
     valid:anchor=>housingFits(world,anchor,kind),build:anchor=>buildHousing(world,anchor,kind),
   })
 }
@@ -503,6 +506,31 @@ function forge(){
     refresh()
     return
   }
+  if(surfaceForge&&facility){
+    const recipe=make('section',undefined,'forge-stock-card forge-stone-card')
+    const equation=make('div',undefined,'forge-stone-equation')
+    equation.setAttribute('aria-label','흙 '+soilPerStone+'개를 석재 1개로 가공')
+    equation.append(resourceIcon(buildingSoilResource),make('b',String(soilPerStone)),make('span','→'),resourceIcon(4),make('b','1'))
+    const action=button('+1',()=>{
+      if(!queueStone(world,1)){setText(notice,'남는 흙, 석재 보관 공간, 대기열을 확인하세요.');return}
+      commit(updateForgeDisplay);setText(notice,'석재 1개 가공 예약')
+    })
+    action.setAttribute('aria-label','석재 1개 가공 예약')
+    const bulk=button('+5',()=>{
+      if(!queueStone(world,5)){setText(notice,'남는 흙, 석재 보관 공간, 대기열을 확인하세요.');return}
+      commit(updateForgeDisplay);setText(notice,'석재 5개 가공 예약')
+    })
+    bulk.setAttribute('aria-label','석재 5개 가공 예약')
+    const soilNote=make('small',undefined,'forge-stone-note')
+    recipe.append(make('strong','석재 가공'),equation,action,bulk,soilNote)
+    body.append(recipe)
+    updates.push(()=>{
+      const {availableSoil,due,max}=stoneRecipeAvailability(world)
+      setText(soilNote,'사용 가능 '+availableSoil+' · 공물 흙 '+due+' 보존')
+      action.disabled=world.over||max<1
+      bulk.disabled=world.over||max<5
+    })
+  }
   const queue=surfaceForge&&facility?forgeQueueView():null
   if(queue)body.append(queue.section)
   body.append(notice)
@@ -520,14 +548,14 @@ function forge(){
     updateInventory()
     if(queue&&facility){
       const workers=crew?smeltingWorkers(world):[]
-      const onSite=workers.filter(worker=>['제련 중','제련 예약 대기','제련 자재 도착 대기','주괴 보관 칸 가득 참 · 입고 대기'].includes(worker.status))
+      const onSite=workers.filter(worker=>['제련 중','제련 예약 대기','제련 자재 도착 대기','주괴 보관 칸 가득 참 · 입고 대기','창고 부족 · 석재 입고 대기'].includes(worker.status))
       const capacity=forgeSize(facility).crew
       if(crew)setText(crew,'제련소 근무 '+Math.min(capacity,onSite.length)+' / '+capacity+'명 · 제련팀 배치 '+workers.length+'명')
       const couriers=supply?supplyWorkers(world).length:0
       const cargo=forgeSupplyCounts(world)
       if(supply)setText(supply,'제련보급팀 '+couriers+'명 · 창고 대기 '+cargo.waiting+'묶음 · 운반 중 '+cargo.inTransit+'묶음 · 도착 '+cargo.delivered+'묶음')
       const active=facility.queue[0]
-      const storageFull=!!active&&warehouseIngotSpace(world,active.type)===0
+      const storageFull=!!active&&forgeOutputFull(world,active)
       queue.update(facility,{workers:workers.length,onSite:onSite.length,couriers,inTransit:cargo.inTransit,staffed:!!crew,over:world.over,storageFull})
     }
   }
@@ -546,16 +574,16 @@ function forge(){
     const bonus=make('small','+'+Math.round((material.power-1)*100)+'%','forge-recipe-bonus')
     bonus.prepend(make('span','굴착·채굴 기본 ','forge-sr-only'))
     const cost=button('',()=>{
-      if(!craft(world,index)){setText(notice,'제작 재료가 부족합니다.');return}
+      if(!craft(world,index)){setText(notice,'제작 재료 또는 대기열을 확인하세요.');return}
       commit(updateForgeDisplay)
-      setText(notice,material.name+' 곡괭이 제작')
+      setText(notice,material.name+' 곡괭이 '+(surfaceForge?'제작 예약':'제작'))
     },'forge-recipe-cost')
     cost.append(material.ore<3?ingotIcon(material.ore):resourceIcon(material.ore),make('b',String(material.cost)))
     updates.push(()=>{
       const available=(material.ore<3?world.ingots:world.stock)[material.ore]
       const short=available<material.cost
-      const caption=material.name+' 곡괭이 제작 · '+label+' '+material.cost+'개'+(short?' · '+(material.cost-available)+'개 부족':'')
-      cost.disabled=world.over||short
+      const caption=material.name+' 곡괭이 '+(surfaceForge?'제작 예약':'제작')+' · '+label+' '+material.cost+'개'+(short?' · '+(material.cost-available)+'개 부족':'')
+      cost.disabled=world.over||short||(surfaceForge&&(!facility||forgeLoad(facility)>=queueLimit))
       cost.dataset.short=String(short)
       cost.setAttribute('aria-label',caption)
       cost.title=caption
@@ -783,6 +811,14 @@ function orderProgress(order:Order){
   if(order.kind==='room')return Math.floor(100*order.cells.filter(id=>world.cells[id]?.room).length/Math.max(1,order.cells.length))
 }
 
+function miningAccessLabel(access:ReturnType<typeof miningAccess>){
+  if(access==='no-face')return '터널을 더 파야 해요'
+  if(access==='no-route')return '광맥까지 통로 연결 필요'
+  if(access==='no-worker')return '채굴 인부 없음'
+  if(access==='full')return '적치 공간 가득'
+  return ''
+}
+
 function refreshWorkOrders(board:HTMLElement){
   const active=new Map<number,Set<string>>()
   for(const worker of world.workers){
@@ -800,12 +836,14 @@ function refreshWorkOrders(board:HTMLElement){
     const teams=active.get(bore?.id??order.id)
     const names=isDigOrder(order)&&order.waiting?[...new Set((order.blockedBy??[]).map(id=>world.veins[id]).filter(Boolean).map(v=>oreNames[v.ore]))]:[]
     const rank=workOrderRank(order)
+    const miningWait=order.kind==='mine'&&!teams?.size&&!order.paused?
+      miningAccessLabel(miningAccess(world,order.vein,order.target,order.excludedTeams)):''
     const status=order.paused?'일시정지':rank===0?bore?.paused?'관통 일시정지':(names.slice(0,1)[0]??'광맥')+'에 막힘':
-      bore?'관통 '+(teams?.size?'채굴 중':'대기'):teams?.size?'작업 중':'대기'
+      bore?'관통 '+(teams?.size?'채굴 중':'대기'):teams?.size?'작업 중':miningWait||'대기'
     const chip=row.querySelector<HTMLElement>('.work-status')!
-    row.dataset.state=order.paused?'paused':rank===0?'blocked':teams?.size?'active':'waiting'
+    row.dataset.state=order.paused?'paused':rank===0||miningWait?'blocked':teams?.size?'active':'waiting'
     if(chip.textContent!==status)chip.textContent=status
-    if(rank===0)blocked++
+    if(rank===0||miningWait)blocked++
     else if(order.paused)pausedCount++
     else if(teams?.size)working++
     else queued++
@@ -986,7 +1024,7 @@ function startNewRound(){
   persist()
   message('이전 회차를 백업하고 새 회차를 시작했습니다.')
 }
-el('org').onclick=manage.org;el('market').onclick=market;el('forge').onclick=forge
+el('org').onclick=manage.org;el('market').onclick=market;el('forge').onclick=forge;el('recruit').onclick=()=>manage.recruitment()
 el('expedition').onclick=expedition
 el('work').onclick=()=>workOrders()
 el('construction').onclick=construction
@@ -1043,15 +1081,34 @@ function resourceIcon(i:number){
   svg.append(shape)
   return svg
 }
-const badges=resources.map((name,i)=>{
+function resourceGroup(label:string,kind:string){
+  const group=make('div',undefined,'resource-group resource-group-'+kind)
+  group.setAttribute('role','group')
+  group.setAttribute('aria-label',label)
+  el('resources').append(group)
+  return group
+}
+function resourceBadge(group:HTMLElement,name:string,icon:SVGSVGElement){
   const item=make('div',undefined,'badge')
   const quantity=make('strong')
   item.setAttribute('role','img')
   item.title=name
-  item.append(resourceIcon(i),quantity)
-  el('resources').append(item)
+  item.append(icon,quantity)
+  group.append(item)
   return {item,name,quantity}
-})
+}
+const rawGroup=resourceGroup('원자재 보유량','raw')
+const ingotGroup=resourceGroup('주괴 보유량','ingots')
+const badges=resources.map((name,i)=>resourceBadge(rawGroup,name,resourceIcon(i)))
+const ingotBadges=ingotNames.map((name,i)=>resourceBadge(ingotGroup,name,ingotIcon(i)))
+function updateResourceBadges(values:readonly number[],views:ReturnType<typeof resourceBadge>[]){
+  for(const [i,{item,name,quantity}] of views.entries()){
+    const text=String(values[i]??0)
+    if(quantity.textContent===text)continue
+    quantity.textContent=text
+    item.setAttribute('aria-label',name+' '+text+'개')
+  }
+}
 function selectDeposit(id:number|null){
   if(selectedDeposit!==id)el<HTMLSelectElement>('deposit-team').value=''
   selectedDeposit=id
@@ -1098,9 +1155,6 @@ function depositInfo(){
   }
   const assigned=ordered&&(ordered.target==='all'?(ordered.kind==='mine'&&ordered.excludedTeams?.length?
     '적합 채굴팀 · '+ordered.excludedTeams.length+'팀 제외':'모든 적합 채굴팀'):world.teams.find(team=>'t'+team.id===ordered.target)?.name)
-  const status=world.over?'회차 종료':vein.remaining===0?'고갈됨':ordered?.paused?'지속 채굴 일시정지':active?'채굴 중':ordered?'지속 채굴 등록됨':
-    !candidates.length?'이 광석을 캘 수 있는 팀이 없어요.':!staffed.length?'조직에서 채굴팀에 인부를 배치하세요.':'지속 채굴 가능'
-  el('deposit-status').textContent=assigned?status+' · '+assigned:status
   const mine=el<HTMLButtonElement>('deposit-mine')
   const switching=()=>!!select.value&&world.orders.some(o=>o.kind==='mine'&&(o.target===select.value||
     o.target==='all'&&!o.excludedTeams?.includes(Number(select.value.slice(1)))&&world.workers.some(worker=>{
@@ -1108,8 +1162,18 @@ function depositInfo(){
       return 't'+worker.team===select.value&&work?.kind==='mine'&&work.order===o.id
     })))
   const updateAction=()=>{
-    mine.disabled=world.over||vein.remaining===0||(!ordered&&!staffed.some(team=>team.value===select.value))
-    const label=ordered?'채굴 현황 보기':switching()?'이 광맥으로 전환':'채굴 시작'
+    const target=ordered?.target??(select.value||'all')
+    const access=world.over||vein.remaining===0||active||ordered?.paused?'ready':miningAccess(world,vein.id,target,
+      ordered?.kind==='mine'?ordered.excludedTeams:undefined)
+    const reason=miningAccessLabel(access)
+    const status=world.over?'회차 종료':vein.remaining===0?'고갈됨':ordered?.paused?'일시정지':active?'채굴 중':
+      !candidates.length&&!ordered?'채굴 가능한 팀이 없어요':reason||(ordered?'채굴 등록됨':'채굴 가능')
+    const line=assigned?status+' · '+assigned:status
+    const statusElement=el('deposit-status')
+    if(statusElement.textContent!==line)statusElement.textContent=line
+    const blocked=access==='no-face'||access==='no-route'
+    mine.disabled=world.over||vein.remaining===0||(!ordered&&(blocked||!staffed.some(team=>team.value===select.value)))
+    const label=ordered?'채굴 현황 보기':blocked?'굴착 필요':switching()?'이 광맥으로 전환':'채굴 시작'
     if(mine.textContent!==label)mine.textContent=label
   }
   updateAction()
@@ -1118,7 +1182,7 @@ function depositInfo(){
     if(ordered){workOrders(ordered.id);return}
     const team=staffed.find(team=>team.value===select.value)
     const changedMine=switching()
-    if(team&&addMineOrder(world,vein.id,team.value)){
+    if(team&&assignMineOrder(world,vein.id,team.value)){
       persist()
       hud()
       message(team.name+' → '+oreNames[vein.ore]+(changedMine?' 전환':' 채굴'))
@@ -1156,12 +1220,8 @@ function hud(){
   if(work){if(workSignature!==workState())workOrders();else refreshWorkOrders(work)}
   depositInfo()
   refreshWarehouse()
-  for(const [i,value] of world.stock.entries()){
-    const {item,name,quantity}=badges[i],text=String(value)
-    if(quantity.textContent===text)continue
-    quantity.textContent=text
-    item.setAttribute('aria-label',name+' '+text+'개')
-  }
+  updateResourceBadges(world.stock,badges)
+  updateResourceBadges(world.ingots,ingotBadges)
   const report=tributeReport(world)
   const remaining=timeRemaining(world)
   el('day').textContent=currentDay(world)+'일 차 · 최고 '+formatTime(Math.max(best,Math.floor(world.time)))
