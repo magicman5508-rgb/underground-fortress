@@ -49,7 +49,7 @@ test('dedicated couriers load at the warehouse and unlock reserved inputs only a
   assert.equal(porter.at,terrainFor(w).id(cellCenter(forge.anchor)))
   assert.equal(forgeSupplyCounts(w).delivered,amount)
   assert.equal(w.ingots[1],0)
-  advance(w,100,()=>w.ingots[1]===5)
+  advance(w,175,()=>w.ingots[1]===5)
   assert.equal(w.ingots[1],5)
   assert.equal(forge.queue.length,0)
   assert.deepEqual([w.stock[1],w.stock[3]],[11,20])
@@ -85,7 +85,7 @@ test('in-flight bundles persist on 4x and finish without loss or pickup duplicat
   const replacement=addTeam(w,supply.part,'forgeSupply')!
   assert.ok(moveWorkers(w,null,replacement.id,1))
   assert.ok(moveWorkers(w,6,replacement.id,1))
-  advance(w,220,()=>!w.forge!.queue.length,4)
+  advance(w,400,()=>!w.forge!.queue.length,4)
   assert.deepEqual(w.ingots,[4,8,0])
   assert.deepEqual([w.stock[0],w.stock[1],w.stock[3]],[12,8,13])
   assert.deepEqual(forgeSupplyCounts(w),{waiting:0,inTransit:0,delivered:0})

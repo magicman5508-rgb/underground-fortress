@@ -38,7 +38,12 @@ export function drawDeposit(g:Phaser.GameObjects.Graphics,world:World,patch:Depo
     const amount=oreUnits(world,nav,tile)
     const shade=Math.sin(p.x*.07+p.y*.1)+Math.cos(p.x*.14-p.y*.065)
     const color=shade>-.45?palette.base:palette.shadow
-    g.fillStyle(color,opacity(p)).fillRect(p.x-3,p.y-3,gridStep,gridStep)
+    const gleam=opacity(p)
+    g.fillStyle(palette.shadow,gleam*.84).fillRect(p.x-3,p.y-3,gridStep,gridStep)
+    const variations=seed(nav,7)>0.5
+    g.fillStyle(color,gleam*.9).fillPoints([{x:p.x-2.7,y:p.y-.5},{x:p.x-1.3,y:p.y-2.6},
+      {x:p.x+1.2,y:p.y-2.7},{x:p.x+2.7,y:p.y-1+Number(variations)},
+      {x:p.x+2.1,y:p.y+1.8},{x:p.x-.6,y:p.y+2.8},{x:p.x-2.4,y:p.y+1.8}],true)
     const worn=Math.floor(4*(tile.units-amount)/tile.units)
     if(worn){
       g.fillStyle(palette.shadow,worn*.15).fillTriangle(p.x-3,p.y-3,p.x+3,p.y+1,p.x-2,p.y+3)

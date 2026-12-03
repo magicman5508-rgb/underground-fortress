@@ -1,9 +1,10 @@
 import {organizationArt} from './organization-art.ts'
 import {ingotIcon} from './forge-queue.ts'
+import {appointmentProduction,miningRateText,workMeasurement} from './production-rates.ts'
 import {officerPortrait} from './officer-portrait.ts'
 import {coreOption,optionName,rarities,train,trainingCost,trainingResource,resolveTraining,type Profile} from './recruit.ts'
 import {autoWorkerTools,equipmentOptions,equip,ingotNames,materials,spendable,snapshot,type Legacy,type Pickaxe} from './expedition.ts'
-import {resources,xAt,yAt,type World} from './world.ts'
+import {activeMiningRates,resources,xAt,yAt,type World} from './world.ts'
 import {addTeam,changeTeamJob,applyStarterRoster,planStarterRoster,nextTeamName,shownTeamEffects,teamCategories,teamPresets,appoint,appointmentImpact,batchSizes,bulkDismiss,canBulkDismiss,buildHousing,cardsMissing,comparisons,discardCards,dismiss,hireWorkers,recruitToRoster,officerSlots,storePendingCards,
   canAffordHousing,canRemoveHousing,housingBuildCost,housingCapacity,housingFits,housingOccupancy,housingPlot,housingReady,housingSurfacePlots,housingTypes,jobNames,jobsFor,keepCard,moveWorkers,
   officerAt,optionActive,positionName,positions,recommendPosition,removeHousing,removePart,removeTeam,reserveCount,
@@ -121,7 +122,7 @@ function profileView(profile:Profile){
 
 export function management(api:{
   world:()=>World;body:HTMLElement;show:(title:string)=>void;commit:(render:()=>void)=>void;
-  feedback:(text:string)=>void;remember:(entry:Legacy)=>boolean;placeHousing:(kind:number)=>void;
+  paused?:()=>boolean;feedback:(text:string)=>void;remember:(entry:Legacy)=>boolean;placeHousing:(kind:number)=>void;
 }){
   const {body,show,commit,feedback,remember}=api
   const world=api.world
@@ -345,7 +346,8 @@ export function management(api:{
         if(!effects.length)box.append(node('small',teams.length?'현재 적용되는 효과 없음':'팀을 추가하면 효과를 볼 수 있어요.'))
         else for(const effect of effects){
           const item=node('small',undefined,'org-effect-line')
-          const measurement=effect.kind==='haul'?' +'+effect.extraLoad+'개/회':' 속도 '+percent(effect.bonus)
+          const rate=effect.kind==='haul'?'':workMeasurement(w,effect.context,1+effect.bonus)
+          const measurement=effect.kind==='haul'?' +'+effect.extraLoad+'개/회':rate?rate+' · '+percent(effect.bonus):' 속도 '+percent(effect.bonus)
           item.append(node('span',effect.label),node('b',measurement))
           if(effect.teamName)item.title=effect.teamName
           box.append(item)
@@ -425,6 +427,9 @@ export function management(api:{
         deleteTeam.classList.add('org-danger')
         actions.append(deleteTeam)
         manage.append(assignment(`team:${team.id}`,'팀장'),renderEffects(effects,false))
+        const miningPace=api.paused?.()?'':miningRateText(activeMiningRates(w).filter(row=>row.team===team.id))
+        if(miningPace)manage.prepend(node('strong','팀 채굴 · '+miningPace,'org-rate-label'))
+
         if(job.disabled)manage.append(node('small','고정 작업 · '+jobNames[jobId]))
         else manage.append(labeled('작업 종류',job))
         if(jobId==='forgeSupply')manage.append(node('small','창고에서 제련 예약 자재를 받아 제련소까지 운반합니다.'))
@@ -562,11 +567,22 @@ export function management(api:{
     const impact=appointmentImpact(w,candidate,target)
     if(impact){
       const changes=node('div',undefined,'org-compare-effects')
-      changes.append(node('strong','작업 효과 변화'))
+      const production=appointmentProduction(w,candidate,target)
+      if(production.length){
+        changes.append(node('strong','현재 현장 기준'))
+        for(const {label,before,after,delta,assumption} of production){
+          const row=node('div',undefined,'org-compare-effect org-live-rate')
+          row.append(node('span',label),node('b',before+' → '+after),node('small',percent(delta),delta<0?'loss':'gain'))
+          row.title=assumption
+          changes.append(row,node('small',assumption,'org-rate-context'))
+        }
+      }
+      changes.append(node('strong','작업별 기준 비교'),node('small','채굴·제련은 1명 기준, 게임 시간으로 표시','org-rate-context'))
       const lines=(rows:typeof impact,place:HTMLElement)=>{
         for(const entry of rows){
-          const {team,label,before,after,delta,unit}=entry
-          const measure=unit==='load'?before+' → '+after+'개/회':percent(before-1)+' → '+percent(after-1)
+          const {team,label,before,after,delta,unit,context}=entry
+          const old=workMeasurement(w,context,before),next=workMeasurement(w,context,after)
+          const measure=unit==='load'?before+' → '+after+'개/회':old&&next?old+' → '+next:percent(before-1)+' → '+percent(after-1)
           const row=node('div',undefined,'org-compare-effect')
           row.append(node('span',team.name+' · '+label),node('b',measure),node('small',percent(delta),delta<0?'loss':'gain'))
           place.append(row)

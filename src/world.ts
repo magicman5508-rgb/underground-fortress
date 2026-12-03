@@ -1,5 +1,5 @@
 import {undergroundWarehouseReady,undergroundWarehouseSeconds,warehouseCapacity,warehouseTarget,warehouseTotal,type UndergroundWarehouse} from './warehouse.ts'
-import {advanceSmelting,altarPlot,forgeConstructionTarget,forgeOrderReady,forgeOutputFull,forgeReady,forgeSize,forgeWorkstations,requiresForgeCrew,stoneRecipeType,forgeHaulInputs,type Forge,type ForgeCargo} from './facilities.ts'
+import {advanceSmelting,altarPlot,forgeBuildPace,forgeConstructionTarget,forgeOrderReady,forgeOutputFull,forgeReady,forgeSize,forgeWorkstations,requiresForgeCrew,stoneRecipeType,forgeHaulInputs,type Forge,type ForgeCargo} from './facilities.ts'
 import {crowdFactor,efficiency,ensureForgeSupplyOrganization,ensureSmeltingOrganization,haulCapacity,founder,teamPresets,housingReady,housingTypes,hireWorkers,oreJobs,teamCanDig,teamCanMine,teamJob,type Candidate,type Housing,type Job,type Officer,type WorkContext} from './organization.ts'
 import {generateVeins,type OreDensity,type Vein} from './geology.ts'
 import {balanceOreReserves,oreAhead,oreGround,oreUnits,solidOre} from './ore-ground.ts'
@@ -361,11 +361,15 @@ function move(w:Worker,target:number,routes:Map<number,number>,status:string){
   w.next=next
   w.step=0
 }
-function skill(world:World,w:Worker,at:Point,work:Point,mining:boolean,ore:number){
+function skillContext(at:Point,work:Point,mining:boolean,ore:number):WorkContext{
   const depth=Math.floor(work.y/cellSize)
   const dx=Math.abs(at.x-work.x),dy=Math.abs(at.y-work.y)
   const direction=dy>dx*1.5?'vertical':dx>dy*1.5?'horizontal':'slope'
-  return effective(world,w.team,{kind:mining?'mine':'dig',ore,depth,direction})
+  return {kind:mining?'mine':'dig',ore,depth,direction}
+}
+function skill(world:World,w:Worker,at:Point,work:Point,mining:boolean,ore:number){
+  const context=skillContext(at,work,mining,ore),depth=context.depth!
+  return effective(world,w.team,context)
     *toolMultiplier(activeWorkerTools.get(world)?.get(w.id),!mining,ore,depth>9,depth>16)
     *(hasRelic(world,mining?3:1)?mining?1.25:1.2:1)
 }
@@ -685,14 +689,22 @@ function routesFor(terrain:Terrain,id:number){
   cache.entries+=routes.size
   return routes
 }
-function advanceWorker(world:World,terrain:Terrain,w:Worker,dt:number){
-  if(w.next===null)return false
-  const a=terrain.point(w.at),b=terrain.point(w.next)
+export const walkRate=(direction:WorkContext['direction'])=>direction==='vertical'?74:direction==='slope'?97:130
+function walkContext(a:Point,b:Point,w:Worker):WorkContext{
   const ladder=Math.abs(b.y-a.y)>Math.abs(b.x-a.x)*1.5
   const slope=a.x!==b.x&&a.y!==b.y
-  const depth=Math.floor(b.y/cellSize)
-  w.step+=dt*(ladder?74:slope?97:130)/distance(a,b)
-    *effective(world,w.team,{kind:'move',direction:ladder?'vertical':slope?'slope':'horizontal',depth,loaded:!!(w.load||w.forgeCargo)})
+  return {kind:'move',direction:ladder?'vertical':slope?'slope':'horizontal',depth:Math.floor(b.y/cellSize),loaded:!!(w.load||w.forgeCargo)}
+}
+export function walkingSpeed(world:World,w:Worker){
+  if(world.over||w.next===null)return undefined
+  const terrain=terrainFor(world)
+  const context=walkContext(terrain.point(w.at),terrain.point(w.next),w)
+  return walkRate(context.direction)*efficiency(world,w.team,context)
+}
+function advanceWorker(world:World,terrain:Terrain,w:Worker,dt:number){
+  if(w.next===null)return false
+  const a=terrain.point(w.at),b=terrain.point(w.next),context=walkContext(a,b,w)
+  w.step+=dt*walkRate(context.direction)*effective(world,w.team,context)/distance(a,b)
   if(w.step<1)return true
   w.at=w.next;w.next=null;w.step=0
   return false
@@ -799,8 +811,25 @@ function mine(world:World,terrain:Terrain,w:Worker,order:MineOrder|BoreOrder,tar
   return 'working'
 }
 
+export type MiningRate={worker:Worker;team:number|null;vein:number;order:number;context:WorkContext;physicalFactor:number;perSecond:number}
+const miningRateSnapshot=new WeakMap<World,MiningRate[]>()
+// Read the last productive simulation step, not assigned headcount or a guessed base rate.
+export function activeMiningRates(world:World){
+  if(world.over)return []
+  const rates=miningRateSnapshot.get(world)
+  if(!rates?.length)return []
+  const liveOrders=new Set(world.orders.filter(order=>!order.paused).map(order=>order.id))
+  return rates.filter(row=>row.worker.team===row.team&&row.worker.next===null&&liveOrders.has(row.order)
+    &&workerToolWork(row.worker)?.kind==='mine')
+}
+export function miningToolRate(pick:Pickaxe|undefined,context:WorkContext){
+  const depth=context.depth??7
+  return toolMultiplier(pick,false,context.ore??-1,depth>9,depth>16)
+}
 function produceOre(world:World,terrain:Terrain,actions:MiningAction[],dt:number){
   const ore=oreGround(world,terrain)
+  const readings:MiningRate[]=[]
+  miningRateSnapshot.set(world,readings)
   const active=new Set(actions.map(a=>a.worker.id))
   for(const worker of world.workers)if(!active.has(worker.id))delete worker.crowd
   for(const {worker,vein} of actions){
@@ -815,7 +844,11 @@ function produceOre(world:World,terrain:Terrain,actions:MiningAction[],dt:number
     const vein=world.veins[id],tile=ore.tiles.get(nav)!
     if(cell.pile[vein.ore]>=orePileCapacity)continue
     const order=worker.mining!.order
-    worker.mining!.work+=dt*skill(world,worker,terrain.point(worker.at),point,true,vein.ore)*crowdFactor(rank)
+    const context=skillContext(terrain.point(worker.at),point,true,vein.ore)
+    const physicalFactor=crowdFactor(rank)*(hasRelic(world,3)?1.25:1)
+    const workPerSecond=effective(world,worker.team,context)*miningToolRate(activeWorkerTools.get(world)?.get(worker.id),context)*physicalFactor
+    readings.push({worker,team:worker.team,vein:id,order,context,physicalFactor,perSecond:workPerSecond/oreProductionSeconds})
+    worker.mining!.work+=dt*workPerSecond
     if(worker.mining!.work+1e-8<oreProductionSeconds){
       markToolWork(worker,{kind:'mine',cell:soilAt(point),target:nav,aim:point,order})
       continue
@@ -840,6 +873,17 @@ const eligibleFor=(order:Order,w:Worker)=>order.target==='all'?
 
 type Building=Forge|Housing|UndergroundWarehouse
 type BuildSite={building:Building;name:string;seconds:number;pace:number;stands:number[];assigned:number;working:Worker[]}
+export type BuildRate={name:string;remaining:number;perSecond:number;workers:number;teams:Map<number|null,number>}
+export type DigRate={order:number;team:number|null;speed:number}
+const buildRates=new WeakMap<World,BuildRate[]>()
+const digRates=new WeakMap<World,DigRate[]>()
+export const activeBuildRates=(world:World)=>world.over?[]:buildRates.get(world)??[]
+export const activeDigRates=(world:World)=>{
+  const rates=world.over?[]:digRates.get(world)??[]
+  if(!rates.length)return rates
+  const active=new Set(world.orders.filter(o=>o.kind==='tunnel'&&!o.paused&&!o.waiting).map(o=>o.id))
+  return rates.filter(rate=>active.has(rate.order))
+}
 const buildAssignments=new WeakMap<Worker,{building:Building;at:number}>()
 
 function buildSites(world:World,terrain:Terrain){
@@ -852,8 +896,8 @@ function buildSites(world:World,terrain:Terrain){
       [terrain.id(center)]
     sites.set(building,{building,name,seconds:type.seconds,pace,stands:stands.filter(at=>terrain.open[at]),assigned:0,working:[]})
   }
-  if(world.forge)add(world.forge,'제련소',{width:forgeSize(world.forge).width,seconds:forgeConstructionTarget(world.forge)},true)
-  for(const housing of world.housing)add(housing,'숙소',housingTypes[housing.kind],!!housing.surface,world.specializedRoles?0.4:1)
+  if(world.forge)add(world.forge,'제련소',{width:forgeSize(world.forge).width,seconds:forgeConstructionTarget(world.forge)},true,forgeBuildPace(world))
+  for(const housing of world.housing)add(housing,'숙소',housingTypes[housing.kind],!!housing.surface,housingWorkPace(world))
   for(const building of world.undergroundWarehouses??[]){
     if(undergroundWarehouseReady(building))continue
     const center=cellCenter(building.anchor)
@@ -862,6 +906,7 @@ function buildSites(world:World,terrain:Terrain){
   }
   return sites
 }
+export const housingWorkPace=(world:World)=>world.specializedRoles?0.4:1
 const canConstruct=(world:World,job:Job|undefined)=>job==='build'||!world.specializedRoles&&job==='mixed'
 
 export function tick(world:World,dt:number){
@@ -1104,11 +1149,18 @@ function simulateWork(world:World,dt:number){
     const stopped=orders.some(o=>isDigOrder(o)&&o.waiting)
     w.status=full?'광석 적치 공간 가득 참 · 운반 대기':stopped?'광맥으로 굴착 중단 · 관통 채굴 대기':'작업면 · 경로 대기'
   }
+  const buildingRates:BuildRate[]=[]
+  buildRates.set(world,buildingRates)
   for(const site of construction.values()){
     const effort=site.working.reduce((sum,w)=>sum+effective(world,w.team,{kind:'build'}),0)
     const progress=site.building.progress+dt*effort*site.pace
     site.building.progress=progress+1e-8>=site.seconds?site.seconds:progress
     if(site.building===forge&&forge.progress>=site.seconds)delete forge.upgrading
+    if(effort>0&&site.building.progress<site.seconds){
+      const teams=new Map<number|null,number>()
+      for(const worker of site.working)teams.set(worker.team,(teams.get(worker.team)??0)+1)
+      buildingRates.push({name:site.name,remaining:site.seconds-site.building.progress,perSecond:effort*site.pace,workers:site.working.length,teams})
+    }
     for(const w of site.working){
       if(site.building.progress<site.seconds)markToolWork(w,{kind:'build'})
       else {w.status='작업 명령 대기';buildAssignments.delete(w)}
@@ -1126,12 +1178,15 @@ function simulateWork(world:World,dt:number){
     }
   }
   produceOre(world,terrain,actions,dt)
+  const cutting:DigRate[]=[]
+  digRates.set(world,cutting)
   for(const {order,tunnel,lead,ready,helpers} of fronts.values()){
     if(!ready)continue
     const tip=pointOn(tunnel.path,tunnel.opened)
     const depth=yAt(soilAt(tip))
     const ahead=pointOn(tunnel.path,tunnel.opened+4)
-    const amount=dt*digRate(depth,world.digProfile)*skill(world,lead,tip,ahead,false,-1)*supportFactor(helpers)
+    const speed=digRate(depth,world.digProfile)*skill(world,lead,tip,ahead,false,-1)*supportFactor(helpers)
+    const amount=dt*speed
     const blocked=tunnelBlockers(world,tunnel,amount)
     if(blocked.length){
       scout(world,terrain,blocked,order)
@@ -1142,7 +1197,10 @@ function simulateWork(world:World,dt:number){
     const points=portion(tunnel.path,tunnel.opened,end)
     for(let i=1;i<points.length;i++)expose(world,terrain,terrain.passage(points[i-1],points[i],nav=>!ore.tiles.has(nav)),lead,true)
     tunnel.opened=end
-    if(end<tunnel.path.at(-1)!.distance)markToolWork(lead,{kind:'dig',order:order.id,aim:ahead})
+    if(end<tunnel.path.at(-1)!.distance){
+      cutting.push({order:order.id,team:lead.team,speed})
+      markToolWork(lead,{kind:'dig',order:order.id,aim:ahead})
+    }
   }
   const unfinished=new Set(digOrders.filter(o=>{
     const tunnel=tunnels.get(o.id)

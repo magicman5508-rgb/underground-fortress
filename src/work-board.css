@@ -39,3 +39,6 @@
   .work-row summary{grid-template-columns:23px minmax(0,1fr) minmax(0,auto) minmax(38px,58px) 9px;gap:4px;padding-inline:5px}
   .work-status{padding-inline:4px;max-width:92px}
 }
+
+.work-production-rate,.field-production-rate{color:#aee5cf;font-size:12px;font-weight:750}
+.work-production-rate[hidden]{display:none}

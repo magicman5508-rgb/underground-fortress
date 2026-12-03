@@ -548,7 +548,7 @@ export const haulCapacity=(world:World,multiplier=1)=>Math.round((hasRelic(world
 export function shownTeamEffects(world:World,team:Team){
   const job=teamJob(world,team)
   if(!job)return []
-  const best=new Map<WorkContext['kind'],{label:string;kind:WorkContext['kind'];bonus:number;extraLoad?:number}>()
+  const best=new Map<WorkContext['kind'],{label:string;kind:WorkContext['kind'];bonus:number;extraLoad?:number;context:WorkContext}>()
   for(const {label,context} of samples){
     const {kind,loaded}=context
     if(!matchDuty(job,context)||kind==='move'&&loaded&&job!=='haul')continue
@@ -556,27 +556,30 @@ export function shownTeamEffects(world:World,team:Team){
     const extraLoad=kind==='haul'?haulCapacity(world,value)-haulCapacity(world):undefined
     const bonus=kind==='haul'?extraLoad!/haulCapacity(world):value-1
     if(bonus<.0005||bonus<=(best.get(kind)?.bonus??0))continue
-    best.set(kind,{label,kind,bonus,extraLoad})
+    best.set(kind,{label,kind,bonus,extraLoad,context})
   }
   return [...best.values()]
 }
 
 // Preview precisely the same move/swap as the live appointment, without editing the round.
 const coversTeam=(slot:Position|null,team:Team)=>slot==='leader'||slot===`part:${team.part}`||slot===`team:${team.id}`
-export function appointmentImpact(world:World,officer:Officer,target:Position){
+export function previewAppointment(world:World,officer:Officer,target:Position){
   const preview={...world,officers:world.officers.map(item=>({...item}))}
   const candidate=preview.officers.find(item=>item.id===officer.id)
-  if(!world.officers.includes(officer)||!candidate||!appoint(preview,candidate,target))return null
-
+  return world.officers.includes(officer)&&candidate&&appoint(preview,candidate,target)?preview:null
+}
+export function appointmentImpact(world:World,officer:Officer,target:Position){
+  const preview=previewAppointment(world,officer,target)
+  if(!preview)return null
   return world.teams.filter(team=>coversTeam(officer.position,team)||coversTeam(target,team)).flatMap(team=>{
     const job=teamJob(world,team)
-    return samples.filter(duty=>matchDuty(job,duty.context)).flatMap<{team:Team;label:string;before:number;after:number;delta:number;unit:'load'|'speed'}>(({label,context})=>{
+    return samples.filter(duty=>matchDuty(job,duty.context)).flatMap<{team:Team;label:string;before:number;after:number;delta:number;unit:'load'|'speed';context:WorkContext}>(({label,context})=>{
       const before=efficiency(world,team.id,context),after=efficiency(preview,team.id,context)
       if(context.kind==='haul'){
         const previous=haulCapacity(world,before),next=haulCapacity(preview,after)
-        return previous===next?[]:[{team,label,before:previous,after:next,delta:next/previous-1,unit:'load' as const}]
+        return previous===next?[]:[{team,label,context,before:previous,after:next,delta:next/previous-1,unit:'load' as const}]
       }
-      return Math.abs(after-before)<.0005?[]:[{team,label,before,after,delta:after/before-1,unit:'speed' as const}]
+      return Math.abs(after-before)<.0005?[]:[{team,label,context,before,after,delta:after/before-1,unit:'speed' as const}]
     })
   }).sort((a,b)=>Math.abs(b.delta)-Math.abs(a.delta))
 }
