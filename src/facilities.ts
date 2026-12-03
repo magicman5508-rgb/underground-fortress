@@ -17,7 +17,7 @@ export const queueLimit=25
 export const stoneRecipeType=4,soilPerStone=8
 export type ForgeOrder={type:number;count:number;id?:number;pending?:number;pickaxe?:Pickaxe}
 export type ForgeCargo={order:number;type:number;count:number}
-export type Forge={kind?:number;anchor:number;progress:number;queue:ForgeOrder[];work:number}
+export type Forge={kind?:number;anchor:number;progress:number;upgrading?:true;queue:ForgeOrder[];work:number}
 
 export const forgeSize=(forge:Forge)=>forgeSizes[forge.kind??0]??forgeSizes[0]
 
@@ -42,13 +42,35 @@ export function surfaceChoices(width:number){
     .sort((a,b)=>Math.abs(xAt(a)-xAt(origin))-Math.abs(xAt(b)-xAt(origin))||a-b)
 }
 
-export function surfaceFits(world:World,anchor:number,width:number){
-  const cells=surfaceCells(anchor,width)
-  if(!cells.length)return false
+function surfaceObstacles(world:World){
   const reserved=new Set([depot-1,depot,depot+1,origin-1,origin,origin+1])
   for(const housing of world.housing){
     if(housing.surface)for(const cell of surfaceCells(housing.anchor,housingTypes[housing.kind].width))reserved.add(cell)
   }
+  return reserved
+}
+export const forgeLotWidth=forgeSizes[forgeSizes.length-1].width
+export function forgeLot(world:World,obstacles=surfaceObstacles(world)){
+  if(world.rulesVersion!==2)return undefined
+  const preferred=world.forge?.anchor??depot+2
+  const fits=(anchor:number)=>{
+    const cells=surfaceCells(anchor,forgeLotWidth)
+    return cells.length>0&&cells.every(cell=>!obstacles.has(cell))
+  }
+  if(fits(preferred))return preferred
+  // A pre-reservation save may already have lodging next door. Find the
+  // nearest clear lot without moving either building until an upgrade starts.
+  for(let distance=1;distance<columns;distance++){
+    if(xAt(preferred)-distance>=1&&fits(preferred-distance))return preferred-distance
+    if(xAt(preferred)+distance<columns&&fits(preferred+distance))return preferred+distance
+  }
+}
+export function surfaceFits(world:World,anchor:number,width:number){
+  const cells=surfaceCells(anchor,width)
+  if(!cells.length)return false
+  const reserved=surfaceObstacles(world)
+  const lot=forgeLot(world,reserved)
+  if(lot!==undefined)for(const cell of surfaceCells(lot,forgeLotWidth))reserved.add(cell)
   if(world.forge)for(const cell of surfaceCells(world.forge.anchor,forgeSize(world.forge).width))reserved.add(cell)
   return cells.every(cell=>!reserved.has(cell))
 }
@@ -94,18 +116,46 @@ export function supplyWorkers(world:World){
   return world.workers.filter(worker=>worker.team!==null&&teamIds.has(worker.team))
 }
 export function availableForgePlots(world:World,kind=0){
-  const type=forgeSizes[kind]
-  return type?surfaceChoices(type.width).filter(anchor=>surfaceFits(world,anchor,type.width)):[]
+  if(!forgeSizes[kind]||world.forge)return []
+  if(world.rulesVersion!==2)return surfaceChoices(forgeSizes[kind].width).filter(anchor=>surfaceFits(world,anchor,forgeSizes[kind].width))
+  const lot=forgeLot(world)
+  return lot===undefined?[]:[lot]
 }
 
 export function buildForge(world:World,anchor:number,kind=0){
-  const type=forgeSizes[kind]
-  if(world.over||world.rulesVersion!==2||world.forge||!type||!surfaceFits(world,anchor,type.width)
+  const type=forgeSizes[kind],lot=forgeLot(world)
+  if(world.over||world.rulesVersion!==2||world.forge||!type||lot===undefined||anchor!==lot
     ||world.stock[soilResource]<type.cost.soil||world.stock[4]<type.cost.stone)return false
   world.stock[soilResource]-=type.cost.soil
   world.stock[4]-=type.cost.stone
   world.forge={...(kind?{kind}:{}),anchor,progress:0,queue:[],work:0}
   return true
+}
+
+export function forgeUpgrade(world:World){
+  const forge=world.forge
+  if(!forge)return undefined
+  const kind=(forge.kind??0)+1,next=forgeSizes[kind]
+  if(!next)return undefined
+  const old=forgeSize(forge),anchor=forgeLot(world)
+  const cost={soil:next.cost.soil-old.cost.soil,stone:next.cost.stone-old.cost.stone}
+  return {kind,next,anchor,cost,relocates:anchor!==undefined&&anchor!==forge.anchor}
+}
+export function upgradeForge(world:World){
+  const forge=world.forge,upgrade=forgeUpgrade(world)
+  if(world.over||!forge||!forgeReady(forge)||!upgrade||upgrade.anchor===undefined
+    ||world.stock[soilResource]<upgrade.cost.soil||world.stock[4]<upgrade.cost.stone)return false
+  world.stock[soilResource]-=upgrade.cost.soil
+  world.stock[4]-=upgrade.cost.stone
+  forge.progress=forgeSize(forge).seconds
+  forge.kind=upgrade.kind
+  forge.anchor=upgrade.anchor
+  forge.upgrading=true
+  return true
+}
+export function forgeConstructionWork(forge:Forge){
+  const baseline=forge.upgrading?forgeSizes[(forge.kind??0)-1]?.seconds??0:0
+  return {progress:forge.progress-baseline,seconds:forgeSize(forge).seconds-baseline}
 }
 
 export function queueSmelting(world:World,type:number,count:number){

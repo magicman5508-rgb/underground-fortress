@@ -66,7 +66,20 @@
 .org-chart-team-toggle .org-slot{grid-column:1/-1}
 .org-chart-team-toggle[aria-expanded=true]{background:#333e53;border-color:var(--org-accent)}
 .org-chart-branch .org-team-staff{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px;margin-top:2px}
-.org-chart-branch .org-team-info{grid-column:1/-1;text-align:center;font-size:12px;color:var(--org-accent)}
+.org-team-staff>.org-staff-icons{
+  grid-column:1/-1;justify-content:center;min-height:23px;color:var(--org-accent)
+}
+.org-staff-icons,.org-staff-people{display:flex;align-items:center;min-width:0}
+.org-staff-people{justify-content:center;flex-wrap:wrap;gap:1px 2px}
+.org-staff-reserve{align-items:center}
+.org-stat>.org-staff-icons{color:#ffdda4}
+.org-staff-person{display:block;width:13px;height:16px;flex:none;fill:currentColor}
+.org-staff-extra{margin-inline-start:2px;font-size:11px;font-weight:800;white-space:nowrap;font-variant-numeric:tabular-nums}
+.org-staff-icons.org-staff-empty{color:#aab6c7}
+.org-staff-empty .org-staff-person{fill:none;stroke:currentColor;stroke-width:1.1}
+.org-chart .org-slot-empty{grid-template-columns:auto;justify-content:center}
+.org-chart-leader .org-slot-empty{min-width:0;padding:0}
+.org-chart-leader-label{font-size:12px;color:var(--org-text)}
 .org-chart-branch .org-team-staff button{
   width:100%;min-width:44px;min-height:44px;background:#303b4e;border-color:#53627b
 }

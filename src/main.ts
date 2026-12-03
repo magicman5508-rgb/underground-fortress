@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import {buildHousing,canAffordHousing,housingBuildCost,ensureForgeSupplyOrganization,ensureSmeltingOrganization,housingFits,housingSurfacePlots,housingTypes,teamSize} from './organization.ts'
+import {buildHousing,canAffordHousing,housingBuildCost,housingCapacity,ensureForgeSupplyOrganization,ensureSmeltingOrganization,housingFits,housingSurfacePlots,housingTypes,teamSize} from './organization.ts'
 import Phaser from 'phaser'
 import {idleActivity,teamActivity,waitingTeamsFirst} from './team-activity.ts'
 import {MineMap} from './map.ts'
@@ -7,7 +7,7 @@ import {addBoreOrder,assignMineOrder,addTunnel,cancelOrder,isDigOrder,setOrderPa
 import {options,rarities} from './recruit.ts'
 import {acknowledgeTributePopup,autoWorkerTools,buildAltar,craft,currentDay,hasRelic,ingotNames,legacyKey,materials,payTribute,relics,resurrect,setRelic,smelt,snapshot,roundDayLength,showTributePopup,timeRemaining,tributeReport,tributeRequirementText,tributeWarning,type Legacy,type TributeReport} from './expedition.ts'
 import {soilResource as buildingSoilResource} from './world.ts'
-import {surfaceFits,availableForgePlots,buildForge,forgeLoad,forgeOutputFull,queueStone,soilPerStone,stoneRecipeAvailability,forgeReady,forgeSize,forgeSizes,forgeSupplyCounts,queueLimit,requiresForgeCrew,smeltingWorkers,supplyWorkers} from './facilities.ts'
+import {availableForgePlots,buildForge,forgeConstructionWork,forgeUpgrade,upgradeForge,forgeLoad,forgeOutputFull,queueStone,soilPerStone,stoneRecipeAvailability,forgeReady,forgeSize,forgeSizes,forgeSupplyCounts,queueLimit,requiresForgeCrew,smeltingWorkers,supplyWorkers} from './facilities.ts'
 import {backupKey,readBackup,readGame,writeRound} from './save.ts'
 import {management,pickDetail,pickTitle} from './management.ts'
 import './style.css'
@@ -273,7 +273,7 @@ function construction(){
   const grid=make('div',undefined,'building-card-grid')
   const categories:[BuildingPicture,string,()=>void][]=[
     ['housing','숙소',housingConstruction],
-    ['forge','제련소',()=>world.rulesVersion===2&&!world.forge?forgeConstruction():forge()],
+    ['forge','제련소',()=>world.rulesVersion===2?forgeConstruction():forge()],
     ['warehouse','창고',warehouseConstruction],
   ]
   for(const [kind,name,open] of categories){
@@ -288,7 +288,7 @@ function housingConstruction(){
   constructionActions({text:'숙소 관리',open:()=>manage.housing()})
   let plots:number[]=[],key=''
   const isAvailable=(i:number)=>{
-    const signature=world.housing.map(h=>h.id+'='+Number(h.progress>=housingTypes[h.kind].seconds)).join(',')+'|'+(world.forge?.anchor??'')
+    const signature=world.housing.map(h=>h.id+'='+Number(h.progress>=housingTypes[h.kind].seconds)).join(',')+'|'+(world.forge?.anchor??'')+':'+(world.forge?.kind??'')
     if(signature!==key){
       key=signature
       plots=housingTypes.map((_,kind)=>housingSurfacePlots(world,kind).length)
@@ -322,13 +322,38 @@ function forgeBuildChoice(returnTo:()=>void){
   })))
 }
 function forgeConstruction(){
-  if(world.rulesVersion!==2||world.forge){forge();return}
-  show('제련소 건설')
+  if(world.rulesVersion!==2){forge();return}
+  const facility=world.forge
+  if(facility&&!forgeReady(facility)){forge();return}
+  show(facility?'제련소 업그레이드':'제련소 건설')
   constructionActions({text:'제련 재고',open:forge})
-  const cards=forgeBuildChoice(forgeConstruction)
+  if(!facility){
+    const cards=forgeBuildChoice(forgeConstruction)
+    body.append(cards.grid)
+    watchBuildCards(cards)
+    return
+  }
+  const plan=forgeUpgrade(world),current=make('div',undefined,'building-card building-current-card')
+  current.append(buildingPicture('forge',facility.kind??0),make('strong',forgeSize(facility).name+' · '+(plan?'현재':'최대')))
+  const cards=buildChoiceGrid('forge',plan?[{
+    name:plan.next.name+'로 확장',tier:plan.kind,
+    cost:soilAndStone(plan.cost.soil,plan.cost.stone),
+    available:()=>forgeUpgrade(world)?.anchor!==undefined&&forgeReady(facility),
+    open:()=>{
+      const next=forgeUpgrade(world)
+      if(next?.relocates&&!confirm('옆 건물은 그대로 두고 제련소만 전용 부지로 옮겨 확장할까요? 대기열은 유지됩니다.'))return
+      if(upgradeForge(world))commit(forge)
+      else feedback('확장 부지와 자재를 확인하세요.')
+    },
+  }]:[])
+  cards.grid.prepend(current)
   body.append(cards.grid)
+  if(plan?.anchor===undefined&&plan)body.append(make('p','4칸이 연속으로 비어 있는 지상 부지가 없어요.'))
+  else if(plan?.relocates)body.append(make('p','제련소만 가까운 전용 부지로 옮겨요. 숙소와 생산 대기열은 그대로예요.'))
+  else if(plan)body.append(make('small','전용 부지에서 확장 · 공사 중 생산 일시정지'))
   watchBuildCards(cards)
 }
+
 function warehouseConstruction(){
   show('창고 증축')
   constructionActions({text:'재고 보기',open:market})
@@ -377,7 +402,10 @@ function startBuildingPlacement(plan:Omit<Placement,'selected'>){
   el('forge-placement').setAttribute('aria-label',plan.name+' 부지 선택')
   el('app').classList.add('placing-forge')
   el('forge-placement').hidden=false
-  scene.previewBuilding(plan.plots,undefined,plan.width,plan.height,plan.isForge,true)
+  if(plan.isForge&&plan.plots.length===1){
+    el('forge-place-heading').textContent=plan.name+' · 4칸 전용 부지'
+    selectBuildingPlot(plan.plots[0],true)
+  }else scene.previewBuilding(plan.plots,undefined,plan.width,plan.height,plan.isForge,true)
   refreshBuildingPlacement()
   el('forge-place-status').focus({preventScroll:true})
 }
@@ -387,7 +415,7 @@ function startForgePlacement(kind:number,returnTo=forge){
   startBuildingPlacement({
     name:type.name,width:type.width,height:type.height,isForge:true,plots:availableForgePlots(world,kind),returnTo,
     affordable:()=>world.stock[buildingSoilResource]>=type.cost.soil&&world.stock[4]>=type.cost.stone,
-    valid:anchor=>!world.forge&&surfaceFits(world,anchor,type.width),build:anchor=>buildForge(world,anchor,kind),
+    valid:anchor=>availableForgePlots(world,kind).includes(anchor),build:anchor=>buildForge(world,anchor,kind),
   })
 }
 function startHousingPlacement(kind:number,returnTo=()=>manage.housing()){
@@ -500,13 +528,15 @@ function forge(){
       if(!progress.isConnected||!panel.open)return
       if(forgeReady(facility)){forge();return}
       updateInventory()
-      setText(progress,'건설 '+Math.floor(100*facility.progress/forgeSize(facility).seconds)+'%')
+      const work=forgeConstructionWork(facility)
+      setText(progress,(facility.upgrading?'확장 ':'건설 ')+Math.floor(100*work.progress/work.seconds)+'%')
       setTimeout(refresh,250)
     }
     refresh()
     return
   }
   if(surfaceForge&&facility){
+    if(forgeUpgrade(world))body.append(button('제련소 업그레이드',forgeConstruction))
     const recipe=make('section',undefined,'forge-stock-card forge-stone-card')
     const equation=make('div',undefined,'forge-stone-equation')
     equation.setAttribute('aria-label','흙 '+soilPerStone+'개를 석재 1개로 가공')
@@ -1081,11 +1111,11 @@ function resourceIcon(i:number){
   svg.append(shape)
   return svg
 }
-function resourceGroup(label:string,kind:string){
+function resourceGroup(label:string,kind:string,parent=el('resources')){
   const group=make('div',undefined,'resource-group resource-group-'+kind)
   group.setAttribute('role','group')
   group.setAttribute('aria-label',label)
-  el('resources').append(group)
+  parent.append(group)
   return group
 }
 function resourceBadge(group:HTMLElement,name:string,icon:SVGSVGElement){
@@ -1097,10 +1127,41 @@ function resourceBadge(group:HTMLElement,name:string,icon:SVGSVGElement){
   group.append(item)
   return {item,name,quantity}
 }
+function housingCapacityIcon(){
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
+  svg.setAttribute('viewBox','0 0 18 18')
+  svg.setAttribute('aria-hidden','true')
+  const house=document.createElementNS(svg.namespaceURI,'path')
+  house.setAttribute('d','M1.5 8 9 2l7.5 6M3.5 7v8.5h11V7')
+  house.setAttribute('fill','none')
+  house.setAttribute('stroke','currentColor')
+  house.setAttribute('stroke-width','1.6')
+  house.setAttribute('stroke-linecap','round')
+  house.setAttribute('stroke-linejoin','round')
+  const worker=document.createElementNS(svg.namespaceURI,'path')
+  worker.setAttribute('d','M9 7.5a1.6 1.6 0 1 1 0 3.2 1.6 1.6 0 0 1 0-3.2ZM6 14a3 2.8 0 0 1 6 0Z')
+  worker.setAttribute('fill','currentColor')
+  svg.append(house,worker)
+  return svg
+}
 const rawGroup=resourceGroup('원자재 보유량','raw')
-const ingotGroup=resourceGroup('주괴 보유량','ingots')
+const stockSummary=make('div',undefined,'resource-stock-summary')
+el('resources').append(stockSummary)
+const ingotGroup=resourceGroup('주괴 보유량','ingots',stockSummary)
 const badges=resources.map((name,i)=>resourceBadge(rawGroup,name,resourceIcon(i)))
 const ingotBadges=ingotNames.map((name,i)=>resourceBadge(ingotGroup,name,ingotIcon(i)))
+const housingBadge=resourceBadge(stockSummary,'인부 / 숙소 정원',housingCapacityIcon())
+housingBadge.item.classList.add('badge-housing')
+function updateHousingBadge(){
+  const workers=world.workers.length,capacity=housingCapacity(world)
+  const text=workers+'/'+capacity
+  if(housingBadge.quantity.textContent===text)return
+  housingBadge.quantity.textContent=text
+  const label='인부 '+workers+'명 / 숙소 정원 '+capacity+'명'
+  housingBadge.item.setAttribute('aria-label',label)
+  housingBadge.item.title=label
+  housingBadge.item.classList.toggle('badge-housing-over',workers>capacity)
+}
 function updateResourceBadges(values:readonly number[],views:ReturnType<typeof resourceBadge>[]){
   for(const [i,{item,name,quantity}] of views.entries()){
     const text=String(values[i]??0)
@@ -1222,6 +1283,7 @@ function hud(){
   refreshWarehouse()
   updateResourceBadges(world.stock,badges)
   updateResourceBadges(world.ingots,ingotBadges)
+  updateHousingBadge()
   const report=tributeReport(world)
   const remaining=timeRemaining(world)
   el('day').textContent=currentDay(world)+'일 차 · 최고 '+formatTime(Math.max(best,Math.floor(world.time)))

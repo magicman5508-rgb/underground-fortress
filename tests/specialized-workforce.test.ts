@@ -1,8 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {addBoreOrder,addMineOrder,addRoom,addTunnel,cellCenter,createCampaignWorld,createWorld,idAt,isDigOrder,setOrderTarget,soilResource,teamsForOrder,terrainFor,tick,type World} from '../src/world.ts'
+import {addBoreOrder,addMineOrder,addRoom,addTunnel,cellCenter,createCampaignWorld,createWorld,idAt,isDigOrder,setOrderTarget,soilResource,surface,teamsForOrder,terrainFor,tick,type World} from '../src/world.ts'
 import {addTeam,buildHousing,changeTeamJob,housingCapacity,housingOccupancy,housingReady,teamSize} from '../src/organization.ts'
-import {availableForgePlots} from '../src/facilities.ts'
 import {balanceOreReserves,oreGround} from '../src/ore-ground.ts'
 import {readGame} from '../src/save.ts'
 
@@ -109,7 +108,7 @@ test('only construction specialists build surface lodging and the first new lodg
   const builders=w.workers.filter(worker=>worker.team===8)
   for(const worker of builders)worker.team=null
   w.stock[soilResource]=20;w.stock[4]=8
-  assert.ok(buildHousing(w,availableForgePlots(w)[0],0))
+  assert.ok(buildHousing(w,idAt(23,surface),0))
   advance(w,40)
   assert.equal(w.housing[0].progress,0)
   for(const worker of builders)worker.team=8
