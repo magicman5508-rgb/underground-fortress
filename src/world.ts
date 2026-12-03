@@ -184,7 +184,7 @@ export function oreAtCell(world:World,terrain:Terrain,id:number){
 export function addMineOrder(world:World,veinId:number,target='all'){
   const vein=world.veins[veinId]
   if(world.over||!vein?.discovered||vein.remaining<=0||world.orders.some(o=>o.kind==='mine'&&o.vein===veinId)
-    ||world.specializedRoles&&!orderTargetAllowed(world,target,'mine',vein.ore))return false
+    ||!orderTargetAllowed(world,target,'mine',vein.ore))return false
   world.orders.push({kind:'mine',id:world.serial++,vein:veinId,target})
   return true
 }
@@ -209,8 +209,9 @@ function orderTargetAllowed(world:World,target:string,kind:Order['kind'],ore?:nu
 export function setOrderTarget(world:World,id:number,target:string){
   const order=world.orders.find(o=>o.id===id)
   if(world.over||!order||order.kind==='bore')return false
-  if(world.specializedRoles?!orderTargetAllowed(world,target,order.kind,order.kind==='mine'?world.veins[order.vein]?.ore:undefined):
-    target!=='all'&&!world.teams.some(team=>'t'+team.id===target))return false
+  if(world.specializedRoles||order.kind==='mine'){
+    if(!orderTargetAllowed(world,target,order.kind,order.kind==='mine'?world.veins[order.vein]?.ore:undefined))return false
+  }else if(target!=='all'&&!world.teams.some(team=>'t'+team.id===target))return false
   order.target=target
   if(!world.specializedRoles)for(const item of world.orders)if(item.kind==='bore'&&item.digId===id)item.target=target
   return true

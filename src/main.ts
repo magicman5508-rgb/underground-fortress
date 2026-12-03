@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import {buildHousing,housingFits,housingTypes} from './organization.ts'
+import {buildHousing,housingFits,housingTypes,teamSize} from './organization.ts'
 import Phaser from 'phaser'
 import {teamActivity} from './team-activity.ts'
 import {MineMap} from './map.ts'
@@ -78,7 +78,7 @@ for(const mode of ['pan','dig','mine'] as const) el(mode==='mine'?'ore-mine':mod
     tool.classList.toggle('active',mode===name)
     tool.setAttribute('aria-pressed',String(mode===name))
   }
-  if(mode==='mine')message('발견한 광맥을 눌러 지속 채굴 명령을 내리세요.')
+  if(mode==='mine')message('발견한 광맥을 누르고 담당 채굴팀을 고르세요.')
   else if(mode==='dig')message('열린 곳에서 시작해 터널을 그리세요.')
 }
 el('plus').onclick=()=>scene.zoom(.24)
@@ -445,7 +445,7 @@ function workOrders(){
       const teamSelect=make('select')
       teamSelect.setAttribute('aria-label','작업 배정 팀')
       teamSelect.add(new Option(world.specializedRoles?(order.kind==='mine'?'모든 적합 채굴팀':'모든 터널굴착팀'):'모든 적합 팀','all'))
-      for(const team of world.specializedRoles?teamsForOrder(world,order.kind,order.kind==='mine'?world.veins[order.vein]?.ore:undefined):world.teams)teamSelect.add(new Option(team.name,'t'+team.id))
+      for(const team of world.specializedRoles||order.kind==='mine'?teamsForOrder(world,order.kind,order.kind==='mine'?world.veins[order.vein]?.ore:undefined):world.teams)teamSelect.add(new Option(team.name,'t'+team.id))
       if(![...teamSelect.options].some(o=>o.value===order.target))teamSelect.add(new Option('개별 기존 명령',order.target))
       teamSelect.value=order.target
       teamSelect.onchange=()=>{if(setOrderTarget(world,order.id,teamSelect.value))commit(workOrders)}
@@ -579,6 +579,7 @@ const badges=resources.map((name,i)=>{
   return item.lastElementChild!
 })
 function selectDeposit(id:number|null){
+  if(selectedDeposit!==id)el<HTMLSelectElement>('deposit-team').value=''
   selectedDeposit=id
   depositInfo()
 }
@@ -597,16 +598,46 @@ function depositInfo(){
     return id!==undefined&&world.cells[id].vein===vein.id
   })
   const ordered=world.orders.find(order=>order.kind==='mine'&&order.vein===vein.id)
-  el('deposit-status').textContent=world.over?'회차 종료':vein.remaining===0?'고갈됨':active?'채굴 중':ordered?.paused?'지속 채굴 일시정지':ordered?'지속 채굴 등록됨':'지속 채굴 가능'
+  const canAssign=!world.over&&vein.remaining>0&&!ordered
+  el('deposit-assignment').hidden=!canAssign
+  const select=el<HTMLSelectElement>('deposit-team')
+  const candidates=canAssign?teamsForOrder(world,'mine',vein.ore).map(team=>({
+    value:'t'+team.id,name:team.name,count:teamSize(world,team.id)
+  })):[]
+  const staffed=candidates.filter(team=>team.count>0)
+  if(canAssign){
+    const signature=JSON.stringify(candidates)
+    if(select.dataset.signature!==signature){
+      const previous=select.value
+      const placeholder=new Option(!candidates.length?'채굴 가능 팀 없음':!staffed.length?'배치된 인부 없음':'팀 선택','')
+      placeholder.disabled=true
+      select.replaceChildren(placeholder,...candidates.map(team=>{
+        const option=new Option(team.name+' · '+team.count+'명',team.value)
+        option.disabled=team.count===0
+        return option
+      }))
+      select.dataset.signature=signature
+      select.value=previous
+    }
+    if(!staffed.some(team=>team.value===select.value))select.value=staffed.length===1?staffed[0].value:''
+    select.disabled=!staffed.length
+  }
+  const assigned=ordered&&(ordered.target==='all'?'모든 적합 채굴팀':world.teams.find(team=>'t'+team.id===ordered.target)?.name)
+  const status=world.over?'회차 종료':vein.remaining===0?'고갈됨':ordered?.paused?'지속 채굴 일시정지':active?'채굴 중':ordered?'지속 채굴 등록됨':
+    !candidates.length?'이 광석을 캘 수 있는 팀이 없어요.':!staffed.length?'조직에서 채굴팀에 인부를 배치하세요.':'지속 채굴 가능'
+  el('deposit-status').textContent=assigned?status+' · '+assigned:status
   const mine=el<HTMLButtonElement>('deposit-mine')
-  mine.disabled=world.over||vein.remaining===0
-  mine.textContent=ordered?'채굴 명령 보기':'광맥 지속 채굴'
+  const updateAction=()=>{mine.disabled=world.over||vein.remaining===0||(!ordered&&!staffed.some(team=>team.value===select.value))}
+  updateAction()
+  select.onchange=updateAction
+  mine.textContent=ordered?'채굴 명령 보기':'채굴 시작'
   mine.onclick=()=>{
     if(ordered){workOrders();return}
-    if(addMineOrder(world,vein.id)){
+    const team=staffed.find(team=>team.value===select.value)
+    if(team&&addMineOrder(world,vein.id,team.value)){
       persist()
       hud()
-      message(oreNames[vein.ore]+' 지속 채굴을 등록했습니다.')
+      message(team.name+'에 '+oreNames[vein.ore]+' 지속 채굴을 배정했습니다.')
     }else depositInfo()
   }
 }

@@ -111,3 +111,46 @@ test('only construction specialists build surface lodging and the first new lodg
   assert.equal(housingCapacity(w),12)
   assert.equal(housingOccupancy(w,w.housing[0].id),0)
 })
+
+test('a sustained order only sends the chosen mining crew and keeps that assignment after saving',()=>{
+  const w=structuredClone(createCampaignWorld(()=>.35))
+  const anchor=idAt(19,8)
+  w.cells.forEach(cell=>cell.vein=null)
+  w.cells[anchor].vein=0
+  w.veins=[{id:0,ore:1,size:1,initial:0,remaining:0,discovered:false,anchor}]
+  w.oreBaseline=[1]
+  balanceOreReserves(w,terrainFor(w))
+  const ironTeam=addTeam(w,1,'iron')!
+  const coalTeam=addTeam(w,1,'coal')!
+  assert.ok(ironTeam&&coalTeam)
+  const miner=w.workers.find(worker=>worker.team===5)!
+  miner.team=ironTeam.id
+  assert.ok(addTunnel(w,tunnel,'t6'))
+  advance(w,100,()=>w.veins[0].discovered)
+  assert.ok(w.veins[0].discovered)
+  assert.deepEqual(teamsForOrder(w,'mine',1).map(team=>team.id),[5,ironTeam.id])
+  assert.equal(addMineOrder(w,0,'t'+coalTeam.id),false)
+  assert.equal(addMineOrder(w,0,'t7'),false)
+  assert.equal(addMineOrder(w,0,'t9999'),false)
+  assert.ok(addMineOrder(w,0,'t'+ironTeam.id))
+  assert.equal(addMineOrder(w,0,'t5'),false)
+  const order=w.orders.find(order=>order.kind==='mine')!
+  assert.equal(setOrderTarget(w,order.id,'t'+coalTeam.id),false)
+  const loaded=readGame({getItem:()=>JSON.stringify(w)}).world!
+  const oldReserve=loaded.veins[0].remaining
+  advance(loaded,65,()=>loaded.veins[0].remaining<oldReserve)
+  assert.ok(loaded.veins[0].remaining<oldReserve)
+  assert.equal(loaded.orders.find(order=>order.kind==='mine')?.target,'t'+ironTeam.id)
+  assert.ok(loaded.workers.find(worker=>worker.id===miner.id)?.status.includes('채굴'))
+  assert.ok(loaded.workers.filter(worker=>worker.team===5).every(worker=>!worker.status.includes('채굴')))
+})
+
+test('older mixed crews can still take new ore assignments, but haul crews cannot',()=>{
+  const w=createWorld(()=>.35,2)
+  const vein=w.veins[0]
+  vein.discovered=true
+  assert.equal(addMineOrder(w,vein.id,'t4'),false)
+  assert.ok(addMineOrder(w,vein.id,'t3'))
+  assert.equal(setOrderTarget(w,w.orders[0].id,'t4'),false)
+  assert.equal(w.orders[0].target,'t3')
+})
