@@ -19,6 +19,7 @@ function fieldStatus(worker:Pick<Worker,'status'|'load'|'forgeCargo'>){
   if(status.includes('공물'))return '공물 운반'
   if(load||status.includes('운반')||status==='하차 완료')return '운반 중'
   if(status.includes('이동'))return '현장 이동'
+  if(status==='수거 예약 대기')return status
   if(status==='수거할 적치물 없음')return '적치물 대기'
   return status.includes('대기')||!status?'작업 대기':status
 }
@@ -48,7 +49,7 @@ export function teamActivity(world:Pick<World,'parts'|'teams'|'workers'>){
 }
 
 const waitingStatuses=new Set([
-  '대기','작업 대기','작업 명령 대기','수거할 적치물 없음','작업면 · 경로 대기',
+  '대기','작업 대기','작업 명령 대기','수거할 적치물 없음','수거 예약 대기','작업면 · 경로 대기',
   '제련 예약 대기','제련소 작업 자리 대기','제련소 건설 대기','제련 보급 대기',
   '제련 자재 도착 대기','창고로 가는 경로 없음','제련소 경로 대기',
 ])

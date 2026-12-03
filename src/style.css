@@ -396,3 +396,21 @@ details>*+*{margin-top:6px}
   #deposit-card:has(#deposit-assignment:not([hidden]))>:not(#deposit-mine,#deposit-assignment){grid-column:1/-1}
   #deposit-card:has(#deposit-assignment:not([hidden])) #deposit-mine{align-self:end;width:auto;margin:0 0 0 5px;padding-inline:8px}
 }
+
+.guild-card-assigned{color:#a9f1d5;background:#235049;border:1px solid #67a794;border-radius:3px;padding:1px 3px;font-size:9px;font-weight:850;white-space:nowrap}
+.workforce-officer.is-appointed{border-left:3px solid #80ceb1;background:linear-gradient(120deg,#284941,#252e37)}
+.workforce-officer.is-appointed[aria-pressed=true]{border-color:#f7dba8;border-left-color:#80ceb1}
+.org-appointment-mode .org-current-position{box-shadow:inset 0 0 0 2px #80ceb1}
+.org-appointment-mode .org-current-position .org-position-note{color:#a9f1d5}
+.officer-recommendation{text-align:left;justify-self:start;min-height:40px;padding:5px 9px;color:#d7eeff;background:#2b4558;border-color:#7d9fb7;font-size:12px}
+.roster-tools{gap:5px}
+.roster-tools select,.roster-tools button,.roster-bulk-tools button{min-height:42px}
+.roster-bulk-tools{display:flex;align-items:center;flex-wrap:wrap;gap:5px;padding:5px;border:1px solid #8d6664;border-radius:7px;background:#322d39}
+.roster-bulk-count{flex:1 1 140px;color:#f2d6c7}
+.roster-bulk-release:not(:disabled){color:#ffe7de;background:#714440;border-color:#cb8e83}
+.roster-bulk-list{grid-template-columns:repeat(auto-fill,minmax(min(100%,165px),1fr))}
+.roster-bulk-list .workforce-officer{padding-right:31px;min-height:50px}
+.roster-bulk-list .workforce-officer:disabled{opacity:.58}
+.officer-bulk-check{position:absolute;right:7px;top:50%;transform:translateY(-50%);width:21px;height:21px;border:1px solid #d2b2a3;border-radius:5px;display:grid;place-items:center}
+.roster-bulk-list [aria-pressed=true] .officer-bulk-check{background:#fad0a0;color:#492627}
+.roster-bulk-list [aria-pressed=true] .officer-bulk-check::before{content:'✓';font-weight:900}

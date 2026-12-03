@@ -3,7 +3,7 @@ import {queuePickaxe,queueSmelting} from './facilities.ts'
 import type {Profile, Perk} from './recruit.ts'
 import {rarities} from './recruit.ts'
 import {resources,soilResource,type World} from './world.ts'
-import {newOfficer,oreJobs,reserveCount,reserveLimit,teamCanDig,teamCanMine,teamJob,type Officer} from './organization.ts'
+import {newOfficer,oreJobs,officerSlots,teamCanDig,teamCanMine,teamJob,type Officer} from './organization.ts'
 
 // This export and the original schedule remain stable for pre-v2 saves.
 export const dayLength=60
@@ -169,7 +169,7 @@ export function buildAltar(world:World){
   return true
 }
 export function resurrect(world:World,legacy:Legacy|null){
-  if(world.over||!world.altar||world.revived||!legacy||spendable(world,2,true)<1||reserveCount(world)>=reserveLimit)return false
+  if(world.over||!world.altar||world.revived||!legacy||spendable(world,2,true)<1||!officerSlots(world))return false
   world.ingots[2]--
   newOfficer(world,legacy.name,structuredClone(legacy.profile),true)
   world.revived=true

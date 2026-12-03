@@ -46,3 +46,18 @@
 
 .forge-queue-cancel{min-height:36px;min-width:44px;padding:3px 6px;font-size:11px;color:#ffd2bd;background:#3f333d;border-color:#9f756d}
 .forge-queue-cancel:not(:disabled):hover{background:#593d44}
+
+.forge-crew{display:grid;gap:5px;padding:6px 8px;border:1px solid #67565b;border-radius:8px;background:#211f2c}
+.forge-crew-header{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.forge-crew-header h3{font-size:14px;color:#ffc3a9}
+.forge-crew-count{font-size:12px;color:#ead9d3;font-variant-numeric:tabular-nums}
+.forge-crew-slots{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,90px),1fr));gap:5px;margin:0;padding:0;list-style:none}
+.forge-crew-slot{display:flex;align-items:center;gap:4px;min-height:36px;min-width:0;padding:2px 4px;border:1px solid #795d66;border-radius:6px;background:#342933}
+.forge-crew-slot[data-state=vacant]{border-style:dashed;border-color:#606071;background:#292836}
+.forge-crew-slot[data-state=working]{border-color:#be7b65;background:#453133}
+.forge-crew-slot svg{width:31px;height:30px;flex-shrink:0}
+.forge-crew-description{display:grid;gap:1px;min-width:0}
+.forge-crew-description strong{font-size:12px;line-height:1.1;color:#fff1da;overflow-wrap:anywhere}
+.forge-crew-description small{font-size:10px;line-height:1.15;color:#e0cabe}
+.forge-crew-slot[data-state=vacant] strong{color:#c4c0cf}
+.forge-crew-slot[data-state=working] small{color:#9de4c2}

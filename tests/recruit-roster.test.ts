@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createCampaignWorld,soilResource} from '../src/world.ts'
 import {earlyTributeTickets,advanceClock,payTribute,timeRemaining} from '../src/expedition.ts'
-import {appoint,drawCards,newOfficer,recruitToRoster,reserveCount,reserveLimit,storePendingCards} from '../src/organization.ts'
+import {appoint,drawCards,newOfficer,recruitToRoster,reserveCount,officerLimit,dismiss,storePendingCards} from '../src/organization.ts'
 import {readGame,saveKey} from '../src/save.ts'
 
 const load=(w:ReturnType<typeof createCampaignWorld>)=>readGame({getItem:key=>key===saveKey?JSON.stringify(w):null}).world!
@@ -54,21 +54,24 @@ test('draws go straight to the reserve with the chosen currency only; old office
   assert.deepEqual(w.ingots,[8,8,8])
   assert.deepEqual(w.cards,[])
 })
-test('reserve capacity refuses oversized batches before charging and allows a new draw after appointment',()=>{
+test('300-person capacity refuses oversized batches; appointment and dismissal are counted correctly',()=>{
   const w=createCampaignWorld()
-  for(let i=0;i<reserveLimit-1;i++)newOfficer(w,'직책자 '+i,structuredClone(w.officers[0].profile))
+  for(let i=0;i<officerLimit-2;i++)newOfficer(w,'직책자 '+i,structuredClone(w.officers[0].profile))
   w.recruitTickets=10
   const serial=w.serial
   assert.equal(recruitToRoster(w,5,'tickets',()=>assert.fail('An invalid draw must not roll')),null)
   assert.equal(w.recruitTickets,10)
   assert.equal(w.serial,serial)
   const [officer]=recruitToRoster(w,1,'tickets')!
-  assert.equal(reserveCount(w),50)
+  assert.equal(reserveCount(w),officerLimit-1)
   assert.equal(recruitToRoster(w,1,'tickets'),null)
   assert.ok(appoint(w,officer,'leader'))
-  assert.equal(reserveCount(w),50,'replacing an officer keeps the displaced officer')
+  assert.equal(reserveCount(w),officerLimit-1,'replacing an officer keeps the displaced officer')
   assert.ok(appoint(w,w.officers.find(o=>o.position===null)!,`part:${w.parts[0].id}`))
+  assert.equal(recruitToRoster(w,1,'tickets'),null)
+  assert.ok(dismiss(w,w.officers.find(o=>o.position===null)!))
   assert.ok(recruitToRoster(w,1,'tickets'))
+  assert.equal(w.officers.length,300)
 })
 test('pending paid draws from old saves can be stored in one step with no second charge',()=>{
   const w=createCampaignWorld()
