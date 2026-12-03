@@ -1,6 +1,6 @@
 import {hasRelic,pickaxeBonus} from './expedition.ts'
 import {recruit,type Profile} from './recruit.ts'
-import {surfaceFits} from './facilities.ts'
+import {surfaceCells,surfaceChoices,surfaceFits} from './facilities.ts'
 import {addWorker,cancelOrder,soilResource,xAt,yAt,idAt,columns,rows,surface,type World,type Worker,type Team,type Part,type Role} from './world.ts'
 
 export const teamLimit=20
@@ -10,13 +10,13 @@ export const equipmentShare=.25
 export const workerCost={stone:1}
 export const batchSizes=[1,5,10] as const
 export type BatchSize=typeof batchSizes[number]
-export type Job='mixed'|'dig'|'mine'|'iron'|'copper'|'gold'|'coal'|'haul'|'build'
-export const jobNames:Record<Job,string>={mixed:'굴착·채굴·시공',dig:'흙 굴착',mine:'광석 채굴',iron:'철광석 채굴',copper:'구리광석 채굴',gold:'금광석 채굴',coal:'석탄 채굴',haul:'운반',build:'시설 건설'}
+export type Job='mixed'|'dig'|'mine'|'iron'|'copper'|'gold'|'coal'|'haul'|'build'|'smelt'
+export const jobNames:Record<Job,string>={mixed:'굴착·채굴·시공',dig:'흙 굴착',mine:'광석 채굴',iron:'철광석 채굴',copper:'구리광석 채굴',gold:'금광석 채굴',coal:'석탄 채굴',haul:'운반',build:'시설 건설',smelt:'광석 제련'}
 export const oreJobs:Partial<Record<Job,number>>={gold:0,iron:1,copper:2,coal:3}
 export type Position='leader'|`part:${number}`|`team:${number}`
 export type Officer={id:number;name:string;profile:Profile;position:Position|null;locked:boolean;pickaxe:number|null;legacy:boolean}
 export type Candidate={id:number;name:string;profile:Profile}
-export type Housing={id:number;anchor:number;kind:number;progress:number;surface?:true}
+export type Housing={id:number;anchor:number;kind:number;progress:number;surface?:true;level?:number}
 export const housingTypes=[
   {name:'소형 숙소',beds:4,width:2,height:1,soil:8,stone:2,iron:0,seconds:25},
   {name:'중형 숙소',beds:8,width:3,height:2,soil:18,stone:5,iron:2,seconds:45},
@@ -90,14 +90,14 @@ export function discardCards(world:World,ids:number[]){
   return count!==world.cards.length
 }
 
-export const jobsFor=(role:string,specialized=false):Job[]=>role==='haul'?['haul']:role==='build'?['build']:role==='dig'?['dig']:specialized?['mine','iron','copper','gold','coal']:['mixed','dig','mine','iron','copper','gold','coal','build']
-export const partPresets:Record<Role,string>={mine:'광산',dig:'터널굴착',haul:'운반',build:'건설'}
+export const jobsFor=(role:string,specialized=false):Job[]=>role==='haul'?['haul']:role==='build'?['build']:role==='smelt'?['smelt']:role==='dig'?['dig']:specialized?['mine','iron','copper','gold','coal']:['mixed','dig','mine','iron','copper','gold','coal','build']
+export const partPresets:Record<Role,string>={mine:'광산',dig:'터널굴착',haul:'운반',build:'건설',smelt:'제련'}
 export const teamPresets:Record<Job,string>={mixed:'종합작업',dig:'터널굴착',mine:'일반채굴',iron:'철광채굴',
-  copper:'구리광채굴',gold:'금광채굴',coal:'석탄채굴',haul:'운반',build:'시설건설'}
+  copper:'구리광채굴',gold:'금광채굴',coal:'석탄채굴',haul:'운반',build:'시설건설',smelt:'제련'}
 export const teamCategories:{label:string;jobs:Job[]}[]=[
   {label:'종합',jobs:['mixed']},{label:'터널',jobs:['dig']},
   {label:'채굴',jobs:['mine','gold','iron','copper','coal']},
-  {label:'운반',jobs:['haul']},{label:'건설',jobs:['build']},
+  {label:'운반',jobs:['haul']},{label:'건설',jobs:['build']},{label:'제련',jobs:['smelt']},
 ]
 function letter(index:number):string{
   return (index<26?'':letter(Math.floor(index/26)-1))+String.fromCharCode(65+index%26)
@@ -127,6 +127,13 @@ export function addTeam(world:World,partId:number,job:Job){
   const team:Team={id:world.serial++,part:partId,name:nextTeamName(world,job),job}
   world.teams.push(team)
   return team
+}
+export function ensureSmeltingOrganization(world:World){
+  if(world.over||world.rulesVersion!==2||world.staffedSmelting)return
+  world.staffedSmelting=true
+  if(world.parts.some(part=>part.role==='smelt'))return
+  const part=addPart(world,'smelt')
+  if(part)addTeam(world,part.id,'smelt')
 }
 export function changeTeamJob(world:World,team:Team,job:Job){
   const part=world.parts.find(p=>p.id===team.part)
@@ -190,9 +197,32 @@ export function housingCells(anchor:number,kind:number){
   if(!type||!Number.isInteger(anchor)||anchor<0||anchor>=columns*rows||xAt(anchor)+type.width>columns||yAt(anchor)+type.height>rows)return []
   return Array.from({length:type.width*type.height},(_,i)=>idAt(xAt(anchor)+i%type.width,yAt(anchor)+Math.floor(i/type.width)))
 }
+// A surface building's anchor remains at ground level for pathfinding and
+// backwards-compatible saves. A placement encodes its base height in the row.
+export const housingPlot=(h:Housing)=>h.anchor-(h.surface?h.level??0:0)*columns
+function roofSupports(housing:Housing[],column:number,width:number,level:number,excluded?:number){
+  return Array.from({length:width},(_,i)=>column+i).every(x=>housing.some(h=>h.id!==excluded&&h.surface&&housingReady(h)
+    &&(h.level??0)+housingTypes[h.kind].height===level&&x>=xAt(h.anchor)&&x<xAt(h.anchor)+housingTypes[h.kind].width))
+}
+export function housingSurfacePlots(world:World,kind:number){
+  const type=housingTypes[kind]
+  return type?surfaceChoices(type.width).flatMap(anchor=>
+    Array.from({length:surface+2-type.height},(_,level)=>anchor-level*columns).filter(plot=>housingFits(world,plot,kind))):[]
+}
 export function housingFits(world:World,anchor:number,kind:number){
   const type=housingTypes[kind]
-  if(yAt(anchor)===surface)return !!type&&surfaceFits(world,anchor,type.width)
+  if(!type||!Number.isSafeInteger(anchor))return false
+  const level=surface-yAt(anchor),column=xAt(anchor)
+  if(level===0)return surfaceFits(world,anchor,type.width)
+  if(level>0){
+    if(level+type.height>surface+1||!surfaceCells(idAt(column,surface),type.width).length
+      ||!roofSupports(world.housing,column,type.width,level))return false
+    return world.housing.every(h=>{
+      if(!h.surface)return true
+      const base=h.level??0,x=xAt(h.anchor),shape=housingTypes[h.kind]
+      return column+type.width<=x||x+shape.width<=column||level+type.height<=base||base+shape.height<=level
+    })
+  }
   if(world.rulesVersion===2)return false
   const cells=housingCells(anchor,kind)
   if(!cells.length||cells.some(id=>!world.cells[id]?.room))return false
@@ -205,11 +235,17 @@ export function buildHousing(world:World,anchor:number,kind:number){
   world.stock[soilResource]-=type.soil
   world.stock[4]-=type.stone
   world.ingots[1]-=type.iron
-  world.housing.push({id:world.serial++,anchor,kind,progress:0,...(yAt(anchor)===surface?{surface:true as const}:{})})
+  const level=surface-yAt(anchor)
+  world.housing.push({id:world.serial++,anchor:level>0?idAt(xAt(anchor),surface):anchor,kind,progress:0,
+    ...(level>=0?{surface:true as const}:{}),...(level>0?{level}:{})})
   return true
 }
+export function canRemoveHousing(world:World,id:number){
+  return !world.over&&world.housing.some(h=>h.id===id)&&world.housing.every(h=>!h.surface||!h.level||h.id===id
+    ||roofSupports(world.housing,xAt(h.anchor),housingTypes[h.kind].width,h.level,id))
+}
 export function removeHousing(world:World,id:number){
-  if(world.over||!world.housing.some(h=>h.id===id))return false
+  if(!canRemoveHousing(world,id))return false
   world.housing=world.housing.filter(h=>h.id!==id)
   return true
 }
@@ -234,10 +270,10 @@ export function crowdFactor(rank:number){
 export const positionWeight=(position:Position|null)=>position==='leader'?.1:position?.startsWith('part:')?.3:position?.startsWith('team:')?.5:0
 
 export type WorkContext={
-  kind:'move'|'dig'|'mine'|'haul'|'build';ore?:number;depth?:number
+  kind:'move'|'dig'|'mine'|'haul'|'build'|'smelt';ore?:number;depth?:number
   direction?:'horizontal'|'slope'|'vertical';loaded?:boolean
 }
-const active=new Set([0,1,2,3,4,5,6,7,8,9,10,11,12,16,17,18,19,20,21,22,23,24,25,26,27,28,31,33,56,57,58,59,60])
+const active=new Set([0,1,2,3,4,5,6,7,8,9,10,11,12,16,17,18,19,20,21,22,23,24,25,26,27,28,31,33,54,56,57,58,59,60])
 export const optionActive=(id:number)=>active.has(id)
 const activeTraits=new Set(['지하 개척자','운송의 달인','천재 기술자','천재 지휘관','강인한 걸음','능숙한 손놀림','빈틈없는 적재','침착한 지휘'])
 export const traitActive=(name:string)=>activeTraits.has(name)
@@ -247,6 +283,7 @@ function optionIds(context:WorkContext){
   if(kind==='dig')return [depth<10?8:9,direction==='vertical'?12:direction==='slope'?11:10,58,56]
   if(kind==='mine')return [ore>=0&&ore<4?16+ore:-1,20,21,depth>14?22:23,59,56]
   if(kind==='haul')return [ore>=0&&ore<5?24+ore:-1,60,56]
+  if(kind==='smelt')return [54,56]
   return [33,56]
 }
 export function profileEffect(profile:Profile,context:WorkContext){
@@ -255,7 +292,7 @@ export function profileEffect(profile:Profile,context:WorkContext){
   for(const trait of profile.traits){
     if(trait==='지하 개척자'&&(kind==='dig'||kind==='mine'))effect+=.2
     if(trait==='운송의 달인'&&kind==='haul')effect+=.3
-    if(trait==='천재 기술자'&&kind==='build')effect+=.2
+    if(trait==='천재 기술자'&&(kind==='build'||kind==='smelt'))effect+=.2
     if(trait==='천재 지휘관')effect+=.15
     if(trait==='강인한 걸음'&&kind==='move')effect+=.12
     if(trait==='능숙한 손놀림'&&(kind==='dig'||kind==='mine'))effect+=.1
@@ -272,7 +309,7 @@ export const samples:{label:string;context:WorkContext}[]=[
   {label:'경사 보행',context:{kind:'move',depth:9,direction:'slope'}},{label:'심층 사다리 등반',context:{kind:'move',depth:19,direction:'vertical'}},
   {label:'경사 굴착',context:{kind:'dig',depth:12,direction:'slope'}},{label:'수직 굴착',context:{kind:'dig',depth:14,direction:'vertical'}},
   ...['금','철','구리','석탄'].map((name,ore)=>({label:'심층 '+name+' 채굴',context:{kind:'mine' as const,ore,depth:18}})),
-  {label:'숙소 건축',context:{kind:'build'}},
+  {label:'숙소 건축',context:{kind:'build'}},{label:'제련',context:{kind:'smelt'}},
 ]
 export function bestDuty(profile:Profile){
   return samples.reduce((best,current)=>profileEffect(profile,current.context)>profileEffect(profile,best.context)?current:best)
@@ -282,7 +319,8 @@ export function matchDuty(job:Job|undefined,context:WorkContext){
   if(context.kind==='move')return true
   if(job==='haul')return context.kind==='haul'
   if(job==='build')return context.kind==='build'
-  if(job==='mixed')return context.kind!=='haul'
+  if(job==='smelt')return context.kind==='smelt'
+  if(job==='mixed')return context.kind!=='haul'&&context.kind!=='smelt'
   if(job==='dig')return context.kind==='dig'
   return context.kind==='mine'&&(oreJobs[job]===undefined||oreJobs[job]===context.ore)
 }

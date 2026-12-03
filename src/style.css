@@ -59,7 +59,10 @@ dialog>.update-notice{margin:8px 12px 0}
   .build-info{margin-top:2px;gap:1px}
 }
 
-#deposit-card #deposit-mine{width:100%;margin-top:6px;padding:4px;font-size:12px}
+#deposit-card #deposit-mine{width:100%;margin-top:6px;padding:4px;font-size:12px;min-height:40px}
+#deposit-card #deposit-assignment{display:grid;gap:3px;margin-top:5px;font-size:12px}
+#deposit-card #deposit-assignment[hidden]{display:none}
+#deposit-team{width:100%;min-width:0;min-height:40px;padding:4px 6px;font-size:12px;text-overflow:ellipsis}
 
 .candidate-grid{display:grid;grid-template-columns:repeat(5,minmax(104px,1fr));gap:6px;overflow-x:auto;padding-bottom:5px}
 .panel-head{z-index:1}
@@ -132,6 +135,7 @@ details>*+*{margin-top:6px}
 }
 .org-role-haul{--org-accent:#9ce1cf}
 .org-role-build{--org-accent:#bfc5ff}
+.org-role-smelt{--org-accent:#ffb4a9}
 .org-part-head{display:flex;align-items:center;gap:10px;justify-content:space-between;padding:8px 10px}
 .org-title{min-width:0;display:grid;gap:1px}
 .org-title h3{font-size:17px;line-height:1.2;overflow-wrap:anywhere}
@@ -156,6 +160,10 @@ details>*+*{margin-top:6px}
 .org-team-manage{display:grid;gap:6px;margin:0;padding:6px 7px 7px;border-top:1px solid var(--org-border)}
 .org-team-actions,.org-settings-actions{display:flex;gap:5px;flex-wrap:wrap}
 .org-team-actions button,.org-settings-actions button{padding-inline:7px;font-size:12px}
+.org-worker-tools{margin:0;padding:0;list-style:none;display:grid;max-height:9rem;overflow:auto;border:1px solid var(--org-border);border-radius:6px;background:var(--org-surface)}
+.org-worker-tools li{display:grid;grid-template-columns:minmax(60px,auto) minmax(0,1fr);align-items:baseline;column-gap:9px;padding:5px 7px;font-size:12px;overflow-wrap:anywhere}
+.org-worker-tools li+li{border-top:1px solid var(--org-border)}
+.org-worker-tools small{grid-column:2;font-size:11px}
 .org-danger{color:#ffc7b5}
 .org-part-actions{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:5px;padding:0 7px 7px;align-items:start}
 .org-part-actions>button{color:var(--org-accent);background:#293340;border-color:#606d81}
@@ -344,3 +352,11 @@ details>*+*{margin-top:6px}
 .field-team-title b{color:var(--org-accent,#ffe3ba);overflow-wrap:anywhere}
 .field-team-title span{white-space:nowrap;font-size:10px}
 .field-team-status{font-size:10px;line-height:1.2;overflow-wrap:anywhere}
+
+@media(max-height:410px){
+  #deposit-card:not([hidden]):has(#deposit-assignment:not([hidden])){
+    display:grid;grid-template-columns:minmax(0,1fr) auto;width:min(250px,46vw)
+  }
+  #deposit-card:has(#deposit-assignment:not([hidden]))>:not(#deposit-mine,#deposit-assignment){grid-column:1/-1}
+  #deposit-card:has(#deposit-assignment:not([hidden])) #deposit-mine{align-self:end;width:auto;margin:0 0 0 5px;padding-inline:8px}
+}
