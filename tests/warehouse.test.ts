@@ -2,14 +2,19 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {cellCenter,createCampaignWorld,depot,soilResource,storageCaps,terrainFor,tick} from '../src/world.ts'
 import {readBackup,readGame,saveKey,backupKey,writeRound} from '../src/save.ts'
-import {stockLimit,upgradeWarehouse,warehouseCapacity,warehouseLevel,warehouseTarget,warehouseTotal,warehouseUpgradeCost} from '../src/warehouse.ts'
+import {stockLimit,stockPercent,upgradeWarehouse,warehouseCapacity,warehouseLevel,warehouseTarget,warehouseTotal,warehouseUpgradeCost} from '../src/warehouse.ts'
 
 test('warehouse upgrades consume their cost only once, add usable floors, and stop at the fourth',()=>{
   const w=createCampaignWorld(()=>.35)
   assert.equal(warehouseLevel(w),1)
   assert.deepEqual(warehouseCapacity(w),storageCaps)
   assert.equal(warehouseTotal(w),stockLimit)
-  assert.equal(warehouseTarget(110),83)
+  assert.deepEqual(storageCaps,[24,53,45,48,15,11,165])
+  assert.equal(stockLimit,361)
+  assert.equal(warehouseTarget(165),124)
+  assert.equal(stockPercent(0,165),0)
+  assert.equal(stockPercent(124,165),75)
+  assert.equal(stockPercent(165,165),100)
   assert.equal(upgradeWarehouse(w),false)
   assert.equal(w.warehouseLevel,undefined)
   for(const [i,cost] of [{soil:18,stone:4},{soil:28,stone:7},{soil:40,stone:10}].entries()){
@@ -22,7 +27,7 @@ test('warehouse upgrades consume their cost only once, add usable floors, and st
     assert.equal(w.stock[soilResource],0)
     assert.equal(w.stock[4],0)
     assert.equal(w.stock[1],12)
-    assert.equal(warehouseCapacity(w)[soilResource],110*(1+.5*(i+1)))
+    assert.equal(warehouseCapacity(w)[soilResource],Math.floor(165*(1+.5*(i+1))))
   }
   assert.equal(warehouseUpgradeCost(w),undefined)
   w.stock[soilResource]=150
@@ -76,4 +81,17 @@ test('haulers stop at the base resource cap, collect after expansion, and retain
   tick(w,.05)
   assert.equal(w.stock[soilResource],warehouseCapacity(w)[soilResource])
   assert.equal(cell.pile[soilResource],11)
+})
+
+test('a saved warehouse filled to the former limits gains space while retaining its inventory and floor',()=>{
+  const formerCaps=[16,35,30,32,10,7,110]
+  for(const level of [1,2,3,4]){
+    const old=createCampaignWorld(()=>.35)
+    old.warehouseLevel=level
+    old.stock=formerCaps.map(cap=>Math.floor(cap*(1+.5*(level-1))))
+    const w=readGame({getItem:()=>JSON.stringify(old)}).world!
+    assert.equal(warehouseLevel(w),level)
+    assert.deepEqual(w.stock,old.stock)
+    assert.ok(warehouseCapacity(w).every((cap,i)=>cap>w.stock[i]))
+  }
 })

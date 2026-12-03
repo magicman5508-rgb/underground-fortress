@@ -1,20 +1,22 @@
 /// <reference types="vite/client" />
-import {buildHousing,ensureSmeltingOrganization,housingFits,housingSurfacePlots,housingTypes,teamSize} from './organization.ts'
+import {buildHousing,ensureForgeSupplyOrganization,ensureSmeltingOrganization,housingFits,housingSurfacePlots,housingTypes,teamSize} from './organization.ts'
 import Phaser from 'phaser'
-import {teamActivity} from './team-activity.ts'
+import {idleActivity,teamActivity} from './team-activity.ts'
 import {MineMap} from './map.ts'
 import {addBoreOrder,addMineOrder,addTunnel,cancelOrder,isDigOrder,setOrderPaused,setOrderTarget,columns,rows,createCampaignWorld,miningSite,tunnelAllowed,resources,takeOreDiscoveries,teamsForOrder,tick,xAt,yAt,surface,type World} from './world.ts'
 import {options,rarities} from './recruit.ts'
 import {acknowledgeTributePopup,autoWorkerTools,buildAltar,craft,currentDay,hasRelic,ingotNames,legacyKey,materials,payTribute,relics,resurrect,setRelic,smelt,snapshot,roundDayLength,showTributePopup,timeRemaining,tributeReport,tributeRequirementText,tributeWarning,type Legacy,type TributeReport} from './expedition.ts'
 import {soilResource as buildingSoilResource} from './world.ts'
-import {surfaceFits,availableForgePlots,buildForge,forgeLoad,forgeReady,forgeSize,forgeSizes,ingotSeconds,queueLimit,requiresForgeCrew,smeltingWorkers} from './facilities.ts'
+import {surfaceFits,availableForgePlots,buildForge,forgeLoad,forgeReady,forgeSize,forgeSizes,forgeSupplyCounts,ingotSeconds,queueLimit,requiresForgeCrew,smeltingWorkers,supplyWorkers} from './facilities.ts'
 import {backupKey,readBackup,readGame,writeRound} from './save.ts'
 import {management,pickDetail,pickTitle} from './management.ts'
 import './style.css'
 import './ore-discovery.css'
 import './tribute.css'
 import './warehouse.css'
-import {upgradeWarehouse,warehouseCapacity,warehouseLevel,warehouseMaxLevel,warehouseTarget,warehouseTotal,warehouseUpgradeCost} from './warehouse.ts'
+import {forgeQueueView} from './forge-queue.ts'
+import './forge-queue.css'
+import {stockPercent,upgradeWarehouse,warehouseCapacity,warehouseLevel,warehouseMaxLevel,warehouseTarget,warehouseTotal,warehouseUpgradeCost} from './warehouse.ts'
 
 const el=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T
 const bestKey='underground-fortress-best-v2'
@@ -25,6 +27,7 @@ function stored<T>(id:string):T|null{
 const startup=readGame(localStorage)
 let world=startup.world??createCampaignWorld()
 ensureSmeltingOrganization(world)
+ensureForgeSupplyOrganization(world)
 let legacy=stored<Legacy>(legacyKey)
 let best=stored<number>(bestKey)??0
 function remember(entry:Legacy){
@@ -141,14 +144,17 @@ function market(){
   }))
   summary.append(headline,make('small','적정선은 자원별 한도의 75%입니다. 선을 지나면 곧 창고가 찰 수 있어요.'))
   const grid=make('div',undefined,'warehouse-grid')
+  const symbols=['▲','■','●','◉','◢','◆','⠿']
   for(const [i,name] of resources.entries()){
     const row=make('section',undefined,'warehouse-resource warehouse-tone-'+i)
-    row.append(make('strong',name))
+    const label=make('strong',undefined,'warehouse-label')
+    const glyph=make('span',symbols[i],'warehouse-glyph')
+    glyph.setAttribute('aria-hidden','true')
+    label.append(glyph,make('span',name))
     const chart=make('div',undefined,'warehouse-chart')
     chart.setAttribute('aria-hidden','true')
-    for(let layer=0;layer<5;layer++)chart.append(make('span',undefined,'warehouse-crate'))
-    chart.append(make('span',undefined,'warehouse-mark'))
-    row.append(chart,make('b',undefined,'warehouse-count'),make('small',undefined,'warehouse-target'))
+    chart.append(make('span',undefined,'warehouse-fill'),make('span',undefined,'warehouse-mark'))
+    row.append(label,chart,make('b',undefined,'warehouse-count'),make('small',undefined,'warehouse-target'))
     grid.append(row)
   }
   const upgrades=make('div',undefined,'warehouse-upgrade group')
@@ -169,16 +175,15 @@ function refreshWarehouse(){
   summary.dataset.signature=signature
   const caps=warehouseCapacity(world)
   const count=world.stock.reduce((sum,quantity)=>sum+quantity,0)
-  summary.textContent='창고 '+level+'층 · 전체 '+count+' / '+warehouseTotal(world)+'개'
+  const total=warehouseTotal(world)
+  summary.textContent='창고 '+level+'층 · '+count+' / '+total+'개 ('+stockPercent(count,total)+'%)'
   body.querySelectorAll<HTMLElement>('.warehouse-resource').forEach((row,i)=>{
     const value=world.stock[i],cap=caps[i],target=warehouseTarget(cap)
-    const state=value>=cap?'가득 참':value>=target?'적정선 도달':'적정선 미만'
-    row.dataset.load=value>=cap?'full':value>=target?'target':'low'
+    const percent=stockPercent(value,cap),state=value>=cap?'가득 참':value>=target?'적정선 도달':value?'여유':'비어 있음'
+    row.dataset.load=value>=cap?'full':value>=target?'target':value?'low':'empty'
     row.querySelector('.warehouse-count')!.textContent=value+' / '+cap+'개'
-    row.querySelector('.warehouse-target')!.textContent='적정선 '+target+'개 · '+state
-    row.querySelectorAll<HTMLElement>('.warehouse-crate').forEach((crate,layer)=>{
-      crate.style.setProperty('--fill',Math.min(100,Math.max(0,(value/cap*5-layer)*100))+'%')
-    })
+    row.querySelector('.warehouse-target')!.textContent=state+' · '+percent+'%'
+    row.querySelector<HTMLElement>('.warehouse-chart')!.style.setProperty('--fill',percent+'%')
   })
   body.querySelector('.warehouse-ingots')!.textContent='주괴 (별도 보관) · '+world.ingots.map((count,i)=>ingotNames[i]+' '+count+'개').join(' · ')
   const cost=warehouseUpgradeCost(world)
@@ -275,7 +280,7 @@ function forge(){
   const surfaceForge=world.rulesVersion===2
   const facility=world.forge
   if(surfaceForge&&!facility){
-    body.append(make('p','제련소 크기를 고르고 지도에 배치하세요. 일할 인부는 조직의 제련팀에 배치합니다.'))
+    body.append(make('p','제련소를 지은 뒤 조직에서 제련팀과 제련보급팀에 인부를 배치하세요.'))
     for(const [kind,type] of forgeSizes.entries()){
       const room=make('section',undefined,'group')
       const stock=make('small')
@@ -306,20 +311,26 @@ function forge(){
     refresh()
     return
   }
+  const queue=surfaceForge&&facility?forgeQueueView():null
+  if(queue)body.append(queue.section)
+  const notice=make('small',undefined,'forge-queue-notice')
+  notice.setAttribute('role','status')
+  body.append(notice)
   body.append(make('p',(surfaceForge&&facility?forgeSize(facility).name:'기본 제련소')+' · 광석 1개 + 석탄 1개 → 주괴 1개'+(surfaceForge?' · 1인 기준 '+ingotSeconds+'초':'')))
   const coal=make('small')
   body.append(coal)
   const crew=surfaceForge&&facility&&requiresForgeCrew(world)?make('p'):null
-  if(crew)body.append(crew,button('조직에서 인부 배치',manage.org))
-  const queue=surfaceForge&&facility?make('p'):null
-  if(queue)body.append(queue)
+  if(crew)body.append(crew)
+  const supply=surfaceForge&&facility&&world.forgeSupply?make('small'):null
+  if(supply)body.append(supply,make('small','일반 운반팀은 적치물을 창고로, 제련보급팀은 예약한 광석과 석탄을 창고에서 제련소로 나릅니다.'))
+  if(crew||supply)body.append(button('조직에서 인부 배치',manage.org))
   const updates:Array<()=>void>=[]
   for(const [i,name] of ingotNames.entries()){
     const row=make('div',undefined,'perk')
     const process=(count:number)=>{
       if(!smelt(world,i,count)){feedback('창고의 광석·석탄 또는 제련 대기열의 빈자리를 확인하세요.');return}
-      commit(forge)
-      if(surfaceForge)feedback(name+' '+count+'개를 제련 대기열에 넣었습니다.')
+      commit(updateForgeDisplay)
+      if(surfaceForge)notice.textContent=name+' '+count+'개 예약 완료'+(supply?' · 자재 운반 후 제련합니다.':'.')
     }
     const stock=make('span')
     const one=button(surfaceForge?'1개 예약':'1개 제련',()=>process(1))
@@ -334,21 +345,23 @@ function forge(){
     row.append(stock,one,five)
     body.append(row)
   }
-  const refresh=()=>{
-    if(!coal.isConnected||!panel.open)return
-    coal.textContent='보유 석탄 '+world.stock[3]+'개'
+  function updateForgeDisplay(){
+    coal.textContent='창고 '+(supply?'사용 가능 ':'')+'석탄 '+world.stock[3]+'개'
     for(const update of updates)update()
     if(queue&&facility){
-      const active=facility.queue[0]
       const workers=crew?smeltingWorkers(world):[]
-      const onSite=workers.filter(worker=>worker.status==='제련 중'||worker.status==='제련 예약 대기')
+      const onSite=workers.filter(worker=>['제련 중','제련 예약 대기','제련 자재 도착 대기'].includes(worker.status))
       const capacity=forgeSize(facility).crew
       if(crew)crew.textContent='제련소 근무 '+Math.min(capacity,onSite.length)+' / '+capacity+'명 · 제련팀 배치 '+workers.length+'명'
-      const work=' · 대기열 '+forgeLoad(facility)+' / '+queueLimit+'개'
-      queue.textContent=!active?'제련 대기 없음':crew&&!onSite.length?
-        (workers.length?'제련팀 도착 대기':'제련팀에 인부를 배치하세요')+work:
-        '제련 중 · '+ingotNames[active.type]+' '+Math.min(99,Math.floor(100*facility.work/ingotSeconds))+'%'+work
+      const couriers=supply?supplyWorkers(world).length:0
+      const cargo=forgeSupplyCounts(world)
+      if(supply)supply.textContent='제련보급팀 '+couriers+'명 · 창고 대기 '+cargo.waiting+'묶음 · 운반 중 '+cargo.inTransit+'묶음 · 도착 '+cargo.delivered+'묶음'
+      queue.update(facility,{workers:workers.length,onSite:onSite.length,couriers,inTransit:cargo.inTransit,staffed:!!crew,over:world.over})
     }
+  }
+  const refresh=()=>{
+    if(!coal.isConnected||!panel.open)return
+    updateForgeDisplay()
     setTimeout(refresh,300)
   }
   refresh()
@@ -490,6 +503,47 @@ function expedition(){
   }
 }
 const oreNames=['금광맥','철광맥','구리광맥','석탄 광맥','석재','꿈의 광물 광맥']
+function fieldActivity(){
+  show('팀별 현장 작업')
+  const list=make('div',undefined,'field-details')
+  body.append(list)
+  refreshFieldActivity(list)
+}
+el('field-idle').onclick=fieldActivity
+function refreshFieldActivity(list:HTMLElement){
+  const {unassigned}=idleActivity(world)
+  const teams=teamActivity(world)
+  const signature=JSON.stringify([unassigned,teams])
+  if(list.dataset.signature===signature)return
+  list.dataset.signature=signature
+  list.replaceChildren(make('p','미배치 '+unassigned+'명'))
+  for(const {name,role,workers,status} of teams){
+    const row=make('div',undefined,'field-team org-role-'+(role??'idle'))
+    const heading=make('div',undefined,'field-team-title')
+    heading.append(make('b',name),make('span',workers+'명'))
+    row.append(heading,make('span',status,'field-team-status'))
+    list.append(row)
+  }
+  if(!teams.length)list.append(make('small','등록된 팀이 없습니다.'))
+}
+function refreshIdleHud(){
+  const {unassigned,teams}=idleActivity(world)
+  const summary=el('field-idle')
+  const visible=teams.slice(0,2)
+  const signature=JSON.stringify([unassigned,teams.length,visible])
+  if(summary.dataset.signature!==signature){
+    summary.dataset.signature=signature
+    el('field-idle-title').textContent=unassigned?'미배치 '+unassigned+'명':teams.length?'대기 팀 '+teams.length+'곳':'대기 인부 없음'
+    el('field-idle-more').textContent=teams.length>visible.length?'+'+(teams.length-visible.length)+'팀':''
+    el('field-idle-teams').replaceChildren(...visible.map(({name,workers,waiting})=>{
+      const line=make('span',undefined,'idle-hud-team')
+      line.append(make('b',name),make('span',workers===waiting?'작업 없음':'대기 '+waiting+'명'))
+      return line
+    }))
+  }
+  const details=panel.open?body.querySelector<HTMLElement>('.field-details'):null
+  if(details)refreshFieldActivity(details)
+}
 let workSignature=''
 const workState=()=>world.orders.map(o=>[o.id,Boolean(o.paused),isDigOrder(o)&&Boolean(o.waiting),isDigOrder(o)?o.blockedBy?.join(','):''].join('/')).join('|')
 function workOrders(){
@@ -586,6 +640,7 @@ function backupCurrent(){
 function loadRound(round:World){
   world=round
   ensureSmeltingOrganization(world)
+  ensureForgeSupplyOrganization(world)
   clearOreDiscovery()
   manage.reset()
   selectDeposit(null)
@@ -764,24 +819,7 @@ function hud(){
   el('expedition').classList.toggle('danger',warning?.resources.some(item=>item.missing>0)??false)
   const tribute=panel.open?body.querySelector<HTMLElement>('[data-tribute-live]'):null
   if(tribute)refreshExpeditionTribute(tribute,warning)
-  const counts='명령 '+world.orders.length+'건 · 인부 '+world.workers.length+'명'
-  const countNode=el('field-counts')
-  if(countNode.textContent!==counts)countNode.textContent=counts
-  const list=el('field-teams')
-  const teams=teamActivity(world),signature=JSON.stringify(teams)
-  if(list.dataset.signature!==signature){
-    list.dataset.signature=signature
-    const top=list.scrollTop
-    list.replaceChildren(...teams.map(({name,role,workers,status})=>{
-      const row=make('div',undefined,'field-team org-role-'+(role??'idle'))
-      const heading=make('div',undefined,'field-team-title')
-      heading.append(make('b',name),make('span',workers+'명'))
-      row.append(heading,make('span',status,'field-team-status'))
-      return row
-    }))
-    if(!teams.length)list.append(make('span','등록된 팀이 없습니다.'))
-    list.scrollTop=top
-  }
+  refreshIdleHud()
 }
 hud()
 persist()

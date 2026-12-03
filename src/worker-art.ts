@@ -1,10 +1,12 @@
 import type Phaser from 'phaser'
+import {oreColors,type workerToolWork} from './world.ts'
+import type {Point} from './tunnel.ts'
 import type {Part,Role,Team,Worker} from './world.ts'
 
 export type Profession=Role|'idle'
 
 export function professionOf(part:Part|undefined,team:Team|undefined,worker:Worker,mining:boolean):Profession{
-  if(!part)return worker.load?'haul':'idle'
+  if(!part)return (worker.load||worker.forgeCargo)?'haul':'idle'
   if(part.role!=='mine')return part.role
   // Older rounds used one mixed mining/digging/construction part.
   if(mining)return 'mine'
@@ -51,8 +53,7 @@ function drawTool(g:Phaser.GameObjects.Graphics,role:Profession,x:number,y:numbe
   }
 }
 
-export function drawWorker(g:Phaser.GameObjects.Graphics,role:Profession,x:number,y:number,stride:number,
-  facing:number,toolAngle?:number,cargo?:number){
+function drawWorkerBody(g:Phaser.GameObjects.Graphics,role:Profession,x:number,y:number,stride:number,facing:number){
   const {cloth,hat}=uniforms[role]
   g.fillStyle(0x171821,.42).fillEllipse(x,y+1,18,5)
   g.lineStyle(3,outline).lineBetween(x-2,y-6,x-3-stride,y).lineBetween(x+2,y-6,x+3+stride,y)
@@ -81,14 +82,87 @@ export function drawWorker(g:Phaser.GameObjects.Graphics,role:Profession,x:numbe
     g.fillStyle(0x462b37).fillRoundedRect(x-5,y-22,10,7,2)
     g.fillStyle(0xffc482).fillRect(x-3,y-21,6,2)
   }
-  if(role==='mine'||role==='dig'||role==='build'){
-    const idleAngle=facing===1?-.78:-Math.PI+.78
-    drawTool(g,role,x+facing*4,y-12,toolAngle??idleAngle,facing)
+}
+function drawCargo(g:Phaser.GameObjects.Graphics,x:number,y:number,cargo:number){
+  g.fillStyle(0x342634).fillRoundedRect(x-1,y-12,11,10,2)
+  g.fillStyle(cargo).fillRect(x,y-11,9,8)
+  g.lineStyle(1,0x201d2b,.64).lineBetween(x,y-7,x+9,y-7)
+}
+
+export const workerAtlas='fortress-worker-art'
+const atlasOriginY=28
+const atlasWidth=48, atlasHeight=42, atlasColumns=10, artScale=2
+const atlasOrigin={body:atlasOriginY,tool:atlasHeight/2,cargo:atlasOriginY}
+const tools=['mine','dig','build'] as const
+type ToolRole=typeof tools[number]
+const holdsTool=(role:Profession):role is ToolRole=>role==='mine'||role==='dig'||role==='build'
+const professions=Object.keys(uniforms) as Profession[]
+const orientations=[-1,1] as const
+const bodyFrame=(role:Profession,facing:number,stride:number)=>'body/'+role+'/'+facing+'/'+stride
+const toolFrame=(role:Profession,facing:number)=>'tool/'+role+'/'+facing
+const cargoFrame=(type:number)=>'cargo/'+type
+
+export function prepareWorkerArt(scene:Phaser.Scene){
+  if(scene.textures.exists(workerAtlas))return
+  const g=scene.make.graphics({x:0,y:0},false).setScale(artScale)
+  const entries:{name:string;left:number;top:number}[]=[]
+  const add=(name:string,originY:number,draw:(x:number,y:number)=>void)=>{
+    const left=entries.length%atlasColumns*atlasWidth, top=Math.floor(entries.length/atlasColumns)*atlasHeight
+    draw(left+atlasWidth/2,top+originY)
+    entries.push({name,left,top})
   }
+  for(const role of professions)for(const facing of orientations)for(let stride=-4;stride<=4;stride++){
+    add(bodyFrame(role,facing,stride),atlasOriginY,(x,y)=>drawWorkerBody(g,role,x,y,stride,facing))
+  }
+  for(const role of tools)for(const facing of orientations){
+    add(toolFrame(role,facing),atlasHeight/2,(x,y)=>drawTool(g,role,x,y,0,facing))
+  }
+  oreColors.forEach((color,type)=>add(cargoFrame(type),atlasOriginY,(x,y)=>drawCargo(g,x,y,color)))
+  g.generateTexture(workerAtlas,atlasColumns*atlasWidth*artScale,Math.ceil(entries.length/atlasColumns)*atlasHeight*artScale)
+  g.destroy()
+  const texture=scene.textures.get(workerAtlas)
+  for(const {name,left,top} of entries)texture.add(name,0,artScale*left,artScale*top,artScale*atlasWidth,artScale*atlasHeight)
+}
+
+export type WorkerActor=ReturnType<typeof createWorkerActor>
+export function createWorkerActor(scene:Phaser.Scene,layer:Phaser.GameObjects.Container){
+  const image=(mode:keyof typeof atlasOrigin,frame:string)=>scene.make.image({x:0,y:0,key:workerAtlas,frame},false)
+    .setScale(1/artScale).setOrigin(.5,atlasOrigin[mode]/atlasHeight)
+  const body=image('body',bodyFrame('idle',1,0))
+  const tool=image('tool',toolFrame('mine',1))
+  const cargo=image('cargo',cargoFrame(0))
+  const view=scene.make.container({x:0,y:0},false).add([body,tool,cargo])
+  layer.add(view)
+  return {view,body,tool,cargo}
+}
+
+export function workerPose(time:number,worker:Pick<Worker,'at'|'next'|'id'>,at:Point,to:Point,work?:ReturnType<typeof workerToolWork>){
+  const walking=worker.next!==null&&worker.next!==worker.at
+  const active=walking?undefined:work
+  const aim=active?.aim
+  return {
+    stride:walking?Math.sin(time*14+worker.id)*4:0,
+    facing:(aim?.x??to.x)<at.x?-1:1,
+    swing:active?(aim?Math.atan2(aim.y-at.y,aim.x-at.x):-.75)+Math.sin(time*12)*.65:undefined,
+  }
+}
+
+export function updateWorkerActor(actor:WorkerActor,role:Profession,x:number,y:number,stride:number,facing:number,toolAngle?:number,cargo?:number){
+  actor.view.setVisible(true).setPosition(x,y)
+  const bodyName=bodyFrame(role,facing,Math.round(stride))
+  if(actor.body.frame.name!==bodyName)actor.body.setFrame(bodyName)
+  actor.tool.setVisible(holdsTool(role))
+  if(holdsTool(role)){
+    // A carried tool points down; only actual work raises and swings it.
+    const idleAngle=facing===1?.73:Math.PI-.73
+    const toolName=toolFrame(role,facing)
+    if(actor.tool.frame.name!==toolName)actor.tool.setFrame(toolName)
+    actor.tool.setPosition(facing*4,toolAngle===undefined?-14:-12).setRotation(toolAngle??idleAngle)
+  }
+  actor.cargo.setVisible(cargo!==undefined)
   if(cargo!==undefined){
-    const crateX=facing===1?x+5:x-13
-    g.fillStyle(0x342634).fillRoundedRect(crateX-1,y-12,11,10,2)
-    g.fillStyle(cargo).fillRect(crateX,y-11,9,8)
-    g.lineStyle(1,0x201d2b,.64).lineBetween(crateX,y-7,crateX+9,y-7)
+    const cargoName=cargoFrame(cargo)
+    if(actor.cargo.frame.name!==cargoName)actor.cargo.setFrame(cargoName)
+    actor.cargo.setX(facing===1?5:-13)
   }
 }

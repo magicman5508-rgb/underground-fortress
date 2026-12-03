@@ -12,7 +12,9 @@ export const forgeBuildSeconds=forgeSizes[0].seconds
 export const forgeCost=forgeSizes[0].cost
 export const ingotSeconds=15
 export const queueLimit=25
-export type Forge={kind?:number;anchor:number;progress:number;queue:{type:number;count:number}[];work:number}
+export type ForgeOrder={type:number;count:number;id?:number;pending?:number}
+export type ForgeCargo={order:number;type:number;count:number}
+export type Forge={kind?:number;anchor:number;progress:number;queue:ForgeOrder[];work:number}
 
 export const forgeSize=(forge:Forge)=>forgeSizes[forge.kind??0]??forgeSizes[0]
 
@@ -50,6 +52,19 @@ export function surfaceFits(world:World,anchor:number,width:number){
 
 export const forgeReady=(forge:Forge)=>forge.progress>=forgeSize(forge).seconds
 export const forgeLoad=(forge:Forge)=>forge.queue.reduce((total,order)=>total+order.count,0)
+export const forgeOrderReady=(order:ForgeOrder)=>order.count>(order.pending??0)
+
+export function forgeSupplyCounts(world:World){
+  const forge=world.forge
+  const pending=forge?.queue.reduce((total,order)=>total+(order.pending??0),0)??0
+  const inTransit=world.workers.reduce((total,worker)=>total+(worker.forgeCargo?.count??0),0)
+  return {waiting:Math.max(0,pending-inTransit),inTransit,delivered:forge?forgeLoad(forge)-pending:0}
+}
+
+export function supplyWorkers(world:World){
+  const teamIds=new Set(world.teams.filter(team=>teamJob(world,team)==='forgeSupply').map(team=>team.id))
+  return world.workers.filter(worker=>worker.team!==null&&teamIds.has(worker.team))
+}
 export function availableForgePlots(world:World,kind=0){
   const type=forgeSizes[kind]
   return type?surfaceChoices(type.width).filter(anchor=>surfaceFits(world,anchor,type.width)):[]
@@ -72,20 +87,25 @@ export function queueSmelting(world:World,type:number,count:number){
   world.stock[type]-=count
   world.stock[3]-=count
   const previous=forge.queue.at(-1)
-  if(previous?.type===type)previous.count+=count
+  if(world.forgeSupply){
+    if(previous?.type===type&&previous.id!==undefined){
+      previous.count+=count
+      previous.pending=(previous.pending??0)+count
+    }else forge.queue.push({type,count,id:world.serial++,pending:count})
+  }else if(previous?.type===type)previous.count+=count
   else forge.queue.push({type,count})
   return true
 }
 
 export function advanceSmelting(world:World,dt:number){
   const forge=world.forge
-  if(world.over||!forge||!forgeReady(forge)||!forge.queue.length||!Number.isFinite(dt)||dt<=0)return
+  if(world.over||!forge||!forgeReady(forge)||!forge.queue.length||!forgeOrderReady(forge.queue[0])||!Number.isFinite(dt)||dt<=0)return
   forge.work+=dt
-  while(forge.queue.length&&forge.work+1e-8>=ingotSeconds){
+  while(forge.queue.length&&forgeOrderReady(forge.queue[0])&&forge.work+1e-8>=ingotSeconds){
     const order=forge.queue[0]
     world.ingots[order.type]++
     forge.work=Math.max(0,forge.work-ingotSeconds)
     if(--order.count===0)forge.queue.shift()
   }
-  if(!forge.queue.length)forge.work=0
+  if(!forge.queue.length||!forgeOrderReady(forge.queue[0]))forge.work=0
 }

@@ -267,7 +267,8 @@ export function management(api:{
         manage.append(renderEffects(effects,false))
         if(job.disabled)manage.append(node('small','고정 작업 · '+jobNames[jobId]))
         else manage.append(labeled('작업 종류',job))
-        if(part.role==='haul'){
+        if(jobId==='forgeSupply')manage.append(node('small','창고에서 제련 예약 자재를 받아 제련소까지 운반합니다.'))
+        if(jobId==='haul'){
           const priorities:[string,string][]=[['','자동 · 가까운 적치물부터'],...resources.map((name,index)=>[String(index),name] as [string,string])]
           const priority=select('운반 우선 자원',priorities,team.haulPriority===undefined?'':String(team.haulPriority))
           priority.dataset.orgFocus='haul-'+team.id

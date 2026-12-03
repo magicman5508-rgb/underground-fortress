@@ -1,0 +1,37 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {idleActivity,workerWaiting} from '../src/team-activity.ts'
+import {createCampaignWorld,type Worker} from '../src/world.ts'
+
+test('the map summary shows unassigned workers and only waiting teams, with partial counts',()=>{
+  const world=createCampaignWorld(()=>.35)
+  const [mine,dig,haul,build]=world.teams
+  const inTeam=(id:number)=>world.workers.filter(worker=>worker.team===id)
+  const [waiting,working]=inTeam(mine.id)
+  waiting.status='작업 명령 대기'
+  working.status='채굴 중'
+  for(const worker of inTeam(dig.id))worker.status='광맥으로 굴착 중단 · 관통 채굴 대기'
+  for(const worker of inTeam(haul.id))worker.status='적치장으로 이동'
+  for(const worker of inTeam(build.id))worker.status='숙소 건설 중'
+  inTeam(build.id)[0].team=null
+  assert.deepEqual(idleActivity(world),{
+    unassigned:1,
+    teams:[
+      {id:mine.id,name:mine.name,workers:2,waiting:1},
+      {id:dig.id,name:dig.name,workers:2,waiting:2},
+    ],
+  })
+})
+
+test('a stale waiting status cannot hide moving or loaded workers; real constraints do count',()=>{
+  const worker={status:'대기',next:null,load:null} as Pick<Worker,'status'|'next'|'load'|'forgeCargo'>
+  assert.ok(workerWaiting(worker))
+  assert.ok(workerWaiting({...worker,status:'제련 자재 도착 대기'}))
+  assert.ok(workerWaiting({...worker,status:'광석 적치 공간 가득 참 · 운반 대기'}))
+  assert.ok(!workerWaiting({...worker,next:42}))
+  assert.ok(!workerWaiting({...worker,load:{type:1,count:1}}))
+  assert.ok(!workerWaiting({...worker,forgeCargo:{order:1,type:1,count:1}}))
+  assert.ok(!workerWaiting({...worker,status:'굴착 지원'}))
+  assert.ok(!workerWaiting({...worker,status:'관통 채굴 중'}))
+  assert.ok(!workerWaiting({...worker,status:'숙소 건설 중'}))
+})

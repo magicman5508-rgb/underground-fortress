@@ -7,6 +7,7 @@ export class Terrain {
   readonly open:Uint8Array
   revision=0
   readonly surfaceY:number
+  private routeSearch?:{marks:Uint32Array;queue:Int32Array;stamp:number}
   constructor(width:number,height:number,surfaceY:number){
     this.surfaceY=surfaceY
     this.columns=Math.ceil(width/gridStep)
@@ -73,16 +74,40 @@ export class Terrain {
   }
   routes(start:number){
     const previous=new Map<number,number>([[start,start]])
-    const queue=[start]
-    for(let i=0;i<queue.length;i++){
-      const id=queue[i],x=id%this.columns,y=Math.floor(id/this.columns)
-      for(const dy of [-1,0,1]) for(const dx of [-1,0,1]){
-        if(!(dx||dy)||x+dx<0||x+dx>=this.columns||y+dy<0||y+dy>=this.rows)continue
-        const next=id+dy*this.columns+dx
-        if(!this.open[next]||previous.has(next))continue
-        if(dx&&dy&&(!this.open[id+dx]||!this.open[id+dy*this.columns]))continue
-        previous.set(next,id)
-        queue.push(next)
+    const {columns,open}=this
+    if(!Number.isInteger(start)||start<0||start>=open.length)return previous
+    // Route maps may outlive this traversal. Reuse only the BFS scratch
+    // buffers; a generation stamp avoids clearing the whole grid per search.
+    const search=this.routeSearch??={marks:new Uint32Array(open.length),queue:new Int32Array(open.length),stamp:0}
+    if(search.stamp===0xffffffff){search.marks.fill(0);search.stamp=0}
+    const stamp=++search.stamp,{marks,queue}=search
+    marks[start]=stamp
+    queue[0]=start
+    let length=1
+    const add=(next:number,from:number)=>{
+      if(!open[next]||marks[next]===stamp)return
+      marks[next]=stamp
+      previous.set(next,from)
+      queue[length++]=next
+    }
+    for(let i=0;i<length;i++){
+      const id=queue[i],column=id%columns
+      const west=column>0,east=column+1<columns
+      const left=west&&open[id-1],right=east&&open[id+1]
+      const above=id-columns,below=id+columns
+      // Keep the original NW, N, NE, W, E, SW, S, SE order and
+      // disallow diagonal shortcuts through a closed corner.
+      if(above>=0&&open[above]){
+        if(left)add(above-1,id)
+        add(above,id)
+        if(right)add(above+1,id)
+      }
+      if(left)add(id-1,id)
+      if(right)add(id+1,id)
+      if(below<open.length&&open[below]){
+        if(left)add(below-1,id)
+        add(below,id)
+        if(right)add(below+1,id)
       }
     }
     return previous

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {addPart,ensureSmeltingOrganization,moveWorkers,removePart,teamSize} from '../src/organization.ts'
-import {availableForgePlots,buildForge,forgeReady,forgeSize,forgeSizes,queueSmelting,requiresForgeCrew,smeltingWorkers,surfaceFits} from '../src/facilities.ts'
+import {availableForgePlots,buildForge,forgeReady,forgeSize,forgeSizes,forgeSupplyCounts,queueSmelting,requiresForgeCrew,smeltingWorkers,surfaceFits} from '../src/facilities.ts'
 import {readGame} from '../src/save.ts'
 import {createCampaignWorld,createWorld,soilResource,tick,type World} from '../src/world.ts'
 
@@ -28,6 +28,11 @@ test('small, medium and large forges cap workers physically present and produce 
     advance(w,16)
     assert.equal(forge.work,0)
     assert.equal(w.ingots[1],0)
+    const supply=w.teams.find(t=>t.job==='forgeSupply')!
+    assert.ok(moveWorkers(w,5,supply.id,2))
+    advance(w,150,()=>forgeSupplyCounts(w).delivered===12)
+    assert.equal(forgeSupplyCounts(w).delivered,12)
+    assert.ok(moveWorkers(w,supply.id,5,2))
     const team=w.teams.find(t=>t.job==='smelt')!
     assert.equal(teamSize(w,team.id),0)
     for(const from of [5,6,7])assert.ok(moveWorkers(w,from,team.id,2))

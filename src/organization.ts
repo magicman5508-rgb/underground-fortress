@@ -10,8 +10,8 @@ export const equipmentShare=.25
 export const workerCost={stone:1}
 export const batchSizes=[1,5,10] as const
 export type BatchSize=typeof batchSizes[number]
-export type Job='mixed'|'dig'|'mine'|'iron'|'copper'|'gold'|'coal'|'haul'|'build'|'smelt'
-export const jobNames:Record<Job,string>={mixed:'굴착·채굴·시공',dig:'흙 굴착',mine:'광석 채굴',iron:'철광석 채굴',copper:'구리광석 채굴',gold:'금광석 채굴',coal:'석탄 채굴',haul:'운반',build:'시설 건설',smelt:'광석 제련'}
+export type Job='mixed'|'dig'|'mine'|'iron'|'copper'|'gold'|'coal'|'haul'|'build'|'smelt'|'forgeSupply'
+export const jobNames:Record<Job,string>={mixed:'굴착·채굴·시공',dig:'흙 굴착',mine:'광석 채굴',iron:'철광석 채굴',copper:'구리광석 채굴',gold:'금광석 채굴',coal:'석탄 채굴',haul:'운반',build:'시설 건설',smelt:'광석 제련',forgeSupply:'창고에서 제련소로 광석·석탄 운반'}
 export const oreJobs:Partial<Record<Job,number>>={gold:0,iron:1,copper:2,coal:3}
 export type Position='leader'|`part:${number}`|`team:${number}`
 export type Officer={id:number;name:string;profile:Profile;position:Position|null;locked:boolean;pickaxe:number|null;legacy:boolean}
@@ -90,14 +90,14 @@ export function discardCards(world:World,ids:number[]){
   return count!==world.cards.length
 }
 
-export const jobsFor=(role:string,specialized=false):Job[]=>role==='haul'?['haul']:role==='build'?['build']:role==='smelt'?['smelt']:role==='dig'?['dig']:specialized?['mine','iron','copper','gold','coal']:['mixed','dig','mine','iron','copper','gold','coal','build']
+export const jobsFor=(role:string,specialized=false):Job[]=>role==='haul'?['haul','forgeSupply']:role==='build'?['build']:role==='smelt'?['smelt']:role==='dig'?['dig']:specialized?['mine','iron','copper','gold','coal']:['mixed','dig','mine','iron','copper','gold','coal','build']
 export const partPresets:Record<Role,string>={mine:'광산',dig:'터널굴착',haul:'운반',build:'건설',smelt:'제련'}
 export const teamPresets:Record<Job,string>={mixed:'종합작업',dig:'터널굴착',mine:'일반채굴',iron:'철광채굴',
-  copper:'구리광채굴',gold:'금광채굴',coal:'석탄채굴',haul:'운반',build:'시설건설',smelt:'제련'}
+  copper:'구리광채굴',gold:'금광채굴',coal:'석탄채굴',haul:'운반',build:'시설건설',smelt:'제련',forgeSupply:'제련보급'}
 export const teamCategories:{label:string;jobs:Job[]}[]=[
   {label:'종합',jobs:['mixed']},{label:'터널',jobs:['dig']},
   {label:'채굴',jobs:['mine','gold','iron','copper','coal']},
-  {label:'운반',jobs:['haul']},{label:'건설',jobs:['build']},{label:'제련',jobs:['smelt']},
+  {label:'운반',jobs:['haul','forgeSupply']},{label:'건설',jobs:['build']},{label:'제련',jobs:['smelt']},
 ]
 function letter(index:number):string{
   return (index<26?'':letter(Math.floor(index/26)-1))+String.fromCharCode(65+index%26)
@@ -134,6 +134,13 @@ export function ensureSmeltingOrganization(world:World){
   if(world.parts.some(part=>part.role==='smelt'))return
   const part=addPart(world,'smelt')
   if(part)addTeam(world,part.id,'smelt')
+}
+export function ensureForgeSupplyOrganization(world:World){
+  if(world.over||world.rulesVersion!==2||world.forgeSupply)return
+  world.forgeSupply=true
+  if(world.teams.some(team=>teamJob(world,team)==='forgeSupply'))return
+  const part=world.parts.find(part=>part.role==='haul')??addPart(world,'haul')
+  if(part)addTeam(world,part.id,'forgeSupply')
 }
 export function changeTeamJob(world:World,team:Team,job:Job){
   const part=world.parts.find(p=>p.id===team.part)
@@ -317,7 +324,7 @@ export function bestDuty(profile:Profile){
 export function matchDuty(job:Job|undefined,context:WorkContext){
   if(!job)return false
   if(context.kind==='move')return true
-  if(job==='haul')return context.kind==='haul'
+  if(job==='haul'||job==='forgeSupply')return context.kind==='haul'
   if(job==='build')return context.kind==='build'
   if(job==='smelt')return context.kind==='smelt'
   if(job==='mixed')return context.kind!=='haul'&&context.kind!=='smelt'
