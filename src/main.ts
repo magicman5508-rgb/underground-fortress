@@ -7,7 +7,7 @@ import {addBoreOrder,assignMineOrder,addTunnel,cancelOrder,isDigOrder,setOrderPa
 import {options,rarities} from './recruit.ts'
 import {acknowledgeTributePopup,autoWorkerTools,buildAltar,craft,currentDay,hasRelic,ingotNames,legacyKey,materials,payTribute,relics,resurrect,setRelic,smelt,snapshot,roundDayLength,showTributePopup,timeRemaining,tributeReport,tributeRequirementText,tributeWarning,type Legacy,type TributeReport} from './expedition.ts'
 import {soilResource as buildingSoilResource} from './world.ts'
-import {surfaceFits,availableForgePlots,buildForge,forgeLoad,forgeOutputFull,queueStone,soilPerStone,stoneRecipeAvailability,forgeReady,forgeSize,forgeSizes,forgeSupplyCounts,queueLimit,requiresForgeCrew,smeltingWorkers,supplyWorkers} from './facilities.ts'
+import {availableForgePlots,buildForge,forgeConstructionWork,forgeUpgrade,upgradeForge,forgeLoad,forgeOutputFull,queueStone,soilPerStone,stoneRecipeAvailability,forgeReady,forgeSize,forgeSizes,forgeSupplyCounts,queueLimit,requiresForgeCrew,smeltingWorkers,supplyWorkers} from './facilities.ts'
 import {backupKey,readBackup,readGame,writeRound} from './save.ts'
 import {management,pickDetail,pickTitle} from './management.ts'
 import './style.css'
@@ -273,7 +273,7 @@ function construction(){
   const grid=make('div',undefined,'building-card-grid')
   const categories:[BuildingPicture,string,()=>void][]=[
     ['housing','숙소',housingConstruction],
-    ['forge','제련소',()=>world.rulesVersion===2&&!world.forge?forgeConstruction():forge()],
+    ['forge','제련소',()=>world.rulesVersion===2?forgeConstruction():forge()],
     ['warehouse','창고',warehouseConstruction],
   ]
   for(const [kind,name,open] of categories){
@@ -288,7 +288,7 @@ function housingConstruction(){
   constructionActions({text:'숙소 관리',open:()=>manage.housing()})
   let plots:number[]=[],key=''
   const isAvailable=(i:number)=>{
-    const signature=world.housing.map(h=>h.id+'='+Number(h.progress>=housingTypes[h.kind].seconds)).join(',')+'|'+(world.forge?.anchor??'')
+    const signature=world.housing.map(h=>h.id+'='+Number(h.progress>=housingTypes[h.kind].seconds)).join(',')+'|'+(world.forge?.anchor??'')+':'+(world.forge?.kind??'')
     if(signature!==key){
       key=signature
       plots=housingTypes.map((_,kind)=>housingSurfacePlots(world,kind).length)
@@ -322,13 +322,38 @@ function forgeBuildChoice(returnTo:()=>void){
   })))
 }
 function forgeConstruction(){
-  if(world.rulesVersion!==2||world.forge){forge();return}
-  show('제련소 건설')
+  if(world.rulesVersion!==2){forge();return}
+  const facility=world.forge
+  if(facility&&!forgeReady(facility)){forge();return}
+  show(facility?'제련소 업그레이드':'제련소 건설')
   constructionActions({text:'제련 재고',open:forge})
-  const cards=forgeBuildChoice(forgeConstruction)
+  if(!facility){
+    const cards=forgeBuildChoice(forgeConstruction)
+    body.append(cards.grid)
+    watchBuildCards(cards)
+    return
+  }
+  const plan=forgeUpgrade(world),current=make('div',undefined,'building-card building-current-card')
+  current.append(buildingPicture('forge',facility.kind??0),make('strong',forgeSize(facility).name+' · '+(plan?'현재':'최대')))
+  const cards=buildChoiceGrid('forge',plan?[{
+    name:plan.next.name+'로 확장',tier:plan.kind,
+    cost:soilAndStone(plan.cost.soil,plan.cost.stone),
+    available:()=>forgeUpgrade(world)?.anchor!==undefined&&forgeReady(facility),
+    open:()=>{
+      const next=forgeUpgrade(world)
+      if(next?.relocates&&!confirm('옆 건물은 그대로 두고 제련소만 전용 부지로 옮겨 확장할까요? 대기열은 유지됩니다.'))return
+      if(upgradeForge(world))commit(forge)
+      else feedback('확장 부지와 자재를 확인하세요.')
+    },
+  }]:[])
+  cards.grid.prepend(current)
   body.append(cards.grid)
+  if(plan?.anchor===undefined&&plan)body.append(make('p','4칸이 연속으로 비어 있는 지상 부지가 없어요.'))
+  else if(plan?.relocates)body.append(make('p','제련소만 가까운 전용 부지로 옮겨요. 숙소와 생산 대기열은 그대로예요.'))
+  else if(plan)body.append(make('small','전용 부지에서 확장 · 공사 중 생산 일시정지'))
   watchBuildCards(cards)
 }
+
 function warehouseConstruction(){
   show('창고 증축')
   constructionActions({text:'재고 보기',open:market})
@@ -377,7 +402,10 @@ function startBuildingPlacement(plan:Omit<Placement,'selected'>){
   el('forge-placement').setAttribute('aria-label',plan.name+' 부지 선택')
   el('app').classList.add('placing-forge')
   el('forge-placement').hidden=false
-  scene.previewBuilding(plan.plots,undefined,plan.width,plan.height,plan.isForge,true)
+  if(plan.isForge&&plan.plots.length===1){
+    el('forge-place-heading').textContent=plan.name+' · 4칸 전용 부지'
+    selectBuildingPlot(plan.plots[0],true)
+  }else scene.previewBuilding(plan.plots,undefined,plan.width,plan.height,plan.isForge,true)
   refreshBuildingPlacement()
   el('forge-place-status').focus({preventScroll:true})
 }
@@ -387,7 +415,7 @@ function startForgePlacement(kind:number,returnTo=forge){
   startBuildingPlacement({
     name:type.name,width:type.width,height:type.height,isForge:true,plots:availableForgePlots(world,kind),returnTo,
     affordable:()=>world.stock[buildingSoilResource]>=type.cost.soil&&world.stock[4]>=type.cost.stone,
-    valid:anchor=>!world.forge&&surfaceFits(world,anchor,type.width),build:anchor=>buildForge(world,anchor,kind),
+    valid:anchor=>availableForgePlots(world,kind).includes(anchor),build:anchor=>buildForge(world,anchor,kind),
   })
 }
 function startHousingPlacement(kind:number,returnTo=()=>manage.housing()){
@@ -500,13 +528,15 @@ function forge(){
       if(!progress.isConnected||!panel.open)return
       if(forgeReady(facility)){forge();return}
       updateInventory()
-      setText(progress,'건설 '+Math.floor(100*facility.progress/forgeSize(facility).seconds)+'%')
+      const work=forgeConstructionWork(facility)
+      setText(progress,(facility.upgrading?'확장 ':'건설 ')+Math.floor(100*work.progress/work.seconds)+'%')
       setTimeout(refresh,250)
     }
     refresh()
     return
   }
   if(surfaceForge&&facility){
+    if(forgeUpgrade(world))body.append(button('제련소 업그레이드',forgeConstruction))
     const recipe=make('section',undefined,'forge-stock-card forge-stone-card')
     const equation=make('div',undefined,'forge-stone-equation')
     equation.setAttribute('aria-label','흙 '+soilPerStone+'개를 석재 1개로 가공')

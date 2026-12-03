@@ -707,6 +707,26 @@ const eligibleFor=(order:Order,w:Worker)=>order.target==='all'?
   order.kind!=='mine'||w.team===null||!order.excludedTeams?.includes(w.team):
   order.target==='w'+w.id||order.target==='t'+w.team
 
+type Building=Forge|Housing
+type BuildSite={building:Building;name:string;seconds:number;stands:number[];assigned:number;working:Worker[]}
+const buildAssignments=new WeakMap<Worker,{building:Building;at:number}>()
+
+function buildSites(world:World,terrain:Terrain){
+  const sites=new Map<Building,BuildSite>()
+  const add=(building:Building,name:string,type:{width:number;seconds:number},surfaceSite:boolean)=>{
+    if(building.progress>=type.seconds)return
+    const center=cellCenter(building.anchor)
+    const stands=surfaceSite?Array.from({length:type.width*2},(_,i)=>
+      terrain.id({x:center.x-cellSize/2+(i+.5)*cellSize/2,y:center.y})):
+      [terrain.id(center)]
+    sites.set(building,{building,name,seconds:type.seconds,stands:stands.filter(at=>terrain.open[at]),assigned:0,working:[]})
+  }
+  if(world.forge)add(world.forge,'제련소',forgeSize(world.forge),true)
+  for(const housing of world.housing)add(housing,'숙소',housingTypes[housing.kind],!!housing.surface)
+  return sites
+}
+const canConstruct=(world:World,job:Job|undefined)=>job==='build'||!world.specializedRoles&&job==='mixed'
+
 export function tick(world:World,dt:number){
   advanceClock(world,dt,elapsed=>simulateWork(world,elapsed))
 }
@@ -734,8 +754,22 @@ function simulateWork(world:World,dt:number){
   const piles=world.cells.filter(cell=>cell.site!==null&&cell.pile.some(Boolean))
   const incoming=resources.map(()=>0)
   for(const {load} of world.workers)if(load)incoming[load.type]+=load.count
-  const builders=new Set<number>()
-  let forgeBuilder=false
+  const construction=buildSites(world,terrain)
+  const reservedStands=new Set<number>()
+  // Hold a worker's spot during the walk. Releasing it every tick would make
+  // workers trade destinations while approaching simultaneous projects.
+  for(const w of world.workers){
+    const assignment=buildAssignments.get(w)
+    if(!assignment)continue
+    const site=construction.get(assignment.building)
+    if(!site||w.load||w.forgeCargo||!canConstruct(world,teamJob(world,world.teams.find(t=>t.id===w.team)))
+      ||!site.stands.includes(assignment.at)||reservedStands.has(assignment.at)){
+      buildAssignments.delete(w)
+      continue
+    }
+    reservedStands.add(assignment.at)
+    site.assigned++
+  }
   const markedRooms=new Set<number>(),markedOre=new Set<number>()
   const fronts=new Map<number,Front>()
   const tunnels=new Map(world.tunnels.map(t=>[t.id,t]))
@@ -797,34 +831,31 @@ function simulateWork(world:World,dt:number){
     const canDig=teamCanDig(world,team)
     const canMine=teamCanMine(world,team)||!world.specializedRoles&&job==='dig'
     const specialty=job?oreJobs[job]:undefined
-    const canBuild=job==='build'||!world.specializedRoles&&job==='mixed'
-    const pendingForge=forge&&!forgeReady(forge)&&!forgeBuilder
-    const pendingHousing=canBuild&&world.housing.some(h=>!housingReady(h)&&!builders.has(h.id))
     let constructionRoutes:Map<number,number>|undefined
-    if(canBuild&&(pendingForge||pendingHousing)){
-      const routes=constructionRoutes=routesFor(terrain,w.at)
-      if(pendingForge){
-        const at=terrain.id(cellCenter(forge.anchor))
-        if(routes.has(at)){
-          forgeBuilder=true
-          if(w.at!==at)move(w,at,routes,'제련소 건설지로 이동')
-          else{
-            w.status='제련소 건설 중'
-            forge.progress=Math.min(forgeSize(forge).seconds,forge.progress+dt*effective(world,w.team,{kind:'build'}))
-            if(!forgeReady(forge))markToolWork(w,{kind:'build'})
-          }
-          continue
+    if(construction.size&&canConstruct(world,job)){
+      let assignment=buildAssignments.get(w)
+      if(!assignment){
+        const routes=constructionRoutes=routesFor(terrain,w.at)
+        let best:BuildSite|undefined,at:number|undefined
+        for(const site of construction.values()){
+          if(best&&site.assigned>=best.assigned)continue
+          const free=site.stands.find(stand=>!reservedStands.has(stand)&&routes.has(stand))
+          if(free!==undefined){best=site;at=free}
+        }
+        if(best&&at!==undefined){
+          assignment={building:best.building,at}
+          buildAssignments.set(w,assignment)
+          reservedStands.add(at)
+          best.assigned++
         }
       }
-      const housing=world.housing.find(h=>!housingReady(h)&&!builders.has(h.id)&&routes.has(terrain.id(cellCenter(h.anchor))))
-      if(housing){
-        builders.add(housing.id)
-        const at=terrain.id(cellCenter(housing.anchor))
-        if(w.at!==at)move(w,at,routes,'숙소 건설지로 이동')
+      if(assignment){
+        const site=construction.get(assignment.building)!
+        const {at}=assignment
+        if(w.at!==at)move(w,at,constructionRoutes??routesFor(terrain,w.at),site.name+' 건설지로 이동')
         else {
-          w.status='숙소 건설 중'
-          housing.progress=Math.min(housingTypes[housing.kind].seconds,housing.progress+dt*effective(world,w.team,{kind:'build'}))
-          if(!housingReady(housing))markToolWork(w,{kind:'build'})
+          w.status=site.name+' 건설 중'
+          site.working.push(w)
         }
         continue
       }
@@ -916,6 +947,16 @@ function simulateWork(world:World,dt:number){
     }
     const stopped=orders.some(o=>isDigOrder(o)&&o.waiting)
     w.status=full?'광석 적치 공간 가득 참 · 운반 대기':stopped?'광맥으로 굴착 중단 · 관통 채굴 대기':'작업면 · 경로 대기'
+  }
+  for(const site of construction.values()){
+    const effort=site.working.reduce((sum,w)=>sum+effective(world,w.team,{kind:'build'}),0)
+    const progress=site.building.progress+dt*effort
+    site.building.progress=progress+1e-8>=site.seconds?site.seconds:progress
+    if(site.building===forge&&forge.progress>=site.seconds)delete forge.upgrading
+    for(const w of site.working){
+      if(site.building.progress<site.seconds)markToolWork(w,{kind:'build'})
+      else {w.status='작업 명령 대기';buildAssignments.delete(w)}
+    }
   }
   if(crewRequired)advanceSmelting(world,dt*forgeEffort)
   produceOre(world,terrain,actions,dt)

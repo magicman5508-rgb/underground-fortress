@@ -1,5 +1,5 @@
 import {stockFraction,warehouseBaseHeight,warehouseCapacity,warehouseCombinedCapacity,warehouseFillColors,warehouseFloorHeight,warehouseHeight,warehouseIngotCapacity,warehouseIngotColors,warehouseLevel,warehouseRoofHeight,warehouseStored,warehouseTargetRatio} from './warehouse.ts'
-import {forgeMapActivity,forgeReady,forgeSize,stoneRecipeType} from './facilities.ts'
+import {forgeConstructionWork,forgeLot,forgeLotWidth,forgeMapActivity,forgeReady,forgeSize,stoneRecipeType} from './facilities.ts'
 import {ingotNames,materials} from './expedition.ts'
 import {housingCells,housingPlot,housingReady,housingTypes} from './organization.ts'
 import Phaser from 'phaser'
@@ -416,11 +416,24 @@ export class MineMap extends Phaser.Scene {
       const text=percent+'%'
       if(text!==label.text)label.setText(text)
     }
+    const lot=forgeLot(world)
+    if(lot!==undefined){
+      const occupied=world.forge?.anchor===lot?forgeSize(world.forge).width:0
+      // The ground markings reserve even the currently unused expansion tiles.
+      for(let i=occupied;i<forgeLotWidth;i++){
+        const x=(xAt(lot)+i)*size
+        g.fillStyle(0xf2bd84,.22).fillRect(x+2,ground-8,size-4,8)
+        g.lineStyle(1,0xf2bd84,.8).lineBetween(x+3,ground-3,x+size-3,ground-3)
+      }
+    }
     if(world.forge){
       const type=forgeSize(world.forge)
       const ready=forgeReady(world.forge)
       this.drawSurfaceBuilding(g,world.forge.anchor,type.width,type.height,ready,true)
-      if(!ready)showProgress(world.forge.anchor,type.width,ground-type.height*size,world.forge.progress,type.seconds)
+      if(!ready){
+        const work=forgeConstructionWork(world.forge)
+        showProgress(world.forge.anchor,type.width,ground-type.height*size,work.progress,work.seconds)
+      }
     }
     for(const lodging of world.housing){
       const type=housingTypes[lodging.kind]

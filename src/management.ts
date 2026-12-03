@@ -57,23 +57,44 @@ function collectible(card:Pick<Officer,'id'|'name'|'profile'>,role:string,varian
 
 function organizationSlot(role:string,officer?:Officer){
   const card=node('span',undefined,'org-slot'+(officer?' org-slot-filled':' org-slot-empty'))
+  if(!officer){
+    card.setAttribute('aria-hidden','true')
+    card.title=role+' 공석'
+    card.append(node('span',undefined,'org-empty-portrait'))
+    return card
+  }
+  const tier=rarities[officer.profile.rarity]
   const details=node('span',undefined,'org-slot-text')
   const identity=node('span',undefined,'org-slot-identity')
-  details.append(node('small',role,'org-slot-role'))
-  identity.append(node('strong',officer?.name??'공석','org-slot-name'))
-  if(officer){
-    const tier=rarities[officer.profile.rarity]
-    card.style.setProperty('--guild-rarity',tier.color)
-    card.append(officerPortrait(officer.id))
-    identity.append(node('span',tier.name,'org-slot-tier'))
-  }else{
-    const empty=node('span',undefined,'org-empty-portrait')
-    empty.setAttribute('aria-hidden','true')
-    card.append(empty)
-  }
-  details.append(identity)
-  card.append(details)
+  identity.append(node('strong',officer.name,'org-slot-name'),node('span',tier.name,'org-slot-tier'))
+  details.append(node('small',role,'org-slot-role'),identity)
+  card.style.setProperty('--guild-rarity',tier.color)
+  card.append(officerPortrait(officer.id),details)
   return card
+}
+
+function staffIcons(count:number,label:string){
+  const shown=Math.min(5,count)
+  const group=node('span',undefined,'org-staff-icons'+(count?'':' org-staff-empty'))
+  group.setAttribute('role','img')
+  group.setAttribute('aria-label',label)
+  group.title=label
+  const art=node('span',undefined,'org-staff-people')
+  art.setAttribute('aria-hidden','true')
+  const svgNS='http://www.w3.org/2000/svg'
+  for(let i=0;i<Math.max(1,shown);i++){
+    const icon=document.createElementNS(svgNS,'svg')
+    icon.setAttribute('viewBox','0 0 16 18')
+    icon.classList.add('org-staff-person')
+    const drawing=document.createElementNS(svgNS,'path')
+    drawing.setAttribute('d','M4 5a4 4 0 0 1 8 0v1h1v1H3V6h1V5Zm1 4h6a3 3 0 0 1-6 0Zm3 3c3.4 0 6 1.8 6 4v1H2v-1c0-2.2 2.6-4 6-4Z')
+    icon.append(drawing)
+    art.append(icon)
+  }
+  if(!count)art.append(node('span','—','org-staff-extra'))
+  else if(count>shown)art.append(node('span','+'+(count-shown),'org-staff-extra'))
+  group.append(art)
+  return group
 }
 
 function profileView(profile:Profile){
@@ -134,8 +155,9 @@ export function management(api:{
     }
     const toolbar=node('div',undefined,'org-chart-toolbar')
     const workforce=node('div',undefined,'org-chart-counts')
-    workforce.append(stat('인부 / 정원',w.workers.length+' / '+housingCapacity(w)+'명'),
-      stat('미배치',unassigned+'명',unassigned?'org-unassigned':''))
+    const reserve=node('div',undefined,'org-stat org-staff-reserve'+(unassigned?' org-unassigned':''))
+    reserve.append(node('span','미배치'),staffIcons(unassigned,'미배치 인부 '+unassigned+'명'))
+    workforce.append(stat('인부 / 정원',w.workers.length+' / '+housingCapacity(w)+'명'),reserve)
     const toolsPanel=node('div',undefined,'org-chart-tools')
     toolsPanel.id='org-chart-tools'
     toolsPanel.hidden=!orgToolsOpen
@@ -217,7 +239,10 @@ export function management(api:{
     const root=node('div',undefined,'org-chart-root')
     const rootToggle=toolToggle('','org-chart-leader',orgLeaderOpen,()=>{orgLeaderOpen=!orgLeaderOpen})
     rootToggle.classList.add('org-chart-leader','org-team-toggle')
-    rootToggle.append(organizationSlot('총괄 리더',officerAt(w,'leader')))
+    const general=officerAt(w,'leader')
+    rootToggle.setAttribute('aria-label','총괄 리더 · '+displayName(general))
+    rootToggle.append(organizationSlot('총괄 리더',general))
+    if(!general)rootToggle.append(node('span','총괄 리더','org-chart-leader-label'))
     const leaderPanel=node('div',undefined,'org-chart-leader-panel')
     leaderPanel.id='org-chart-leader';leaderPanel.hidden=!orgLeaderOpen
     if(orgLeaderOpen)leaderPanel.append(assignment('leader','총괄 리더'))
@@ -336,7 +361,7 @@ export function management(api:{
           button.dataset.orgFocus=key
           return button
         }
-        const teamInfo=node('strong',members+'/'+teamLimit+'명','org-team-info')
+        const teamInfo=staffIcons(members,team.name+' 인부 '+members+'명, 정원 '+teamLimit+'명')
         staff.append(teamInfo,adjust(false),adjust(true))
         detail.append(toggle,staff)
         group.append(detail)
