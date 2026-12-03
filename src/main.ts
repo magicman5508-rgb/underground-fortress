@@ -6,7 +6,7 @@ import {MineMap} from './map.ts'
 import {tunnelPlans} from './excavation-hit.ts'
 import './excavation-hit.css'
 import {addBoreOrder,assignMineOrder,addTunnel,cancelOrder,isDigOrder,setOrderPaused,setOrderTarget,columns,rows,createCampaignWorld,miningAccess,miningSite,tunnelAllowed,resources,takeOreDiscoveries,teamsForOrder,tick,xAt,yAt,surface,workerToolWork,type Order,type World} from './world.ts'
-import {options,rarities} from './recruit.ts'
+import {optionName,rarities} from './recruit.ts'
 import {acknowledgeTributePopup,altarItems,autoWorkerTools,buildAltar,craft,currentDay,hasRelic,ingotNames,legacyKey,materials,earlyTributeTickets,payTribute,relics,resurrect,setRelic,smelt,snapshot,roundDayLength,showTributePopup,spendable,timeRemaining,tributeReport,tributeRequirementText,tributeWarning,type Legacy,type TributeReport} from './expedition.ts'
 import {soilResource as buildingSoilResource} from './world.ts'
 import {availableForgePlots,buildForge,cancelForgeOrder,type ForgeOrder,forgeConstructionWork,forgeLevel,forgeSpeed,forgeUpgrade,upgradeForge,forgeLoad,forgeOutputFull,queueStone,soilPerStone,stoneRecipeAvailability,forgeReady,forgeSize,forgeSizes,forgeSupplyCounts,queueLimit,requiresForgeCrew,smeltingWorkers,supplyWorkers} from './facilities.ts'
@@ -22,6 +22,7 @@ import './ore-discovery.css'
 import './tribute.css'
 import './warehouse.css'
 import {forgeQueueView,ingotIcon} from './forge-queue.ts'
+import {forgeCrewView} from './forge-crew.ts'
 import './forge-queue.css'
 import {pickaxePicture} from './forge-visual.ts'
 import './forge-visual.css'
@@ -618,6 +619,8 @@ function forge(){
     refresh()
     return
   }
+  const smiths=surfaceForge&&facility&&requiresForgeCrew(world)?forgeCrewView():null
+  if(smiths)body.append(smiths.section)
   if(surfaceForge&&facility){
     if(forgeUpgrade(world))body.append(button('제련소 Lv.'+forgeLevel(facility)+' 업그레이드',forgeConstruction))
     const recipe=make('section',undefined,'forge-stock-card forge-stone-card')
@@ -661,15 +664,14 @@ function forge(){
     updateInventory()
     if(queue&&facility){
       const workers=crew?smeltingWorkers(world):[]
-      const onSite=workers.filter(worker=>['제련 중','제련 예약 대기','제련 자재 도착 대기','주괴 보관 칸 가득 참 · 입고 대기','창고 부족 · 석재 입고 대기'].includes(worker.status))
-      const capacity=forgeSize(facility).crew
-      if(crew)setText(crew,'제련소 근무 '+Math.min(capacity,onSite.length)+' / '+capacity+'명 · 제련팀 배치 '+workers.length+'명 · 제작 '+Math.round(forgeSpeed(facility)*100)+'%')
+      const onSite=smiths?.update(world,paused)??0
+      if(crew)setText(crew,'제련팀 배치 '+workers.length+'명 · 제작 '+Math.round(forgeSpeed(facility)*100)+'%')
       const couriers=supply?supplyWorkers(world).length:0
       const cargo=forgeSupplyCounts(world)
       if(supply)setText(supply,'제련보급팀 '+couriers+'명 · 창고 대기 '+cargo.waiting+'묶음 · 운반 중 '+cargo.inTransit+'묶음 · 도착 '+cargo.delivered+'묶음')
       const active=facility.queue[0]
       const storageFull=!!active&&forgeOutputFull(world,active)
-      queue.update(facility,{workers:workers.length,onSite:onSite.length,couriers,inTransit:cargo.inTransit,staffed:!!crew,over:world.over,storageFull})
+      queue.update(facility,{workers:workers.length,onSite,couriers,inTransit:cargo.inTransit,staffed:!!crew,over:world.over,storageFull})
     }
   }
   const refresh=()=>{
@@ -740,7 +742,7 @@ const formatTime=(seconds:number)=>Math.floor(seconds/60)+':'+String(seconds%60)
 function legacyCard(entry:Legacy){
   const card=make('div',undefined,'group')
   card.append(make('strong',entry.name+' · '+rarities[entry.profile.rarity].name))
-  card.append(make('small',entry.profile.perks.map(perk=>options[perk.id]+' +'+perk.value+'%').join(' · ')))
+  card.append(make('small',entry.profile.perks.map(perk=>optionName(perk.id)+' +'+perk.value+'%').join(' · ')))
   if(entry.profile.traits.length)card.append(make('small',entry.profile.traits.join(' · ')))
   card.append(make('small','재훈련 '+entry.profile.attempts+'회'+(entry.profile.slot===null?'':' · 슬롯 '+(entry.profile.slot+1))))
   return card

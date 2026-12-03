@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {advanceSmelting,forgeMapActivity,ingotSeconds} from '../src/facilities.ts'
+import {advanceSmelting,forgeMapActivity,forgeWorkstations,ingotSeconds} from '../src/facilities.ts'
 import {warehouseIngotCapacity} from '../src/warehouse.ts'
 import {createCampaignWorld,createWorld,idAt} from '../src/world.ts'
 
@@ -27,6 +27,8 @@ test('map activity distinguishes construction, materials, crew, storage, and pau
   worker.status='제련 중'
   assert.equal(forgeMapActivity(world)?.state,'crew')
   worker.team=world.teams.find(t=>t.job==='smelt')!.id
+  assert.equal(forgeMapActivity(world)?.state,'crew')
+  worker.at=forgeWorkstations(world)[0].at
   assert.equal(forgeMapActivity(world)?.state,'working')
   assert.equal(forgeMapActivity(world,true)?.state,'paused')
   world.ingots[0]=warehouseIngotCapacity(world)[0]

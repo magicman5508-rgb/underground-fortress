@@ -1,10 +1,10 @@
 import {hasRelic,pickaxeBonus,spendable} from './expedition.ts'
-import {recruit,type Profile} from './recruit.ts'
+import {coreOption as core,coreOptionIds,recruit,type Profile} from './recruit.ts'
 import {surfaceCells,surfaceChoices,surfaceFits} from './facilities.ts'
 import {addWorker,cancelOrder,soilResource,xAt,yAt,idAt,columns,rows,surface,type World,type Worker,type Team,type Part,type Role} from './world.ts'
 
 export const teamLimit=20
-export const reserveLimit=50
+export const officerLimit=300
 export const organizationCap=1
 export const equipmentShare=.25
 export const workerCost={stone:1}
@@ -61,7 +61,6 @@ export function newOfficer(world:World,name:string,profile:Profile,legacy=false)
 }
 export function appoint(world:World,officer:Officer,position:Position|null){
   if(world.over||!world.officers.includes(officer)||officer.position===position)return false
-  if(!position&&reserveCount(world)>=reserveLimit)return false
   if(position&&!positions(world).some(slot=>slot.id===position))return false
   const sitting=position?officerAt(world,position):undefined
   if(sitting?.locked)return false
@@ -80,14 +79,38 @@ export function dismiss(world:World,officer:Officer){
   world.officers=world.officers.filter(o=>o!==officer)
   return true
 }
+export const canBulkDismiss=(world:World,officer:Officer)=>!world.over&&!officer.locked&&officer.position===null
+export function bulkDismiss(world:World,ids:Iterable<number>){
+  const selected=new Set(ids)
+  const count=world.officers.length
+  world.officers=world.officers.filter(officer=>!selected.has(officer.id)||!canBulkDismiss(world,officer))
+  return count-world.officers.length
+}
+export type RosterSort='assignment'|'rarity'|'newest'|'name'
+export function sortOfficers(world:World,sort:RosterSort){
+  const order:Position[]=['leader',...world.parts.flatMap(part=>[
+    `part:${part.id}` as const,...world.teams.filter(team=>team.part===part.id).map(team=>`team:${team.id}` as const)
+  ])]
+  const rank=(position:Position|null)=>{
+    const i=position===null?-1:order.indexOf(position)
+    return i<0?Infinity:i
+  }
+  return [...world.officers].sort((a,b)=>{
+    if(sort==='newest')return b.id-a.id
+    if(sort==='rarity')return b.profile.rarity-a.profile.rarity||b.id-a.id
+    if(sort==='name')return a.name.localeCompare(b.name,'ko',{numeric:true})||a.id-b.id
+    const first=rank(a.position),second=rank(b.position)
+    return first!==second?first-second:b.profile.rarity-a.profile.rarity||b.id-a.id
+  })
+}
 export function cardsMissing(world:World,count:BatchSize){
   return world.ingots.map((_,i)=>Math.max(0,count-spendable(world,i,true)))
 }
 const cardNames=['서진','태오','하린','민재','예린','지후','수아','도윤','유나','지민','소율','준호']
-function rollCards(world:World,count:BatchSize,random:()=>number):Candidate[]{
+function rollCards(world:World,count:BatchSize,random:()=>number,compact=false):Candidate[]{
   return Array.from({length:count},()=>{
     const id=world.serial++
-    return {id,name:cardNames[id%cardNames.length]+' '+id,profile:recruit(random)}
+    return {id,name:cardNames[id%cardNames.length]+' '+id,profile:recruit(random,compact)}
   })
 }
 // Kept for compatibility with the pre-roster candidate flow.
@@ -97,28 +120,29 @@ export function drawCards(world:World,count:BatchSize,random=Math.random){
   world.ingots=world.ingots.map(amount=>amount-count)
   return true
 }
-export const reserveSlots=(world:World)=>Math.max(0,reserveLimit-reserveCount(world))
+export const officerSlots=(world:World)=>Math.max(0,officerLimit-world.officers.length)
 export type RecruitPayment='ingots'|'tickets'
 export function recruitToRoster(world:World,count:BatchSize,payment:RecruitPayment,random=Math.random):Officer[]|null{
-  if(world.over||!batchSizes.includes(count)||reserveSlots(world)<count||world.cards.length)return null
+  if(world.over||!batchSizes.includes(count)||officerSlots(world)<count||world.cards.length)return null
   if(payment==='tickets'?(world.recruitTickets??0)<count:cardsMissing(world,count).some(Boolean))return null
-  const batch:Officer[]=rollCards(world,count,random).map(card=>({...card,position:null,locked:false,pickaxe:null,legacy:false}))
+  const batch:Officer[]=rollCards(world,count,random,true).map(card=>({...card,position:null,locked:false,pickaxe:null,legacy:false}))
   if(payment==='tickets')world.recruitTickets=(world.recruitTickets??0)-count
   else world.ingots=world.ingots.map(amount=>amount-count)
   world.officers.push(...batch)
   return batch
 }
 export function storePendingCards(world:World){
-  if(world.over||!world.cards.length||reserveSlots(world)<world.cards.length)return false
+  if(world.over||!world.cards.length||officerSlots(world)<world.cards.length)return false
   for(const card of [...world.cards])keepCard(world,card.id)
   return true
 }
 export function keepCard(world:World,id:number,position:Position|null=null,replace=false){
   const candidate=world.cards.find(c=>c.id===id)
-  if(world.over||!candidate||(!position&&reserveCount(world)>=reserveLimit))return false
+  if(world.over||!candidate)return false
   if(position&&!positions(world).some(slot=>slot.id===position))return false
   const incumbent=position?officerAt(world,position):undefined
   if(incumbent&&(incumbent.locked||!replace))return false
+  if(!incumbent&&!officerSlots(world))return false
   if(incumbent)dismiss(world,incumbent)
   world.officers.push({...candidate,position,locked:false,pickaxe:null,legacy:false})
   world.cards=world.cards.filter(c=>c.id!==id)
@@ -447,17 +471,17 @@ export type WorkContext={
   direction?:'horizontal'|'slope'|'vertical';loaded?:boolean
 }
 const active=new Set([0,1,2,3,4,5,6,7,8,9,10,11,12,16,17,18,19,20,21,22,23,24,25,26,27,28,31,33,54,56,57,58,59,60])
-export const optionActive=(id:number)=>active.has(id)
+export const optionActive=(id:number)=>active.has(id)||coreOptionIds.includes(id)
 const activeTraits=new Set(['지하 개척자','운송의 달인','천재 기술자','천재 지휘관','강인한 걸음','능숙한 손놀림','빈틈없는 적재','침착한 지휘'])
 export const traitActive=(name:string)=>activeTraits.has(name)
 function optionIds(context:WorkContext){
   const {kind,ore=-1,depth=7,direction='horizontal',loaded=false}=context
-  if(kind==='move')return [direction==='vertical'?2:direction==='slope'?1:0,loaded?4:3,depth===5?5:depth<15?6:7,loaded?31:-1,57,56]
-  if(kind==='dig')return [depth<10?8:9,direction==='vertical'?12:direction==='slope'?11:10,58,56]
-  if(kind==='mine')return [ore>=0&&ore<4?16+ore:-1,20,21,depth>14?22:23,59,56]
-  if(kind==='haul')return [ore>=0&&ore<5?24+ore:-1,60,56]
-  if(kind==='smelt')return [54,56]
-  return [33,56]
+  if(kind==='move')return [direction==='vertical'?2:direction==='slope'?1:0,loaded?4:3,depth===5?5:depth<15?6:7,loaded?31:-1,57,56,core.walk,direction!=='horizontal'?core.climb:-1,loaded?core.loadedWalk:-1]
+  if(kind==='dig')return [depth<10?8:9,direction==='vertical'?12:direction==='slope'?11:10,58,56,core.dig,depth>=10?core.hardDig:-1,core.strength,core.leadership]
+  if(kind==='mine')return [ore>=0&&ore<4?16+ore:-1,20,21,depth>14?22:23,59,56,core.mine,core.strength,core.leadership]
+  if(kind==='haul')return [ore>=0&&ore<5?24+ore:-1,60,56,core.strength,core.haul,core.leadership]
+  if(kind==='smelt')return [54,56,core.smelt,core.facilities,core.leadership]
+  return [33,56,core.build,core.facilities,core.leadership]
 }
 export function profileEffect(profile:Profile,context:WorkContext){
   const ids=optionIds(context),{kind}=context
@@ -538,12 +562,13 @@ export function shownTeamEffects(world:World,team:Team){
 }
 
 // Preview precisely the same move/swap as the live appointment, without editing the round.
+const coversTeam=(slot:Position|null,team:Team)=>slot==='leader'||slot===`part:${team.part}`||slot===`team:${team.id}`
 export function appointmentImpact(world:World,officer:Officer,target:Position){
   const preview={...world,officers:world.officers.map(item=>({...item}))}
   const candidate=preview.officers.find(item=>item.id===officer.id)
   if(!world.officers.includes(officer)||!candidate||!appoint(preview,candidate,target))return null
-  const includes=(slot:Position|null,team:Team)=>slot==='leader'||slot===`part:${team.part}`||slot===`team:${team.id}`
-  return world.teams.filter(team=>includes(officer.position,team)||includes(target,team)).flatMap(team=>{
+
+  return world.teams.filter(team=>coversTeam(officer.position,team)||coversTeam(target,team)).flatMap(team=>{
     const job=teamJob(world,team)
     return samples.filter(duty=>matchDuty(job,duty.context)).flatMap<{team:Team;label:string;before:number;after:number;delta:number;unit:'load'|'speed'}>(({label,context})=>{
       const before=efficiency(world,team.id,context),after=efficiency(preview,team.id,context)
@@ -556,6 +581,19 @@ export function appointmentImpact(world:World,officer:Officer,target:Position){
   }).sort((a,b)=>Math.abs(b.delta)-Math.abs(a.delta))
 }
 
+// Prefer effective, available slots from the current chart, not option labels or fictional jobs.
+export function recommendPosition(world:World,officer:Officer){
+  if(world.over)return undefined
+  let answer:{slot:ReturnType<typeof positions>[number];delta:number}|undefined
+  for(const slot of positions(world)){
+    const current=officerAt(world,slot.id)
+    if(current===officer||current?.locked)continue
+    const rows=appointmentImpact(world,officer,slot.id)
+    const best=rows?.find(row=>row.delta>0&&coversTeam(slot.id,row.team))
+    if(best&&(!answer||best.delta>answer.delta))answer={slot,delta:best.delta}
+  }
+  return answer
+}
 export function comparisons(world:World,candidate:Candidate){
   const officer:Officer={...candidate,position:null,locked:false,legacy:false,pickaxe:null}
   return positions(world).flatMap(slot=>{

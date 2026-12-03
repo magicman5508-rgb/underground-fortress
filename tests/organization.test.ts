@@ -6,7 +6,7 @@ import {craft,equip,payTribute,resurrect,snapshot,smelt,tributeSchedule} from '.
 import {recruit,type Profile} from '../src/recruit.ts'
 import {appoint,buildHousing,comparisons,crowdFactor,discardCards,dismiss,drawCards,efficiency,housingCapacity,
   housingReady,hireWorkers,keepCard,moveWorkers,newOfficer,officerAt,optionActive,removeHousing,removePart,
-  removeTeam,reserveLimit,teamLimit,teamSize} from '../src/organization.ts'
+  removeTeam,officerLimit,teamLimit,teamSize} from '../src/organization.ts'
 import {readGame,saveKey} from '../src/save.ts'
 
 const advance=(world:World,seconds:number)=>{
@@ -184,9 +184,9 @@ test('replacement estimates use the actual team formula; locks, capacity and pla
   assert.ok(keepCard(w,candidate.id,'leader',true))
   assert.equal(w.pickaxes.length,1)
   assert.ok(w.officers.every(o=>o.pickaxe===null))
-  for(let i=0;i<reserveLimit;i++)newOfficer(w,'예비 '+i,profile(10))
+  for(let i=0;i<officerLimit-1;i++)newOfficer(w,'예비 '+i,profile(10))
   assert.equal(keepCard(w,w.cards[0].id),false)
-  assert.ok(keepCard(w,w.cards[0].id,'team:3'))
+  assert.equal(keepCard(w,w.cards[0].id,'team:3'),false)
 })
 
 test('officer equipment only contributes its weighted share and revival keeps one locked officer without gear',()=>{

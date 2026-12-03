@@ -1,7 +1,7 @@
 import {materials,nextTribute,rollPickaxe,spendable,tributeReserve,type Pickaxe} from './expedition.ts'
 import {warehouseCapacity,warehouseIngotSpace} from './warehouse.ts'
 import {housingTypes,teamJob} from './organization.ts'
-import {columns,depot,idAt,origin,soilResource,surface,tributeAltarAnchor,xAt,yAt,type World} from './world.ts'
+import {cellCenter,cellSize,columns,depot,idAt,origin,soilResource,surface,terrainFor,tributeAltarAnchor,xAt,yAt,type Worker,type World} from './world.ts'
 
 export const forgeSizes=[
   {name:'소형 제련소',width:2,height:1,crew:1,cost:{soil:8,stone:2},seconds:25},
@@ -28,6 +28,17 @@ export function requiresForgeCrew(world:World){
 export function smeltingWorkers(world:World){
   const teamIds=new Set(world.teams.filter(team=>teamJob(world,team)==='smelt').map(team=>team.id))
   return world.workers.filter(worker=>worker.team!==null&&teamIds.has(worker.team))
+}
+
+export function forgeWorkstations(world:World,terrain=terrainFor(world)):{at:number;worker:Worker|undefined}[]{
+  const forge=world.forge
+  if(!forge||!forgeReady(forge)||!requiresForgeCrew(world))return []
+  const type=forgeSize(forge),center=cellCenter(forge.anchor)
+  const workers=smeltingWorkers(world).filter(worker=>worker.load===null&&!worker.forgeCargo)
+  return Array.from({length:type.crew},(_,index)=>({
+    at:terrain.id({x:center.x-cellSize/2+(index+.5)*type.width*cellSize/type.crew,y:center.y}),
+    worker:workers[index],
+  }))
 }
 
 export function surfaceCells(anchor:number,width:number){
@@ -112,7 +123,6 @@ export function stoneRecipeAvailability(world:World){
 }
 
 export const forgeProgressPercent=(work:number)=>Math.min(99,Math.max(0,Math.floor(100*work/ingotSeconds)))
-const forgeStationStatuses=new Set(['제련 중','제련 예약 대기','제련 자재 도착 대기','주괴 보관 칸 가득 참 · 입고 대기','창고 부족 · 석재 입고 대기'])
 type ForgeMapState='working'|'materials'|'crew'|'storage'|'paused'
 
 /** Read the head of the actual queue; never infer production from inventory. */
@@ -121,8 +131,7 @@ export function forgeMapActivity(world:World,paused=false):{type:number;percent:
   if(!forge||!order||world.over||!forgeReady(forge))return
   const percent=forgeProgressPercent(forge.work)
   const state=paused?'paused':forgeOutputFull(world,order)?'storage':!forgeOrderReady(order)?'materials':
-    requiresForgeCrew(world)&&!world.workers.some(worker=>worker.next===null&&forgeStationStatuses.has(worker.status)
-      &&teamJob(world,world.teams.find(team=>team.id===worker.team))==='smelt')?'crew':'working'
+    requiresForgeCrew(world)&&!forgeWorkstations(world).some(({worker,at})=>worker?.next===null&&worker.at===at)?'crew':'working'
   return {type:order.type,percent,state,...(order.pickaxe?{material:order.pickaxe.material}:{})}
 }
 
