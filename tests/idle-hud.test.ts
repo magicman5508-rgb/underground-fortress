@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {idleActivity,workerWaiting} from '../src/team-activity.ts'
+import {idleActivity,teamActivity,waitingTeamsFirst,workerWaiting} from '../src/team-activity.ts'
 import {createCampaignWorld,type Worker} from '../src/world.ts'
 
 test('the map summary shows unassigned workers and only waiting teams, with partial counts',()=>{
@@ -34,4 +34,26 @@ test('a stale waiting status cannot hide moving or loaded workers; real constrai
   assert.ok(!workerWaiting({...worker,status:'굴착 지원'}))
   assert.ok(!workerWaiting({...worker,status:'관통 채굴 중'}))
   assert.ok(!workerWaiting({...worker,status:'숙소 건설 중'}))
+})
+
+
+test('expanded activity uses the compact waiting tally and prioritizes full and partial waiting',()=>{
+  const world=createCampaignWorld(()=>.35)
+  const [mine,dig,haul,build]=world.teams
+  const members=(id:number)=>world.workers.filter(worker=>worker.team===id)
+  for(const worker of members(mine.id))worker.status='채굴 중'
+  members(dig.id)[0].status='작업 명령 대기'
+  members(dig.id)[1].status='굴착 중'
+  for(const worker of members(haul.id))worker.status='수거할 적치물 없음'
+  for(const worker of members(build.id))worker.status='숙소 건설 중'
+  const teams=teamActivity(world)
+  const highlighted=waitingTeamsFirst(teams).filter(team=>team.waiting>0)
+  assert.deepEqual(highlighted.map(({id,waiting,workers})=>[id,waiting,workers]),[
+    [haul.id,2,2],[dig.id,1,2],
+  ])
+  assert.equal(highlighted[0].status,'적치물 대기')
+  assert.deepEqual(teams.filter(team=>team.waiting>0).map(({id,waiting})=>[id,waiting]),
+    idleActivity(world).teams.map(({id,waiting})=>[id,waiting]))
+  assert.equal(waitingTeamsFirst(teams)[2].id,mine.id)
+  assert.ok(teams.filter(team=>!team.workers).every(team=>!team.waiting))
 })

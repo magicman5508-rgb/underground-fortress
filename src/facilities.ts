@@ -1,3 +1,4 @@
+import {warehouseIngotSpace} from './warehouse.ts'
 import {housingTypes,teamJob} from './organization.ts'
 import {columns,depot,idAt,origin,soilResource,surface,xAt,yAt,type World} from './world.ts'
 
@@ -53,6 +54,7 @@ export function surfaceFits(world:World,anchor:number,width:number){
 export const forgeReady=(forge:Forge)=>forge.progress>=forgeSize(forge).seconds
 export const forgeLoad=(forge:Forge)=>forge.queue.reduce((total,order)=>total+order.count,0)
 export const forgeOrderReady=(order:ForgeOrder)=>order.count>(order.pending??0)
+export const forgeOutputFull=(world:World,order:ForgeOrder)=>warehouseIngotSpace(world,order.type)===0
 
 export function forgeSupplyCounts(world:World){
   const forge=world.forge
@@ -99,10 +101,16 @@ export function queueSmelting(world:World,type:number,count:number){
 
 export function advanceSmelting(world:World,dt:number){
   const forge=world.forge
-  if(world.over||!forge||!forgeReady(forge)||!forge.queue.length||!forgeOrderReady(forge.queue[0])||!Number.isFinite(dt)||dt<=0)return
+  if(world.over||!forge||!forgeReady(forge)||!forge.queue.length||!forgeOrderReady(forge.queue[0])||forgeOutputFull(world,forge.queue[0])||!Number.isFinite(dt)||dt<=0)return
   forge.work+=dt
   while(forge.queue.length&&forgeOrderReady(forge.queue[0])&&forge.work+1e-8>=ingotSeconds){
     const order=forge.queue[0]
+    if(forgeOutputFull(world,order)){
+      // Preserve progress on the next item when this tick just consumed
+      // the last free slot, but never pre-complete a backlog behind it.
+      forge.work=ingotSeconds
+      break
+    }
     world.ingots[order.type]++
     forge.work=Math.max(0,forge.work-ingotSeconds)
     if(--order.count===0)forge.queue.shift()

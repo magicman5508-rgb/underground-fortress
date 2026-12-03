@@ -1,4 +1,4 @@
-import {stockFraction,warehouseBaseHeight,warehouseCapacity,warehouseFillColors,warehouseFloorHeight,warehouseHeight,warehouseLevel,warehouseRoofHeight,warehouseTargetRatio,warehouseTotal} from './warehouse.ts'
+import {stockFraction,warehouseBaseHeight,warehouseCapacity,warehouseCombinedCapacity,warehouseFillColors,warehouseFloorHeight,warehouseHeight,warehouseIngotCapacity,warehouseIngotColors,warehouseLevel,warehouseRoofHeight,warehouseStored,warehouseTargetRatio} from './warehouse.ts'
 import {forgeReady,forgeSize} from './facilities.ts'
 import {housingCells,housingPlot,housingReady,housingTypes} from './organization.ts'
 import Phaser from 'phaser'
@@ -259,11 +259,11 @@ export class MineMap extends Phaser.Scene {
   }
   private drawWarehouse(world:World){
     const level=warehouseLevel(world)
-    const key=level+'/'+world.stock.join(',')
+    const key=[level,world.tribute,...world.stock,...world.ingots].join('/')
     if(this.warehouseKey===key)return
     this.warehouseKey=key
-    const total=world.stock.reduce((sum,count)=>sum+count,0)
-    const usage=stockFraction(total,warehouseTotal(world))
+    const usage=stockFraction(warehouseStored(world),warehouseCombinedCapacity(world))
+    const ingotCaps=warehouseIngotCapacity(world)
     const caps=warehouseCapacity(world)
     const x=xAt(depot)*size+size/2,y=ground,g=this.warehouseArt.clear()
     const baseHeight=warehouseBaseHeight-warehouseRoofHeight
@@ -274,13 +274,20 @@ export class MineMap extends Phaser.Scene {
     g.fillStyle(0x222633).fillRoundedRect(x-44,y-70,88,60,3)
     for(let i=0;i<caps.length;i++){
       const left=x-42+i*12
-      const ratio=stockFraction(world.stock[i],caps[i]),fill=Math.round(ratio*40)
+      const ratio=stockFraction(world.stock[i],caps[i]),fill=Math.round(ratio*30)
       const color=warehouseFillColors[i]
-      g.fillStyle(0x3b4253).fillRect(left,y-63,10,40)
+      g.fillStyle(0x3b4253).fillRect(left,y-53,10,30)
       if(fill)g.fillStyle(color).fillRect(left+1,y-23-fill,8,fill)
-      g.lineStyle(1,0x9ea3a8,.75).lineBetween(left,y-23-40*warehouseTargetRatio,left+10,y-23-40*warehouseTargetRatio)
+      g.lineStyle(1,0x9ea3a8,.75).lineBetween(left,y-23-30*warehouseTargetRatio,left+10,y-23-30*warehouseTargetRatio)
       g.fillStyle(0x171b25).fillRect(left,y-20,10,10)
       this.drawBaySymbol(g,left+5,y-15,i,color)
+    }
+    for(let i=0;i<ingotCaps.length;i++){
+      const left=x-42+i*29,y0=y-67
+      const color=warehouseIngotColors[i],fraction=stockFraction(world.ingots[i],ingotCaps[i])
+      g.fillStyle(color).fillPoints([{x:left,y:y0+8},{x:left+3,y:y0+3},{x:left+8,y:y0+3},{x:left+10,y:y0+8}],true)
+      g.fillStyle(0x3b4253).fillRect(left+12,y0+4,14,4)
+      if(fraction)g.fillStyle(color).fillRect(left+12,y0+4,14*fraction,4)
     }
     g.fillStyle(0x272b36).fillRoundedRect(x-43,y-80,86,7,2)
     if(usage>0)g.fillStyle(usage>=warehouseTargetRatio?0xffd184:0x85e4bc).fillRect(x-42,y-79,84*usage,5)

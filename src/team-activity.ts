@@ -5,6 +5,7 @@ function fieldStatus(worker:Pick<Worker,'status'|'load'|'forgeCargo'>){
   if(status.includes('굴착 중단'))return '광맥 앞 대기'
   if(status.includes('적치 공간 가득'))return '적치 공간 부족'
   if(status.includes('창고 부족'))return '창고 부족'
+  if(status.includes('주괴 보관 칸 가득 참'))return '주괴 보관 칸 가득 참'
   if(status.includes('경로 없음')||status.includes('경로 대기'))return '경로 대기'
   if(status.includes('굴착 지원'))return '굴착 지원'
   if(status.includes('관통 채굴')&&!status.includes('이동'))return '관통 채굴 중'
@@ -33,13 +34,15 @@ export function teamActivity(world:Pick<World,'parts'|'teams'|'workers'>){
   return world.teams.map(team=>{
     const workers=members.get(team.id)??[]
     const counts=new Map<string,number>()
+    let waiting=0
     for(const worker of workers){
+      if(workerWaiting(worker))waiting++
       const status=fieldStatus(worker)
       counts.set(status,(counts.get(status)??0)+1)
     }
     const status=counts.size===0?'인원 없음':counts.size===1?[...counts.keys()][0]:
       [...counts].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'ko')).map(([label,count])=>label+' '+count+'명').join(' · ')
-    return {id:team.id,name:team.name,role:roles.get(team.part),workers:workers.length,status}
+    return {id:team.id,name:team.name,role:roles.get(team.part),workers:workers.length,waiting,status}
   })
 }
 
@@ -67,4 +70,12 @@ export function idleActivity(world:Pick<World,'teams'|'workers'>){
     if(workerWaiting(worker))group.waiting++
   }
   return {unassigned,teams:[...teams.values()].filter(team=>team.waiting>0)}
+}
+
+
+// The detailed list starts with waiting crews in view; keep this initial order
+// while the dialog is open so changing work states do not move rows under a tap.
+export function waitingTeamsFirst<T extends {waiting:number;workers:number}>(teams:readonly T[]){
+  const rank=({waiting,workers}:T)=>!waiting?2:waiting===workers?0:1
+  return [...teams].sort((a,b)=>rank(a)-rank(b))
 }

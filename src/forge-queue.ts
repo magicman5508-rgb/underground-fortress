@@ -1,10 +1,11 @@
 import {ingotNames} from './expedition.ts'
 import {forgeLoad,forgeOrderReady,ingotSeconds,queueLimit,type Forge,type ForgeOrder} from './facilities.ts'
 
-type QueueStatus={workers:number;onSite:number;couriers:number;inTransit:number;staffed:boolean;over:boolean}
+type QueueStatus={workers:number;onSite:number;couriers:number;inTransit:number;staffed:boolean;over:boolean;storageFull?:boolean}
 export function forgeQueueStatus(forge:Forge,status:QueueStatus){
   if(!forge.queue.length)return '예약된 제련이 없어요.'
   if(status.over)return '회차가 종료됐어요.'
+  if(status.storageFull)return '주괴 보관 칸 가득 참'
   if(!forgeOrderReady(forge.queue[0]))return status.couriers||status.inTransit?
     '제련 자재 도착 대기':'운반파트의 제련보급팀에 인부를 배치하세요.'
   if(status.staffed&&!status.onSite)return status.workers?'제련팀 도착 대기':'제련팀에 인부를 배치하세요.'
@@ -65,13 +66,13 @@ export function forgeQueueView(){
   const heading=make('h3','')
   heading.textContent='제련 대기열'
   const capacity=make('span','forge-queue-capacity')
-  header.append(heading,capacity)
   const list=make('ol','forge-queue-strip')
   list.setAttribute('aria-label','예약 순서')
   list.tabIndex=0
   const state=make('p','forge-queue-state')
   state.setAttribute('aria-live','polite')
-  section.append(header,list,state)
+  header.append(heading,state,capacity)
+  section.append(header,list)
   let visible=new Map<ForgeOrder,Tile>()
   function update(forge:Forge,status:QueueStatus){
     const cards=new Map<ForgeOrder,Tile>()
