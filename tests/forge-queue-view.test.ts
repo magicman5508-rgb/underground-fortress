@@ -9,6 +9,7 @@ const active:Forge={anchor:452,progress:25,queue:[{id:9,type:1,count:4,pending:3
 test('forge status distinguishes working, no courier, inbound, no smelter, travel and end',()=>{
   const w=structuredClone(active)
   assert.equal(forgeQueueStatus(w,metrics),'제련 중')
+  assert.equal(forgeQueueStatus(w,{...metrics,storageFull:true}),'주괴 보관 칸 가득 참')
   assert.equal(forgeQueueStatus(w,{...metrics,onSite:0}),'제련팀 도착 대기')
   assert.match(forgeQueueStatus(w,{...metrics,workers:0,onSite:0}),/^제련팀에 인부/)
   w.queue[0].pending=4

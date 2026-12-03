@@ -1,3 +1,4 @@
+import {warehouseIngotSpace} from './warehouse.ts'
 import {queueSmelting} from './facilities.ts'
 import type {Profile, Perk} from './recruit.ts'
 import {rarities} from './recruit.ts'
@@ -92,7 +93,7 @@ export function payTribute(world:World){
 }
 export function smelt(world:World,type:number,count:number){
   if(world.rulesVersion===2)return queueSmelting(world,type,count)
-  if(world.over||!Number.isInteger(type)||type<0||type>2||!Number.isSafeInteger(count)||count<1||world.stock[type]<count||world.stock[3]<count)return false
+  if(world.over||!Number.isInteger(type)||type<0||type>2||!Number.isSafeInteger(count)||count<1||world.stock[type]<count||world.stock[3]<count||warehouseIngotSpace(world,type)<count)return false
   world.stock[type]-=count
   world.stock[3]-=count
   world.ingots[type]+=count

@@ -7,7 +7,7 @@
     "vite": "^8.4.0"
   },
   "name": "underground-fortress",
-  "version": "0.7.9",
+  "version": "0.7.10",
   "type": "module",
   "scripts": {
     "dev": "vite",

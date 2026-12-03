@@ -1,6 +1,6 @@
 .forge-queue{display:grid;gap:6px;min-width:0;padding:8px 10px;border:1px solid #6f614d;border-radius:9px;background:#191e29}
 .forge-queue-header{display:flex;align-items:baseline;justify-content:space-between;gap:6px}
-.forge-queue-header h3{font-size:15px;color:#ffe0a2}
+.forge-queue-header h3{font-size:15px;color:#ffe0a2;flex:none}
 .forge-queue-capacity{white-space:nowrap;font-size:12px;color:#d6cbba}
 .forge-queue-strip{position:relative;display:flex;gap:6px;min-width:0;max-width:100%;margin:0;padding:2px 2px 5px;list-style:none;
   overflow-x:auto;overscroll-behavior-inline:contain;scrollbar-width:thin;scrollbar-color:#9c805b #272c35;touch-action:pan-x pan-y}
@@ -17,6 +17,29 @@
 .forge-queue-metal{font-size:12px;color:#f8f0e5}
 .forge-queue-progress{width:100%;height:5px;accent-color:#f4c684}
 .forge-queue-detail{font-size:10px;color:#ded4c8;white-space:nowrap}
-.forge-queue-state{font-size:12px;color:#f2dfba}
+.forge-queue-state{font-size:12px;color:#f2dfba;margin-left:auto;text-align:right}
 .forge-queue-notice{margin:0;color:#ffdca3}
 .forge-queue-notice:empty{display:none}
+
+.forge-inventory{display:grid;gap:5px;min-width:0}
+.forge-stock-coal{color:#e4d8ca;font-size:12px;font-variant-numeric:tabular-nums}
+.forge-stock-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.forge-stock-card{display:grid;gap:4px;min-width:0;padding:5px 7px;border-radius:7px;border:1px solid #54596a;background:#2c3240}
+.forge-stock-counts{display:grid;gap:3px;margin:0}
+.forge-stock-counts div{display:flex;align-items:baseline;justify-content:space-between;gap:3px}
+.forge-stock-counts dt{color:#e3dacd;font-size:12px}
+.forge-stock-counts dd{margin:0;color:#fff4df;font-weight:760;font-variant-numeric:tabular-nums;white-space:nowrap}
+.forge-stock-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+.forge-stock-actions button{min-width:0;min-height:36px;padding:3px 2px;font-size:12px}
+.forge-staff{color:#e1d2be;font-size:12px}
+@media(max-height:410px){
+  #panel-body:has(.forge-inventory){gap:6px;padding:8px 10px}
+  .forge-stock-card{padding-block:4px;gap:3px}
+  .forge-stock-counts{gap:1px}
+  .forge-queue{gap:3px;padding:6px 8px}
+  .forge-queue-tile{gap:1px;padding:3px 5px}
+  .forge-queue-icon{height:23px}
+  .forge-queue-icon svg{height:23px}
+}
+
+.forge-build-options{display:grid;gap:6px;min-width:0}

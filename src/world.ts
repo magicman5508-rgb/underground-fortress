@@ -1,5 +1,5 @@
 import {warehouseCapacity,warehouseTotal} from './warehouse.ts'
-import {advanceSmelting,forgeOrderReady,forgeReady,forgeSize,requiresForgeCrew,smeltingWorkers,type Forge,type ForgeCargo} from './facilities.ts'
+import {advanceSmelting,forgeOrderReady,forgeOutputFull,forgeReady,forgeSize,requiresForgeCrew,smeltingWorkers,type Forge,type ForgeCargo} from './facilities.ts'
 import {crowdFactor,efficiency,ensureForgeSupplyOrganization,ensureSmeltingOrganization,haulCapacity,founder,housingReady,housingTypes,hireWorkers,oreJobs,teamCanDig,teamCanMine,teamJob,type Candidate,type Housing,type Job,type Officer,type WorkContext} from './organization.ts'
 import {generateVeins,type Vein} from './geology.ts'
 import {balanceOreReserves,oreAhead,oreGround,oreUnits,solidOre} from './ore-ground.ts'
@@ -719,6 +719,7 @@ function simulateWork(world:World,dt:number){
       }
       else if(!forge.queue.length)w.status='제련 예약 대기'
       else if(!forgeOrderReady(forge.queue[0]))w.status='제련 자재 도착 대기'
+      else if(forgeOutputFull(world,forge.queue[0]))w.status='주괴 보관 칸 가득 참 · 입고 대기'
       else {
         w.status='제련 중'
         forgeEffort+=effective(world,w.team,{kind:'smelt'})

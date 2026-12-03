@@ -20,12 +20,21 @@
 .warehouse-tone-4{--ore:#e6bc91}.warehouse-tone-5{--ore:#80f2d0}.warehouse-tone-6{--ore:#d09a67}
 .warehouse-upgrade{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .warehouse-upgrade button{min-height:40px;flex:none}
-.warehouse-ingots{font-size:11px;color:#d9d0c1}
+.warehouse-ingot-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+.warehouse-ingot{grid-template-columns:minmax(34px,.7fr) auto;grid-template-rows:repeat(3,auto);justify-items:start;align-items:center;column-gap:5px;row-gap:1px;padding:4px 6px}
+.warehouse-ingot .warehouse-chart{grid-area:1/1/4/2;width:100%;height:42px}
+.warehouse-ingot .warehouse-label{grid-area:1/2}
+.warehouse-ingot .warehouse-count{grid-area:2/2}
+.warehouse-ingot .warehouse-target{grid-area:3/2}
+.warehouse-ingot .warehouse-glyph{display:block;width:15px;height:9px;background:var(--ore);
+  clip-path:polygon(0 80%,25% 14%,76% 0,100% 62%,84% 100%,16% 100%)}
+.warehouse-ingot .warehouse-fill{background-image:repeating-linear-gradient(to top,transparent 0 8px,#24202955 8px 10px)}
 @media(max-width:560px){.warehouse-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-height:410px){
   #panel-body:has(.warehouse-grid){gap:5px;padding-block:6px}
   .warehouse-summary{gap:1px}
   .warehouse-resource{gap:4px;padding-block:5px}
   .warehouse-chart{height:53px}
+  .warehouse-ingot .warehouse-chart{height:41px}
   .warehouse-upgrade{padding-block:5px}
 }
