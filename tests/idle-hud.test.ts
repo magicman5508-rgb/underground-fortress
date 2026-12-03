@@ -7,7 +7,10 @@ test('the map summary shows unassigned workers and only waiting teams, with part
   const world=createCampaignWorld(()=>.35)
   const [mine,dig,haul,build]=world.teams
   const inTeam=(id:number)=>world.workers.filter(worker=>worker.team===id)
-  const [waiting,working]=inTeam(mine.id)
+  const [waiting]=inTeam(mine.id)
+  const working=inTeam(world.teams.find(team=>team.job==='coal')!.id)[0]
+  working.team=mine.id
+  for(const worker of world.workers.filter(w=>w.team===10||w.team===11))worker.status='채굴 중'
   waiting.status='작업 명령 대기'
   working.status='채굴 중'
   for(const worker of inTeam(dig.id))worker.status='광맥으로 굴착 중단 · 관통 채굴 대기'
@@ -41,7 +44,7 @@ test('expanded activity uses the compact waiting tally and prioritizes full and 
   const world=createCampaignWorld(()=>.35)
   const [mine,dig,haul,build]=world.teams
   const members=(id:number)=>world.workers.filter(worker=>worker.team===id)
-  for(const worker of members(mine.id))worker.status='채굴 중'
+  for(const worker of world.workers.filter(w=>[5,9,10,11].includes(w.team!)))worker.status='채굴 중'
   members(dig.id)[0].status='작업 명령 대기'
   members(dig.id)[1].status='굴착 중'
   for(const worker of members(haul.id))worker.status='수거할 적치물 없음'

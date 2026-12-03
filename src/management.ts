@@ -101,6 +101,8 @@ export function management(api:{
 }){
   const {body,show,commit,feedback,remember}=api
   const world=api.world
+  let openedPart:number|undefined
+  let orgToolsOpen=false,orgLeaderOpen=false
   const openedTeams=new Set<number>()
   const openedPartMenus=new Set<number>()
   let addingTeam:number|undefined
@@ -119,18 +121,25 @@ export function management(api:{
     const scrollTop=returning?dialog?.scrollTop??0:0
     const focused=quickStaffFocus??(document.activeElement instanceof HTMLElement?document.activeElement.dataset.orgFocus:undefined)
     quickStaffFocus=undefined
-    show('조직')
+    if(!dialog?.open){
+      openedPart=undefined;openedTeams.clear();openedPartMenus.clear();addingTeam=undefined
+      orgToolsOpen=orgLeaderOpen=orgTransferOpen=orgPartAddOpen=false
+    }
+    show('조직도')
     const w=world(), unassigned=teamSize(w,null), tools=autoWorkerTools(w)
     const dashboard=node('section',undefined,'org-dashboard')
-    const counts=node('div',undefined,'org-overview')
     const stat=(label:string,value:string,kind='')=>{
       const item=node('div',undefined,'org-stat'+(kind?' '+kind:''))
       item.append(node('span',label),node('strong',value))
       return item
     }
-    const lead=organizationSlot('총괄 리더',officerAt(w,'leader'))
-    counts.append(stat('일반 인부 / 정원',w.workers.length+' / '+housingCapacity(w)+'명'),stat('배치',w.workers.length-unassigned+'명'),
-      stat('미배치',unassigned+'명',unassigned?'org-unassigned':''),lead)
+    const toolbar=node('div',undefined,'org-chart-toolbar')
+    const workforce=node('div',undefined,'org-chart-counts')
+    workforce.append(stat('인부 / 정원',w.workers.length+' / '+housingCapacity(w)+'명'),
+      stat('미배치',unassigned+'명',unassigned?'org-unassigned':''))
+    const toolsPanel=node('div',undefined,'org-chart-tools')
+    toolsPanel.id='org-chart-tools'
+    toolsPanel.hidden=!orgToolsOpen
     const navigation=node('div',undefined,'org-nav')
     const switchTo=(render:()=>void)=>{render();dialog?.scrollTo(0,0)}
     const toolToggle=(label:string,id:string,open:boolean,toggle:()=>void)=>{
@@ -145,7 +154,34 @@ export function management(api:{
       action('모집',()=>switchTo(recruitment)),action('숙소',()=>switchTo(housing)),
       toolToggle('인원 이동','org-transfer-panel',orgTransferOpen,()=>{orgTransferOpen=!orgTransferOpen;orgPartAddOpen=false}),
       toolToggle('파트 추가','org-add-panel',orgPartAddOpen,()=>{orgPartAddOpen=!orgPartAddOpen;orgTransferOpen=false}))
-    dashboard.append(counts,navigation)
+    const managementToggle=toolToggle('관리','org-chart-tools',orgToolsOpen,()=>{orgToolsOpen=!orgToolsOpen})
+    managementToggle.classList.add('org-chart-tool-toggle')
+    toolbar.append(workforce,managementToggle)
+    toolsPanel.append(navigation)
+    dashboard.append(toolbar,toolsPanel)
+
+    const assignment=(position:Position,label:string)=>{
+      const incumbent=officerAt(w,position)
+      const box=node('div',undefined,'org-appointment')
+      const candidates=w.officers.filter(person=>person!==incumbent&&!person.locked)
+      const chooser=select(label+' 후보',[['','직책자 선택'],...candidates.map(person=>
+        [String(person.id),displayName(person)+' · '+positionName(w,person.position)] as [string,string])])
+      chooser.disabled=!!incumbent?.locked||!candidates.length||w.over
+      chooser.dataset.orgFocus='appoint-'+position
+      const assign=action(incumbent?'교체':'임명',()=>{
+        const candidate=candidates.find(person=>String(person.id)===chooser.value)
+        if(!candidate)return
+        if((incumbent||candidate.position)&&!confirm(candidate.name+'을 '+positionName(w,position)+'에 배치할까요?'))return
+        if(appoint(w,candidate,position))commit(org)
+      },true)
+      chooser.onchange=()=>{assign.disabled=!chooser.value||chooser.disabled}
+      box.append(labeled(label,chooser),assign)
+      if(incumbent)box.append(action('해임',()=>{
+        if(confirm(incumbent.name+'을 예비 명부로 보낼까요?')&&appoint(w,incumbent,null))commit(org)
+      },incumbent.locked||reserveCount(w)>=reserveLimit||w.over))
+      if(chooser.disabled&&!w.over)box.append(node('small',incumbent?.locked?'잠긴 직책자입니다.':'임명할 직책자가 없습니다.'))
+      return box
+    }
 
     const disclosure=(label:string,open:boolean,change:(value:boolean)=>void,kind:string)=>{
       const detail=node('details',undefined,kind)
@@ -202,21 +238,60 @@ export function management(api:{
     addButtons.append(labeled('파트 종류',partType),createPart)
     addButtons.id='org-add-panel'
     addButtons.hidden=!orgPartAddOpen
-    dashboard.append(transfer,addButtons)
+    toolsPanel.append(transfer,addButtons)
 
-    const hierarchy=node('div',undefined,'org-hierarchy')
-    if(!w.parts.length)hierarchy.append(node('p','아직 파트가 없습니다. 위의 ‘파트 추가’에서 시작하세요.','org-empty'))
+    const chart=node('section',undefined,'org-chart')
+    chart.setAttribute('aria-label','총괄 리더와 소속 파트')
+    const root=node('div',undefined,'org-chart-root')
+    const rootToggle=toolToggle('','org-chart-leader',orgLeaderOpen,()=>{orgLeaderOpen=!orgLeaderOpen})
+    rootToggle.classList.add('org-chart-leader','org-team-toggle')
+    rootToggle.append(organizationSlot('총괄 리더',officerAt(w,'leader')))
+    const leaderPanel=node('div',undefined,'org-chart-leader-panel')
+    leaderPanel.id='org-chart-leader';leaderPanel.hidden=!orgLeaderOpen
+    if(orgLeaderOpen)leaderPanel.append(assignment('leader','총괄 리더'))
+    root.append(rootToggle,leaderPanel)
+    const hierarchy=node('div',undefined,'org-chart-branches')
+    hierarchy.style.setProperty('--org-columns',String(Math.max(1,w.parts.length)))
+    if(w.parts.length===1)hierarchy.classList.add('org-chart-single')
+    if(w.parts.length>5)hierarchy.classList.add('org-chart-many')
+    if(!w.parts.length)hierarchy.append(node('p','관리 → 파트 추가에서 새 파트를 만들 수 있어요.','org-empty'))
+    chart.append(root,hierarchy)
+    dashboard.append(chart)
+    if(!w.parts.some(part=>part.id===openedPart))openedPart=undefined
+    if(openedPart===undefined)dashboard.append(node('p','파트 카드를 누르면 소속 팀이 펼쳐집니다.','org-chart-hint'))
     for(const part of w.parts){
       const teams=w.teams.filter(t=>t.part===part.id)
       const total=teams.reduce((sum,t)=>sum+teamSize(w,t.id),0)
+      const partLeader=officerAt(w,`part:${part.id}`)
+      const active=openedPart===part.id
+      const branch=node('div',undefined,'org-chart-branch org-role-'+part.role)
+      const panelId='org-chart-part-'+part.id
+      const partToggle=toolToggle('',panelId,active,()=>{
+        openedPart=active?undefined:part.id
+        openedTeams.clear();openedPartMenus.clear();addingTeam=undefined
+        if(!active)requestAnimationFrame(()=>{
+          const heading=document.getElementById(panelId)?.querySelector('h3')
+          if(!dialog||!heading)return
+          const viewport=dialog.getBoundingClientRect(), position=heading.getBoundingClientRect()
+          if(position.bottom+105>viewport.bottom)dialog.scrollTop+=position.top-viewport.top-18
+        })
+      })
+      partToggle.classList.add('org-chart-part','org-team-toggle')
+      partToggle.setAttribute('aria-label',part.name+' · '+teams.length+'팀 · '+total+'명')
+      const symbols:Record<Role,string>={mine:'⛏',dig:'↧',haul:'⬒',build:'⚒',smelt:'♨'}
+      const symbol=node('span',symbols[part.role], 'org-chart-symbol')
+      symbol.setAttribute('aria-hidden','true')
+      partToggle.append(symbol,node('strong',part.name),node('small',teams.length+'팀 · '+total+'명'))
+      branch.append(partToggle)
+      hierarchy.append(branch)
       const card=node('article',undefined,'org-part org-role-'+part.role)
+      card.id=panelId;card.hidden=!active
+      dashboard.append(card)
+      if(!active)continue
       const header=node('div',undefined,'org-part-head')
       const title=node('div',undefined,'org-title')
-      const partLeader=officerAt(w,`part:${part.id}`)
-      title.append(node('h3',part.name))
-      const countArea=node('div',undefined,'org-part-count')
-      countArea.append(node('strong',total+'명'),node('small',teams.length+'팀'))
-      header.append(title,organizationSlot('파트장',partLeader),countArea)
+      title.append(node('h3',part.name),node('small',teams.length+'팀 · '+total+'명'))
+      header.append(title,organizationSlot('파트장',partLeader))
       const groups=teams.map(team=>({team,effects:shownTeamEffects(w,team)}))
       type Effect=ReturnType<typeof shownTeamEffects>[number]
       function renderEffects(effects:(Effect&{teamName?:string})[],summary:boolean){
@@ -250,8 +325,14 @@ export function management(api:{
           const open=manage.hidden
           manage.hidden=!open
           toggle.setAttribute('aria-expanded',String(open))
-          if(open)openedTeams.add(team.id)
-          else openedTeams.delete(team.id)
+          if(open){
+            openedTeams.add(team.id)
+            requestAnimationFrame(()=>{
+              if(!dialog||manage.hidden||!manage.isConnected)return
+              const viewport=dialog.getBoundingClientRect(),position=manage.getBoundingClientRect()
+              if(position.top+90>viewport.bottom)dialog.scrollTop+=position.top-viewport.top-68
+            })
+          }else openedTeams.delete(team.id)
         })
         toggle.className='org-team-toggle'
         toggle.setAttribute('aria-label',team.name+' 상세')
@@ -261,7 +342,7 @@ export function management(api:{
         toggle.setAttribute('aria-expanded',String(!manage.hidden))
         const title=node('span',undefined,'org-team-title')
         title.append(node('strong',team.name),node('small',jobNames[jobId]))
-        toggle.append(title,organizationSlot('팀장',leader))
+        toggle.append(title,organizationSlot('팀장',leader),node('strong',members+' / '+teamLimit+'명','org-team-info'))
         const staff=node('div',undefined,'org-team-staff')
         staff.setAttribute('role','group')
         staff.setAttribute('aria-label',team.name+' 인원')
@@ -281,7 +362,7 @@ export function management(api:{
         }
         const teamInfo=node('strong',members+' / '+teamLimit+'명','org-team-info')
         staff.append(adjust(false),teamInfo,adjust(true))
-        header.append(toggle,staff)
+        header.append(toggle)
         detail.append(header)
         const job=select('작업 종류',jobsFor(part.role,w.specializedRoles).map(id=>[id,jobNames[id]]),jobId)
         job.disabled=jobsFor(part.role,w.specializedRoles).length===1
@@ -295,7 +376,7 @@ export function management(api:{
         })
         deleteTeam.classList.add('org-danger')
         actions.append(deleteTeam)
-        manage.append(renderEffects(effects,false))
+        manage.append(staff,assignment(`team:${team.id}`,'팀장'),renderEffects(effects,false))
         if(job.disabled)manage.append(node('small','고정 작업 · '+jobNames[jobId]))
         else manage.append(labeled('작업 종류',job))
         if(jobId==='forgeSupply')manage.append(node('small','창고에서 제련 예약 자재를 받아 제련소까지 운반합니다.'))
@@ -340,13 +421,14 @@ export function management(api:{
       const partActions=node('div',undefined,'org-settings-actions')
       const deletePart=action('파트 삭제',()=>{
         if(confirm('파트를 삭제하고 인부와 직책자를 미배치로 이동할까요?')&&removePart(w,part.id)){
-          openedPartMenus.delete(part.id)
+          openedPart=undefined;openedPartMenus.delete(part.id)
           for(const t of teams)openedTeams.delete(t.id)
           commit(org)
         }
       })
       deletePart.classList.add('org-danger')
       partActions.append(deletePart)
+      partActions.prepend(assignment(`part:${part.id}`,'파트장'))
       detail.append(partActions)
       footer.append(createTeam,detail)
       if(addingTeam===part.id){
@@ -373,9 +455,7 @@ export function management(api:{
         footer.append(form)
       }
       card.append(footer)
-      hierarchy.append(card)
     }
-    dashboard.append(hierarchy)
     body.append(dashboard)
     if(returning&&focused){
       const next=dashboard.querySelector<HTMLElement>('[data-org-focus="'+CSS.escape(focused)+'"]')

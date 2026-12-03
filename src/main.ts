@@ -3,7 +3,7 @@ import {buildHousing,ensureForgeSupplyOrganization,ensureSmeltingOrganization,ho
 import Phaser from 'phaser'
 import {idleActivity,teamActivity,waitingTeamsFirst} from './team-activity.ts'
 import {MineMap} from './map.ts'
-import {addBoreOrder,addMineOrder,addTunnel,cancelOrder,isDigOrder,setOrderPaused,setOrderTarget,columns,rows,createCampaignWorld,miningSite,tunnelAllowed,resources,takeOreDiscoveries,teamsForOrder,tick,xAt,yAt,surface,type World} from './world.ts'
+import {addBoreOrder,addMineOrder,addTunnel,cancelOrder,isDigOrder,setOrderPaused,setOrderTarget,columns,rows,createCampaignWorld,miningSite,tunnelAllowed,resources,takeOreDiscoveries,teamsForOrder,tick,xAt,yAt,surface,workerToolWork,type Order,type World} from './world.ts'
 import {options,rarities} from './recruit.ts'
 import {acknowledgeTributePopup,autoWorkerTools,buildAltar,craft,currentDay,hasRelic,ingotNames,legacyKey,materials,payTribute,relics,resurrect,setRelic,smelt,snapshot,roundDayLength,showTributePopup,timeRemaining,tributeReport,tributeRequirementText,tributeWarning,type Legacy,type TributeReport} from './expedition.ts'
 import {soilResource as buildingSoilResource} from './world.ts'
@@ -11,11 +11,15 @@ import {surfaceFits,availableForgePlots,buildForge,forgeLoad,forgeReady,forgeSiz
 import {backupKey,readBackup,readGame,writeRound} from './save.ts'
 import {management,pickDetail,pickTitle} from './management.ts'
 import './style.css'
+import './org-chart.css'
+import './work-board.css'
 import './ore-discovery.css'
 import './tribute.css'
 import './warehouse.css'
-import {forgeQueueView} from './forge-queue.ts'
+import {forgeQueueView,ingotIcon} from './forge-queue.ts'
 import './forge-queue.css'
+import {pickaxePicture} from './forge-visual.ts'
+import './forge-visual.css'
 import {buildingPicture,type BuildingPicture} from './building-art.ts'
 import './building-cards.css'
 import {stockPercent,upgradeWarehouse,warehouseIngotSpace,warehouseFillColors,warehouseCapacity,warehouseCombinedCapacity,warehouseIngotCapacity,warehouseLevel,warehouseMaxLevel,warehouseStored,warehouseTarget,warehouseUpgradeCost} from './warehouse.ts'
@@ -414,6 +418,9 @@ function forge(){
   const inventory=make('section',undefined,'forge-inventory')
   inventory.setAttribute('aria-label','제련 재고')
   const coal=make('strong',undefined,'forge-stock-coal')
+  const coalCount=make('span')
+  coal.append(resourceIcon(3),make('span',resources[3],'forge-sr-only'),coalCount)
+  coal.title=resources[3]
   const heading=make('div',undefined,'forge-queue-header')
   heading.append(make('h3','제련 재고'),coal)
   const grid=make('div',undefined,'forge-stock-grid')
@@ -425,20 +432,25 @@ function forge(){
   }
   for(const [i,name] of ingotNames.entries()){
     const card=make('div',undefined,'forge-stock-card')
+    card.style.setProperty('--forge-metal','#'+warehouseFillColors[i].toString(16).padStart(6,'0'))
     const counts=make('dl',undefined,'forge-stock-counts')
-    const quantity=(label:string)=>{
+    const quantity=(label:string,icon:SVGSVGElement)=>{
       const item=make('div')
       const value=make('dd')
-      item.append(make('dt',label),value)
+      const term=make('dt')
+      icon.classList.add('forge-stock-icon')
+      item.title=label
+      term.append(make('span',label,'forge-sr-only'),icon)
+      item.append(term,value)
       counts.append(item)
       return value
     }
-    const oreCount=quantity(resources[i]),ingotCount=quantity(name)
+    const oreCount=quantity(resources[i],resourceIcon(i)),ingotCount=quantity(name,ingotIcon(i))
     card.append(counts)
     const controls=make('div',undefined,'forge-stock-actions')
     const reserve=(count:number)=>{
       const label=count+'개 '+(surfaceForge?'예약':'제련')
-      const action=button(label,()=>{
+      const action=button('+'+count,()=>{
         if(!smelt(world,i,count)){setText(notice,'광석·석탄 재고 또는 대기열을 확인하세요.');return}
         commit(updateForgeDisplay)
         if(surfaceForge)setText(notice,name+' '+count+'개 예약')
@@ -451,15 +463,15 @@ function forge(){
     if(canSmelt)card.append(controls)
     grid.append(card)
     updates.push(()=>{
-      setText(oreCount,world.stock[i]+'개')
-      setText(ingotCount,world.ingots[i]+'개')
+      setText(oreCount,String(world.stock[i]))
+      setText(ingotCount,String(world.ingots[i]))
       const disabled=(count:number)=>world.over||world.stock[i]<count||world.stock[3]<count||(surfaceForge?!!facility&&forgeLoad(facility)+count>queueLimit:warehouseIngotSpace(world,i)<count)
       if(one)one.disabled=disabled(1)
       if(five)five.disabled=disabled(5)
     })
   }
   function updateInventory(){
-    setText(coal,'석탄 '+world.stock[3]+'개')
+    setText(coalCount,String(world.stock[3]))
     for(const update of updates)update()
   }
   updateInventory()
@@ -524,26 +536,64 @@ function forge(){
     updateForgeDisplay()
     setTimeout(refresh,300)
   }
-  refresh()
-  body.append(make('h3','곡괭이 제작'))
+  const tools=make('section',undefined,'forge-tools')
+  const recipes=make('div',undefined,'forge-recipes')
+  tools.append(make('h3','곡괭이 제작'),recipes)
+  body.append(tools)
   for(const [index,material] of materials.entries()){
     const label=material.ore<3?ingotNames[material.ore]:resources[material.ore]
-    const row=make('div',undefined,'perk')
-    row.append(make('span',material.name+' · 굴착·채굴 기본 '+Math.round((material.power-1)*100)+'%'),
-      button(label+' '+material.cost+'개',()=>{
-        if(!craft(world,index)){feedback('제작 재료가 부족합니다.');return}
-        commit(forge)
-      }))
-    body.append(row)
+    const card=make('article',undefined,'forge-recipe')
+    const bonus=make('small','+'+Math.round((material.power-1)*100)+'%','forge-recipe-bonus')
+    bonus.prepend(make('span','굴착·채굴 기본 ','forge-sr-only'))
+    const cost=button('',()=>{
+      if(!craft(world,index)){setText(notice,'제작 재료가 부족합니다.');return}
+      commit(updateForgeDisplay)
+      setText(notice,material.name+' 곡괭이 제작')
+    },'forge-recipe-cost')
+    cost.append(material.ore<3?ingotIcon(material.ore):resourceIcon(material.ore),make('b',String(material.cost)))
+    updates.push(()=>{
+      const available=(material.ore<3?world.ingots:world.stock)[material.ore]
+      const short=available<material.cost
+      const caption=material.name+' 곡괭이 제작 · '+label+' '+material.cost+'개'+(short?' · '+(material.cost-available)+'개 부족':'')
+      cost.disabled=world.over||short
+      cost.dataset.short=String(short)
+      cost.setAttribute('aria-label',caption)
+      cost.title=caption
+    })
+    card.append(pickaxePicture(index),make('strong',material.name),bonus,cost)
+    recipes.append(card)
   }
-  const assigned=new Map([...autoWorkerTools(world)].map(([worker,pick])=>[pick.id,worker]))
-  for(const pick of world.pickaxes){
-    const officer=world.officers.find(w=>w.pickaxe===pick.id)
-    const worker=world.workers.find(w=>w.id===assigned.get(pick.id))
-    const team=worker&&world.teams.find(t=>t.id===worker.team)
-    const holder=officer?officer.name+' (기존 직책자 장착)':worker?[team?.name,worker.name].filter(Boolean).join(' / ')+' (자동 장착)':'미장착'
-    body.append(make('small','#'+pick.id+' '+pickTitle(pick)+' · '+pickDetail(pick)+' · '+holder))
-  }
+  const gear=make('details',undefined,'forge-gear')
+  const gearSummary=make('summary')
+  const gearList=make('div',undefined,'forge-gear-grid')
+  gear.append(gearSummary,gearList)
+  body.append(gear)
+  let gearSignature=''
+  updates.push(()=>{
+    gear.hidden=!world.pickaxes.length
+    setText(gearSummary,'보유 곡괭이 '+world.pickaxes.length)
+    if(!gear.open)return
+    const assigned=new Map([...autoWorkerTools(world)].map(([worker,pick])=>[pick.id,worker]))
+    const entries=world.pickaxes.map(pick=>{
+      const officer=world.officers.find(w=>w.pickaxe===pick.id)
+      const worker=world.workers.find(w=>w.id===assigned.get(pick.id))
+      const team=worker&&world.teams.find(t=>t.id===worker.team)
+      const holder=officer?officer.name+' (직책자)':worker?[team?.name,worker.name].filter(Boolean).join(' / '):'미장착'
+      return {pick,holder}
+    })
+    const key=JSON.stringify(entries)
+    if(key===gearSignature)return
+    gearSignature=key
+    gearList.replaceChildren(...entries.map(({pick,holder})=>{
+      const item=make('div',undefined,'forge-gear-entry')
+      const text=make('span')
+      text.append(make('strong','#'+pick.id+' '+pickTitle(pick)+' · '+holder),make('small',pickDetail(pick)))
+      item.append(pickaxePicture(pick.material),text)
+      return item
+    }))
+  })
+  gear.ontoggle=updateInventory
+  refresh()
 }
 const formatTime=(seconds:number)=>Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')
 function legacyCard(entry:Legacy){
@@ -718,52 +768,150 @@ function refreshIdleHud(){
   if(details)refreshFieldActivity(details,unassigned)
 }
 let workSignature=''
-const workState=()=>world.orders.map(o=>[o.id,Boolean(o.paused),isDigOrder(o)&&Boolean(o.waiting),isDigOrder(o)?o.blockedBy?.join(','):''].join('/')).join('|')
-function workOrders(){
-  show('작업 명령')
-  workSignature=workState()
-  if(!world.orders.length){body.append(make('p','등록된 작업 명령이 없습니다.'));return}
-  for(const order of world.orders){
+const workState=()=>world.orders.map(o=>[o.id,o.target,Boolean(o.paused),isDigOrder(o)&&Boolean(o.waiting),isDigOrder(o)?o.blockedBy?.join(','):''].join('/')).join('|')
+const workBore=(id:number)=>world.orders.find(o=>o.kind==='bore'&&o.digId===id)
+function workOrderRank(order:Order){
+  if(order.paused)return 2
+  return isDigOrder(order)&&order.waiting&&(!workBore(order.id)||workBore(order.id)?.paused)?0:1
+}
+function orderProgress(order:Order){
+  if(order.kind==='tunnel'){
     const tunnel=world.tunnels.find(t=>t.id===order.id)
-    const dig=isDigOrder(order)?order:null
-    const bore=dig?world.orders.find(o=>o.kind==='bore'&&o.digId===dig.id):undefined
-    const label=order.kind==='mine'?'지속 채굴 · '+oreNames[world.veins[order.vein].ore]:
-      order.kind==='bore'?'관통 채굴 · 명령 #'+order.digId:
-      tunnel?'터널 · '+Math.floor(100*tunnel.opened/tunnel.path.at(-1)!.distance)+'%':
-      '방 · '+order.cells.filter(id=>world.cells[id].room).length+' / '+order.cells.length
-    const line=make('div',undefined,'group')
-    line.append(make('strong','#'+order.id+' · '+label))
-    if(dig?.waiting){
-      const names=[...new Set((dig.blockedBy??[]).map(id=>world.veins[id]).filter(Boolean).map(vein=>oreNames[vein.ore]))]
-      const blocked=names.length?names.join('·'):'광맥'
-      line.append(make('small',blocked+' · '+(bore&&!bore.paused?'관통 채굴 중':'굴착 중단 · 관통 채굴 대기')))
+    const total=tunnel?.path.at(-1)?.distance??0
+    return total>0?Math.min(100,Math.floor(tunnel!.opened/total*100)):0
+  }
+  if(order.kind==='room')return Math.floor(100*order.cells.filter(id=>world.cells[id]?.room).length/Math.max(1,order.cells.length))
+}
+
+function refreshWorkOrders(board:HTMLElement){
+  const active=new Map<number,Set<string>>()
+  for(const worker of world.workers){
+    const work=workerToolWork(worker)
+    if(!work||!('order' in work))continue
+    const names=active.get(work.order)??new Set<string>()
+    names.add(world.teams.find(t=>t.id===worker.team)?.name??worker.name)
+    active.set(work.order,names)
+  }
+  let blocked=0,working=0,pausedCount=0,queued=0
+  for(const row of board.querySelectorAll<HTMLDetailsElement>('[data-order-id]')){
+    const order=world.orders.find(o=>o.id===Number(row.dataset.orderId))
+    if(!order)continue
+    const bore=isDigOrder(order)?workBore(order.id):undefined
+    const teams=active.get(bore?.id??order.id)
+    const names=isDigOrder(order)&&order.waiting?[...new Set((order.blockedBy??[]).map(id=>world.veins[id]).filter(Boolean).map(v=>oreNames[v.ore]))]:[]
+    const rank=workOrderRank(order)
+    const status=order.paused?'일시정지':rank===0?bore?.paused?'관통 일시정지':(names.slice(0,1)[0]??'광맥')+'에 막힘':
+      bore?'관통 '+(teams?.size?'채굴 중':'대기'):teams?.size?'작업 중':'대기'
+    const chip=row.querySelector<HTMLElement>('.work-status')!
+    row.dataset.state=order.paused?'paused':rank===0?'blocked':teams?.size?'active':'waiting'
+    if(chip.textContent!==status)chip.textContent=status
+    if(rank===0)blocked++
+    else if(order.paused)pausedCount++
+    else if(teams?.size)working++
+    else queued++
+    const name=row.querySelector<HTMLElement>('.work-assigned')!
+    const text=teams?.size?[...teams].slice(0,2).join(' · ')+(teams.size>2?' 외 '+(teams.size-2)+'팀':''):name.dataset.fallback!
+    if(name.textContent!==text)name.textContent=text
+    const percent=orderProgress(order)
+    if(percent!==undefined){
+      const meter=row.querySelector<HTMLProgressElement>('progress')!
+      const value=row.querySelector<HTMLElement>('.work-percent')!
+      if(meter.value!==percent)meter.value=percent
+      if(value.textContent!==percent+'%')value.textContent=percent+'%'
     }
-    if(order.paused)line.append(make('small','일시정지됨'))
-    const actions=make('div',undefined,'row')
-    if(order.kind==='bore'&&world.specializedRoles)line.append(make('small','광산파트가 암반을 제거하면 터널굴착팀이 굴착을 이어갑니다.'))
+  }
+  for(const [kind,count] of Object.entries({blocked,working,paused:pausedCount,queued})){
+    const text=board.querySelector<HTMLElement>('[data-work-count="'+kind+'"]')!
+    if(text.textContent!==String(count))text.textContent=String(count)
+    text.parentElement!.hidden=!count
+  }
+}
+
+function workOrders(openId?:number){
+  const previous=body.querySelector('.work-board')
+  const scroll=previous?panel.scrollTop:0
+  const opened=new Set([...(previous?.querySelectorAll<HTMLDetailsElement>('details[open]')??[])].map(el=>Number(el.dataset.orderId)))
+  if(openId!==undefined)opened.add(openId)
+  show('작업 현황')
+  workSignature=workState()
+  const board=make('section',undefined,'work-board')
+  const toolbar=make('div',undefined,'work-toolbar')
+  const counts=make('div',undefined,'work-counts')
+  for(const [id,label] of [['working','작업 중'],['blocked','막힘'],['queued','대기'],['paused','일시정지']]){
+    const chip=make('span',label)
+    const count=make('b','0')
+    count.dataset.workCount=id
+    chip.append(count);counts.append(chip)
+  }
+  toolbar.append(counts,button('팀별 현황',fieldActivity))
+  board.append(toolbar)
+  const orders=world.orders.filter(order=>order.kind!=='bore'||!world.orders.some(other=>other.id===order.digId&&isDigOrder(other)))
+  orders.sort((a,b)=>workOrderRank(a)-workOrderRank(b)||a.id-b.id)
+  if(!orders.length)board.append(make('p','등록된 굴착·채굴 작업이 없어요.','work-empty'))
+  for(const order of orders){
+    const dig=isDigOrder(order)?order:null
+    const bore=dig?workBore(dig.id):undefined
+    const ore=order.kind==='mine'?world.veins[order.vein]?.ore:undefined
+    const kind=order.kind==='mine'?(oreNames[ore??0]??'광석')+' 채굴':order.kind==='bore'?'관통 채굴':order.kind==='tunnel'?'터널 굴착':'방 굴착'
+    const row=make('details',undefined,'work-row')
+    row.dataset.orderId=String(order.id)
+    row.open=opened.has(order.id)
+    const summary=make('summary')
+    const icon=make('span',dig?'⛏':'◆','work-icon')
+    icon.setAttribute('aria-hidden','true')
+    if(ore!==undefined)icon.classList.add('ore-'+ore)
+    const identity=make('span',undefined,'work-identity')
+    const assigned=make('small',undefined,'work-assigned')
+    const candidates=world.specializedRoles||order.kind==='mine'?teamsForOrder(world,order.kind,ore):world.teams
+    const excluded=order.kind==='mine'?order.excludedTeams??[]:[]
+    const staffed=candidates.filter(team=>!excluded.includes(team.id)&&teamSize(world,team.id)>0)
+    const allCaption=order.kind==='mine'||order.kind==='bore'?'모든 적합 채굴팀':world.specializedRoles?'모든 터널굴착팀':'모든 적합 팀'
+    assigned.dataset.fallback=order.target==='all'?(staffed.length===1?staffed[0].name:excluded.length?'적합 채굴팀 · '+excluded.length+'팀 제외':allCaption):
+      (world.teams.find(t=>'t'+t.id===order.target)?.name??world.workers.find(w=>'w'+w.id===order.target)?.name??'배정 대상 없음')
+    identity.append(make('strong',kind),assigned)
+    const status=make('span',undefined,'work-status')
+    summary.append(icon,identity,status)
+    if(dig){
+      const progress=make('span',undefined,'work-progress')
+      const bar=make('progress')
+      bar.max=100
+      bar.setAttribute('aria-label',kind+' 진행률')
+      progress.append(bar,make('b',undefined,'work-percent'))
+      summary.append(progress)
+    }
+    const controls=make('div',undefined,'work-controls')
     if(order.kind!=='bore'){
       const teamSelect=make('select')
       teamSelect.setAttribute('aria-label','작업 배정 팀')
-      teamSelect.add(new Option(world.specializedRoles?(order.kind==='mine'?'모든 적합 채굴팀':'모든 터널굴착팀'):'모든 적합 팀','all'))
-      for(const team of world.specializedRoles||order.kind==='mine'?teamsForOrder(world,order.kind,order.kind==='mine'?world.veins[order.vein]?.ore:undefined):world.teams)teamSelect.add(new Option(team.name,'t'+team.id))
-      if(![...teamSelect.options].some(o=>o.value===order.target))teamSelect.add(new Option('개별 기존 명령',order.target))
+      teamSelect.add(new Option(allCaption,'all'))
+      for(const team of candidates)teamSelect.add(new Option(team.name,'t'+team.id))
+      if(![...teamSelect.options].some(o=>o.value===order.target))teamSelect.add(new Option('개별 기존 배정',order.target))
       teamSelect.value=order.target
       teamSelect.onchange=()=>{if(setOrderTarget(world,order.id,teamSelect.value))commit(workOrders)}
-      actions.append(teamSelect)
+      controls.append(teamSelect)
     }
-    if(dig?.waiting&&!bore)actions.append(button('관통 채굴',()=>{
-      if(confirm('이 경로와 부딪히는 각 광석 구획의 잔량을 모두 채굴해야 통과할 수 있습니다. 관통 채굴을 시작할까요?')&&addBoreOrder(world,order.id)){
-        commit(workOrders)
-      }
+    if(dig?.waiting&&!bore)controls.append(button('관통 채굴',()=>{
+      if(confirm('부딪힌 광석을 채굴해 통로를 뚫을까요?')&&addBoreOrder(world,order.id))commit(workOrders)
     },'primary'))
-    actions.append(button(order.paused?'재개':'일시정지',()=>{
+    controls.append(button(order.paused?'재개':'일시정지',()=>{
       if(setOrderPaused(world,order.id,!order.paused))commit(workOrders)
-    }),button('취소',()=>{
-      if(cancelOrder(world,order.id))commit(workOrders)
-    }))
-    line.append(actions)
-    body.append(line)
+    }),button('작업 취소',()=>{
+      if(confirm(dig?'작업을 취소할까요? 이미 굴착한 통로는 남습니다.':'채굴을 취소할까요?')&&cancelOrder(world,order.id))commit(workOrders)
+    },'work-cancel'))
+    if(bore){
+      controls.append(button(bore.paused?'관통 재개':'관통 일시정지',()=>{
+        if(setOrderPaused(world,bore.id,!bore.paused))commit(workOrders)
+      }),button('관통 취소',()=>{
+        if(confirm('관통 채굴을 취소할까요?')&&cancelOrder(world,bore.id))commit(workOrders)
+      },'work-cancel'))
+    }
+    row.append(summary,controls)
+    board.append(row)
   }
+  body.append(board)
+  refreshWorkOrders(board)
+  panel.scrollTop=scroll
+  if(openId!==undefined)board.querySelector('[data-order-id="'+openId+'"]')?.scrollIntoView({block:'nearest'})
 }
 
 function gameOver(candidate?:number){
@@ -840,7 +988,7 @@ function startNewRound(){
 }
 el('org').onclick=manage.org;el('market').onclick=market;el('forge').onclick=forge
 el('expedition').onclick=expedition
-el('work').onclick=workOrders
+el('work').onclick=()=>workOrders()
 el('construction').onclick=construction
 panel.addEventListener('cancel',event=>{if(world.over)event.preventDefault()})
 el('close').onclick=()=>panel.close()
@@ -948,22 +1096,32 @@ function depositInfo(){
     if(!staffed.some(team=>team.value===select.value))select.value=staffed.length===1?staffed[0].value:''
     select.disabled=!staffed.length
   }
-  const assigned=ordered&&(ordered.target==='all'?'모든 적합 채굴팀':world.teams.find(team=>'t'+team.id===ordered.target)?.name)
+  const assigned=ordered&&(ordered.target==='all'?(ordered.kind==='mine'&&ordered.excludedTeams?.length?
+    '적합 채굴팀 · '+ordered.excludedTeams.length+'팀 제외':'모든 적합 채굴팀'):world.teams.find(team=>'t'+team.id===ordered.target)?.name)
   const status=world.over?'회차 종료':vein.remaining===0?'고갈됨':ordered?.paused?'지속 채굴 일시정지':active?'채굴 중':ordered?'지속 채굴 등록됨':
     !candidates.length?'이 광석을 캘 수 있는 팀이 없어요.':!staffed.length?'조직에서 채굴팀에 인부를 배치하세요.':'지속 채굴 가능'
   el('deposit-status').textContent=assigned?status+' · '+assigned:status
   const mine=el<HTMLButtonElement>('deposit-mine')
-  const updateAction=()=>{mine.disabled=world.over||vein.remaining===0||(!ordered&&!staffed.some(team=>team.value===select.value))}
+  const switching=()=>!!select.value&&world.orders.some(o=>o.kind==='mine'&&(o.target===select.value||
+    o.target==='all'&&!o.excludedTeams?.includes(Number(select.value.slice(1)))&&world.workers.some(worker=>{
+      const work=workerToolWork(worker)
+      return 't'+worker.team===select.value&&work?.kind==='mine'&&work.order===o.id
+    })))
+  const updateAction=()=>{
+    mine.disabled=world.over||vein.remaining===0||(!ordered&&!staffed.some(team=>team.value===select.value))
+    const label=ordered?'채굴 현황 보기':switching()?'이 광맥으로 전환':'채굴 시작'
+    if(mine.textContent!==label)mine.textContent=label
+  }
   updateAction()
   select.onchange=updateAction
-  mine.textContent=ordered?'채굴 명령 보기':'채굴 시작'
   mine.onclick=()=>{
-    if(ordered){workOrders();return}
+    if(ordered){workOrders(ordered.id);return}
     const team=staffed.find(team=>team.value===select.value)
+    const changedMine=switching()
     if(team&&addMineOrder(world,vein.id,team.value)){
       persist()
       hud()
-      message(team.name+'에 '+oreNames[vein.ore]+' 지속 채굴을 배정했습니다.')
+      message(team.name+' → '+oreNames[vein.ore]+(changedMine?' 전환':' 채굴'))
     }else depositInfo()
   }
 }
@@ -994,7 +1152,8 @@ function refreshOreNotice(){
 function hud(){
   refreshBuildingPlacement()
   refreshOreNotice()
-  if(panel.open&&el('panel-title').textContent==='작업 명령'&&workSignature!==workState())workOrders()
+  const work=panel.open?body.querySelector<HTMLElement>('.work-board'):null
+  if(work){if(workSignature!==workState())workOrders();else refreshWorkOrders(work)}
   depositInfo()
   refreshWarehouse()
   for(const [i,value] of world.stock.entries()){

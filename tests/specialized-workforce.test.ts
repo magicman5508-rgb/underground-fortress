@@ -13,16 +13,18 @@ const tunnel=[cellCenter(idAt(19,5)),cellCenter(idAt(19,12))]
 const openingSoil=[[0,0],[-6,62],[-13,87],[16,108],[55,105],[84,103],[102,85]]
   .map(([x,y])=>({x:tunnel[0].x+x,y:tunnel[0].y+y}))
 
-test('new campaigns start with two workers per specialist part and existing rounds retain their rosters',()=>{
+test('new campaigns start with one miner per ore and preserve rosters and housing for both older round types',()=>{
   const w=createCampaignWorld(()=>.3)
   assert.deepEqual(w.parts.map(part=>part.role),['mine','dig','haul','build','smelt'])
-  assert.deepEqual(w.teams.map(team=>teamSize(w,team.id)),[2,2,2,2,0,0])
-  assert.equal(new Set(w.workers.map(worker=>worker.at)).size,8)
+  assert.deepEqual(w.teams.filter(team=>team.part===1).map(team=>[team.job,teamSize(w,team.id)]),
+    [['iron',1],['coal',1],['copper',1],['gold',1]])
+  assert.deepEqual(w.teams.filter(team=>team.part!==1).map(team=>teamSize(w,team.id)),[2,2,2,0,0])
+  assert.equal(new Set(w.workers.map(worker=>worker.at)).size,10)
   assert.ok(w.workers.every(worker=>terrainFor(w).open[worker.at]))
   assert.equal(w.workers.length,housingCapacity(w))
-  assert.equal(housingCapacity(w),8)
+  assert.equal(housingCapacity(w),10)
   assert.equal(w.officers.length,1)
-  assert.equal(new Set([...w.parts,...w.teams,...w.workers,...w.officers].map(x=>x.id)).size,20)
+  assert.equal(new Set([...w.parts,...w.teams,...w.workers,...w.officers].map(x=>x.id)).size,25)
   assert.equal(addTeam(w,1,'mixed'),undefined)
   assert.equal(addTeam(w,1,'dig'),undefined)
   assert.equal(changeTeamJob(w,w.teams[0],'dig'),false)
@@ -31,9 +33,14 @@ test('new campaigns start with two workers per specialist part and existing roun
   assert.equal(housingCapacity(old),4)
   assert.equal(old.teams[0].job,'mixed')
   assert.ok(addTunnel(old,openingSoil,'t3'))
+  const prior=createWorld(()=>.3,2,true,true)
+  const restored=readGame({getItem:()=>JSON.stringify(prior)}).world!
+  assert.deepEqual(restored,prior)
+  assert.equal(housingCapacity(restored),8)
+  assert.equal(prior.teams[0].job,'mine')
   const saved=readGame({getItem:()=>JSON.stringify(w)}).world!
   assert.equal(saved.specializedRoles,true)
-  assert.equal(housingCapacity(saved),8)
+  assert.equal(housingCapacity(saved),10)
 })
 
 test('tunnel and room orders reject non-digging teams and only diggers excavate even on an all-team order',()=>{
@@ -108,7 +115,7 @@ test('only construction specialists build surface lodging and the first new lodg
   for(const worker of builders)worker.team=8
   advance(w,65,()=>housingReady(w.housing[0]))
   assert.ok(housingReady(w.housing[0]))
-  assert.equal(housingCapacity(w),12)
+  assert.equal(housingCapacity(w),14)
   assert.equal(housingOccupancy(w,w.housing[0].id),0)
 })
 

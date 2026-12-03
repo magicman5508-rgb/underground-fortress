@@ -29,13 +29,15 @@ test('small, medium and large forges cap workers physically present and produce 
     assert.equal(forge.work,0)
     assert.equal(w.ingots[1],0)
     const supply=w.teams.find(t=>t.job==='forgeSupply')!
-    assert.ok(moveWorkers(w,5,supply.id,2))
+    const miningTeams=w.teams.filter(team=>team.job==='iron'||team.job==='coal')
+    for(const source of miningTeams)assert.ok(moveWorkers(w,source.id,supply.id,1))
     advance(w,150,()=>forgeSupplyCounts(w).delivered===12)
     assert.equal(forgeSupplyCounts(w).delivered,12)
-    assert.ok(moveWorkers(w,supply.id,5,2))
+    for(const target of miningTeams)assert.ok(moveWorkers(w,supply.id,target.id,1))
     const team=w.teams.find(t=>t.job==='smelt')!
     assert.equal(teamSize(w,team.id),0)
-    for(const from of [5,6,7])assert.ok(moveWorkers(w,from,team.id,2))
+    for(const source of miningTeams)assert.ok(moveWorkers(w,source.id,team.id,1))
+    for(const from of [6,7])assert.ok(moveWorkers(w,from,team.id,2))
     assert.equal(smeltingWorkers(w).length,6)
     advance(w,25,()=>w.workers.filter(worker=>worker.status==='제련 중').length===size.crew)
     const atForge=w.workers.filter(worker=>worker.status==='제련 중')

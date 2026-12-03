@@ -38,6 +38,7 @@ export class MineMap extends Phaser.Scene {
   private workerActors:WorkerActor[]=[]
   private sparks!:Phaser.GameObjects.Graphics
   private plans!:Phaser.GameObjects.Graphics
+  private constructionLabels:Phaser.GameObjects.Text[]=[]
   private terrainKey=''
   private depositKey=''
   private lastWorld?:World
@@ -52,6 +53,7 @@ export class MineMap extends Phaser.Scene {
     this.plans=this.add.graphics()
     this.actorLayer=this.add.container()
     this.workerActors=[]
+    this.constructionLabels=[]
     this.sparks=this.add.graphics()
     prepareWorkerArt(this)
     this.cameras.main.setBackgroundColor(0x9bb5bd)
@@ -359,13 +361,35 @@ export class MineMap extends Phaser.Scene {
   }
   private drawPlans(world:World){
     const g=this.plans.clear()
+    let labelIndex=0
+    const showProgress=(anchor:number,width:number,top:number,progress:number,seconds:number)=>{
+      let label=this.constructionLabels[labelIndex]
+      if(!label){
+        label=this.add.text(0,0,'',{
+          fontFamily:'system-ui, sans-serif',fontSize:'15px',fontStyle:'bold',
+          color:'#fff3d7',backgroundColor:'#282630',padding:{x:5,y:2},
+        }).setOrigin(.5,1)
+        this.constructionLabels.push(label)
+      }
+      labelIndex++
+      const percent=Math.max(0,Math.min(99,Math.floor(progress/seconds*100)))
+      label.setPosition((xAt(anchor)+width/2)*size,top-3).setVisible(true)
+      label.setScale(Math.max(1,1/this.cameras.main.zoom))
+      const text=percent+'%'
+      if(text!==label.text)label.setText(text)
+    }
     if(world.forge){
       const type=forgeSize(world.forge)
-      this.drawSurfaceBuilding(g,world.forge.anchor,type.width,type.height,forgeReady(world.forge),true)
+      const ready=forgeReady(world.forge)
+      this.drawSurfaceBuilding(g,world.forge.anchor,type.width,type.height,ready,true)
+      if(!ready)showProgress(world.forge.anchor,type.width,ground-type.height*size,world.forge.progress,type.seconds)
     }
     for(const lodging of world.housing){
       const type=housingTypes[lodging.kind]
-      if(lodging.surface){this.drawSurfaceBuilding(g,lodging.anchor,type.width,type.height,housingReady(lodging),false,lodging.level);continue}
+      const ready=housingReady(lodging)
+      const top=lodging.surface?ground-((lodging.level??0)+type.height)*size:yAt(lodging.anchor)*size
+      if(!ready)showProgress(lodging.anchor,type.width,top,lodging.progress,type.seconds)
+      if(lodging.surface){this.drawSurfaceBuilding(g,lodging.anchor,type.width,type.height,ready,false,lodging.level);continue}
       const x=xAt(lodging.anchor)*size,y=yAt(lodging.anchor)*size
       g.fillStyle(housingReady(lodging)?0x3d685c:0x775c45,.9)
         .fillRoundedRect(x+3,y+3,type.width*size-6,type.height*size-6,6)
@@ -374,6 +398,7 @@ export class MineMap extends Phaser.Scene {
         g.fillStyle(0x92a9a0).fillRoundedRect(x+9+i*size,y+17,19,10,2)
       }
     }
+    for(let i=labelIndex;i<this.constructionLabels.length;i++)this.constructionLabels[i].setVisible(false)
     for(const order of world.orders){
       if(!isDigOrder(order))continue
       const bore=order.waiting?world.orders.find(o=>o.kind==='bore'&&o.digId===order.id):undefined

@@ -14,10 +14,13 @@ test('field report lists each team separately and counts mixed statuses',()=>{
   w.workers[5].status='수거할 적치물 없음'
   const otherTeam=addTeam(w,1,'iron')!
   assert.deepEqual(teamActivity(w).map(({name,workers,status})=>[name,workers,status]),[
-    ['일반채굴 A팀',2,'채굴 중'],
+    ['철광채굴 A팀',1,'채굴 중'],
     ['터널굴착 A팀',2,'굴착 중 1명 · 굴착 지원 1명'],
     ['운반 A팀',2,'운반 중 1명 · 적치물 대기 1명'],
     ['시설건설 A팀',2,'작업 대기'],
+    ['석탄채굴 A팀',1,'채굴 중'],
+    ['구리광채굴 A팀',1,'작업 대기'],
+    ['금광채굴 A팀',1,'작업 대기'],
     ['제련 A팀',0,'인원 없음'],
     ['제련보급 A팀',0,'인원 없음'],
     [otherTeam.name,0,'인원 없음'],

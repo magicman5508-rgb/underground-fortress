@@ -23,7 +23,7 @@ const make=<K extends keyof HTMLElementTagNameMap>(tag:K,className:string)=>{
 }
 
 const metalColors=['#f6c96f','#c6d2e6','#e69368']
-function ingotIcon(type:number){
+export function ingotIcon(type:number){
   const ns='http://www.w3.org/2000/svg'
   const svg=document.createElementNS(ns,'svg')
   svg.setAttribute('viewBox','0 0 32 24')

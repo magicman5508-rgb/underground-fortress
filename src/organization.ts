@@ -196,7 +196,7 @@ export function removePart(world:World,id:number){
   world.parts=world.parts.filter(p=>p.id!==id)
   return true
 }
-export const baseHousingCapacity=(world:World)=>world.specializedRoles?8:4
+export const baseHousingCapacity=(world:World)=>world.specializedRoles?(world.starterBeds===10?10:8):4
 export const housingCapacity=(world:World)=>baseHousingCapacity(world)+world.housing.reduce((total,h)=>total+(housingReady(h)?housingTypes[h.kind].beds:0),0)
 export const housingReady=(h:Housing)=>h.progress>=housingTypes[h.kind].seconds
 export function housingCells(anchor:number,kind:number){
