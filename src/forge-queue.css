@@ -43,12 +43,3 @@
 }
 
 .forge-build-options{display:grid;gap:6px;min-width:0}
-.forge-build-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
-.forge-build-card{display:grid;align-content:start;gap:4px;padding:6px;border:1px solid #544f5e;border-radius:8px;background:#272e3d;min-width:0}
-.forge-build-card h3{font-size:14px}
-.forge-build-card>button{min-width:0;padding-inline:4px;font-size:12px}
-.forge-build-costs{display:grid;gap:3px}
-.forge-build-material{display:flex;align-items:center;gap:4px;min-width:0;padding:3px 4px;background:#1e2634;border:1px solid #4b5363;border-radius:5px;font-size:12px}
-.forge-build-material svg{display:block;width:14px;height:14px;flex:none}
-.forge-build-material strong{font-variant-numeric:tabular-nums}
-.forge-build-material.is-short{color:#ffc0ad;border-color:#a6665d}
