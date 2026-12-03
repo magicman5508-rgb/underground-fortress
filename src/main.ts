@@ -1,8 +1,9 @@
 /// <reference types="vite/client" />
-import {buildHousing,housingFits,housingTypes,partPresets} from './organization.ts'
+import {buildHousing,housingFits,housingTypes} from './organization.ts'
 import Phaser from 'phaser'
+import {teamActivity} from './team-activity.ts'
 import {MineMap} from './map.ts'
-import {addBoreOrder,addMineOrder,addRoom,addTunnel,cancelOrder,isDigOrder,setOrderPaused,setOrderTarget,columns,rows,createCampaignWorld,miningSite,roomAllowed,tunnelAllowed,resources,storageCaps,stockLimit,takeOreDiscoveries,teamsForOrder,tick,xAt,yAt,surface,type World} from './world.ts'
+import {addBoreOrder,addMineOrder,addTunnel,cancelOrder,isDigOrder,setOrderPaused,setOrderTarget,columns,rows,createCampaignWorld,miningSite,tunnelAllowed,resources,storageCaps,stockLimit,takeOreDiscoveries,teamsForOrder,tick,xAt,yAt,surface,type World} from './world.ts'
 import {options,rarities} from './recruit.ts'
 import {acknowledgeTributePopup,buildAltar,craft,currentDay,hasRelic,ingotNames,legacyKey,materials,payTribute,relics,resurrect,setRelic,smelt,snapshot,roundDayLength,showTributePopup,timeRemaining,tributeReport,tributeRequirementText,tributeWarning,type Legacy,type TributeReport} from './expedition.ts'
 import {soilResource as buildingSoilResource} from './world.ts'
@@ -69,29 +70,24 @@ const scene=new MineMap(()=>world,()=>{
   el('confirm').hidden=!show
 },selectDeposit,anchor=>manage.housing(anchor),forge,anchor=>selectBuildingPlot(anchor))
 new Phaser.Game({type:Phaser.AUTO,parent:'canvas',scene,scale:{mode:Phaser.Scale.RESIZE},render:{antialias:true,pixelArt:false},backgroundColor:'#9bb5bd',audio:{noAudio:true}})
-for(const mode of ['pan','dig','room','mine'] as const) el(mode==='mine'?'ore-mine':mode).onclick=()=>{
+for(const mode of ['pan','dig','mine'] as const) el(mode==='mine'?'ore-mine':mode).onclick=()=>{
   leaveBuildingPlacement();scene.mode=mode;scene.clearDraft()
   if(mode!=='pan')selectDeposit(null)
-  for(const name of ['pan','dig','room','mine'] as const){
+  for(const name of ['pan','dig','mine'] as const){
     const tool=el(name==='mine'?'ore-mine':name)
     tool.classList.toggle('active',mode===name)
     tool.setAttribute('aria-pressed',String(mode===name))
   }
   if(mode==='mine')message('발견한 광맥을 눌러 지속 채굴 명령을 내리세요.')
-  else if(mode!=='pan')message(mode==='dig'?'열린 곳에서 시작해 터널을 그리세요.':'열린 곳과 맞닿게 직사각형을 그리세요.')
+  else if(mode==='dig')message('열린 곳에서 시작해 터널을 그리세요.')
 }
 el('plus').onclick=()=>scene.zoom(.24)
 el('minus').onclick=()=>scene.zoom(-.2)
 el('cancel').onclick=()=>scene.clearDraft()
 el('apply').onclick=()=>{
   const target=el<HTMLSelectElement>('target').value
-  if(scene.mode==='room'){
-    if(!roomAllowed(world,scene.roomDraft)){message('열린 통로에 맞닿게 방을 그리세요.');return}
-    if(!addRoom(world,scene.roomDraft,target)){message('굴착할 공간을 포함하세요.');return}
-  }else{
-    if(!tunnelAllowed(world,scene.draft)){message('지표면이나 열린 터널에서 선을 시작하세요.');return}
-    if(!addTunnel(world,scene.draft,target)){message('손가락으로 터널 경로를 조금 더 길게 그리세요.');return}
-  }
+  if(!tunnelAllowed(world,scene.draft)){message('지표면이나 열린 터널에서 선을 시작하세요.');return}
+  if(!addTunnel(world,scene.draft,target)){message('손가락으로 터널 경로를 조금 더 길게 그리세요.');return}
   scene.clearDraft()
   persist()
   message('굴착 명령을 등록했습니다.')
@@ -145,7 +141,7 @@ function construction(){
     return element
   }
   const surfaceBuild=world.rulesVersion===2
-  grid.append(card('숙소',surfaceBuild?'지상에 지어 일반 인부 정원을 늘려요.':'완성된 지하 방을 숙소로 바꿔 일반 인부 정원을 늘려요.','숙소 건설',()=>manage.housing()),
+  grid.append(card('숙소','지상에 지어 일반 인부 정원을 늘려요.','숙소 건설',()=>manage.housing()),
     card('제련소',surfaceBuild?'흙 '+forgeCost.soil+'개와 석재 '+forgeCost.stone+'개로 지어요. 광석을 주괴로 만들 수 있어요.':'이 회차에서는 기본 제련소를 바로 사용할 수 있어요.',
       surfaceBuild&&!world.forge?'지도에서 제련소 부지 선택':'제련소 보기',surfaceBuild&&!world.forge?startForgePlacement:forge))
   body.append(grid,make('small',world.specializedRoles?'건설팀이 시공합니다.':'건설팀이나 종합작업팀이 시공합니다.'))
@@ -199,7 +195,7 @@ function startForgePlacement(){
 }
 function startHousingPlacement(kind:number){
   const type=housingTypes[kind]
-  if(world.rulesVersion!==2||!type)return
+  if(!type)return
   startBuildingPlacement({
     name:type.name,width:type.width,height:type.height,isForge:false,
     plots:surfaceChoices(type.width).filter(anchor=>housingFits(world,anchor,kind)),
@@ -662,18 +658,24 @@ function hud(){
   el('expedition').classList.toggle('danger',warning?.resources.some(item=>item.missing>0)??false)
   const tribute=panel.open?body.querySelector<HTMLElement>('[data-tribute-live]'):null
   if(tribute)refreshExpeditionTribute(tribute,warning)
-  const activity=el('activity')
-  activity.replaceChildren(make('strong','현장 작업'),make('small','명령 '+world.orders.length+'건 · 인부 '+world.workers.length+'명'))
-  const staff=world.workers.map(worker=>({worker,role:world.parts.find(p=>p.id===world.teams.find(t=>t.id===worker.team)?.part)?.role}))
-  if(world.specializedRoles){
-    for(const [role,name] of Object.entries(partPresets)){
-      const workers=staff.filter(entry=>entry.role===role)
-      const current=workers.find(({worker})=>!worker.status.includes('대기'))?.worker??workers[0]?.worker
-      const row=make('div',undefined,'field-role org-role-'+role)
-      row.append(make('b',name),make('span',current?.status??'인원 없음'))
-      activity.append(row)
-    }
-  }else for(const {worker:w} of staff.slice(0,4))activity.append(make('div',w.name+' · '+w.status))
+  const counts='명령 '+world.orders.length+'건 · 인부 '+world.workers.length+'명'
+  const countNode=el('field-counts')
+  if(countNode.textContent!==counts)countNode.textContent=counts
+  const list=el('field-teams')
+  const teams=teamActivity(world),signature=JSON.stringify(teams)
+  if(list.dataset.signature!==signature){
+    list.dataset.signature=signature
+    const top=list.scrollTop
+    list.replaceChildren(...teams.map(({name,role,workers,status})=>{
+      const row=make('div',undefined,'field-team org-role-'+(role??'idle'))
+      const heading=make('div',undefined,'field-team-title')
+      heading.append(make('b',name),make('span',workers+'명'))
+      row.append(heading,make('span',status,'field-team-status'))
+      return row
+    }))
+    if(!teams.length)list.append(make('span','등록된 팀이 없습니다.'))
+    list.scrollTop=top
+  }
 }
 hud()
 persist()

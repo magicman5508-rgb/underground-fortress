@@ -603,7 +603,7 @@ export function management(api:{
     body.append(action('조직으로',org))
     const onSurface=w.rulesVersion===2
     body.append(node('h3','일반 인부 '+w.workers.length+' / 정원 '+housingCapacity(w)))
-    if(onSurface)body.append(node('small','숙소 크기를 고른 후 지도에서 부지를 선택하세요. '+(w.specializedRoles?'건설팀':'건설팀 또는 종합작업팀')+'이 완공하면 정원이 늘어납니다.'))
+    body.append(node('small','숙소 크기를 고른 후 지도에서 부지를 선택하세요. '+(w.specializedRoles?'건설팀':'건설팀 또는 종합작업팀')+'이 완공하면 정원이 늘어납니다.'))
     for(const facility of w.housing){
       if(anchor!==undefined&&anchor!==facility.anchor)continue
       const type=housingTypes[facility.kind],line=node('div',undefined,'group')
@@ -619,15 +619,16 @@ export function management(api:{
       const line=node('div',undefined,'group')
       line.append(node('strong',type.name+' · +'+type.beds+'명 · '+type.width+'×'+type.height),
         node('small','흙 '+type.soil+' · 석재 '+type.stone+' · 철괴 '+type.iron))
-      if(onSurface){
-        const room=surfaceChoices(type.width).some(id=>housingFits(w,id,kind))
-        line.append(action(room?'지도에서 '+type.name+' 자리 선택':'빈 지상 부지가 필요합니다',()=>api.placeHousing(kind),!room||w.over))
-      }else{
+      const surfaceAvailable=surfaceChoices(type.width).some(id=>housingFits(w,id,kind))
+      line.append(action(surfaceAvailable?'지도에서 '+type.name+' 자리 선택':'빈 지상 부지가 필요합니다',()=>api.placeHousing(kind),!surfaceAvailable||w.over))
+      if(!onSurface){
         const choices=w.cells.flatMap((cell,id)=>cell.room&&housingFits(w,id,kind)?[[String(id),'방 '+xAt(id)+', '+yAt(id)] as [string,string]]:[])
-        const point=select('설치할 방',choices.length?choices:[['','완성된 방이 필요합니다']],roomAnchor!==undefined&&choices.some(([id])=>id===String(roomAnchor))?String(roomAnchor):undefined)
-        line.append(point,action('건설 명령',()=>{
-          if(buildHousing(w,Number(point.value),kind))commit(()=>housing());else feedback('완성된 빈 방과 건설 자재를 확인하세요.')
-        },!choices.length||w.stock[soilResource]<type.soil||w.stock[4]<type.stone||w.ingots[1]<type.iron))
+        if(choices.length){
+          const point=select('설치할 기존 방',choices,roomAnchor!==undefined&&choices.some(([id])=>id===String(roomAnchor))?String(roomAnchor):undefined)
+          line.append(point,action('기존 방에 숙소 건설',()=>{
+            if(buildHousing(w,Number(point.value),kind))commit(()=>housing());else feedback('완성된 빈 방과 건설 자재를 확인하세요.')
+          },w.stock[soilResource]<type.soil||w.stock[4]<type.stone||w.ingots[1]<type.iron))
+        }
       }
       body.append(line)
     }

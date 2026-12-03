@@ -7,18 +7,16 @@ import {drawDeposit} from './deposit-art.ts'
 import {oreGround,oreUnits} from './ore-ground.ts'
 import {drawWorker,professionOf} from './worker-art.ts'
 import {distance,pointOn,portion,trace,tunnelRadius,type Point} from './tunnel.ts'
-export type Mode='pan'|'dig'|'room'|'mine'
+export type Mode='pan'|'dig'|'mine'
 const strata=[0x8a5744,0x754837,0x624051,0x53364b,0x433446,0x342e40]
 const noise=(x:number,y:number)=>((Math.imul(x+19,374761393)^Math.imul(y+29,668265263))>>>0)%100/100
 
 export class MineMap extends Phaser.Scene {
   mode:Mode='pan'
   draft:Point[]=[]
-  roomDraft:number[]=[]
   private planned:Point[]=[]
-  private anchor:Point|null=null
   private drawingPointer:number|null=null
-  get hasDraft(){return this.drawingPointer===null&&(this.draft.length>1||this.roomDraft.length>0)}
+  get hasDraft(){return this.drawingPointer===null&&this.draft.length>1}
   private tapStart:Point|null=null
   private fingers=new Map<number,Point>()
   private terrain!:Phaser.GameObjects.Graphics
@@ -54,7 +52,6 @@ export class MineMap extends Phaser.Scene {
       if(this.fingers.size>1){this.clearDraft();return}
       this.clearDraft()
       const point=this.worldPoint(p)
-      this.anchor=point
       this.drawingPointer=p.id
       this.extendDraft(point)
       this.changed()
@@ -108,7 +105,6 @@ export class MineMap extends Phaser.Scene {
       this.tapStart=null
       if(this.drawingPointer===p.id){
         this.extendDraft(this.worldPoint(p),true)
-        this.anchor=null
         this.drawingPointer=null
       }
       this.fingers.delete(p.id)
@@ -131,24 +127,15 @@ export class MineMap extends Phaser.Scene {
   }
   clearBuildingPreview(){this.buildingPreview=undefined}
   clearDraft(){
-    this.draft=[];this.roomDraft=[];this.planned=[];this.anchor=null;this.drawingPointer=null
+    this.draft=[];this.planned=[];this.drawingPointer=null
     this.changed()
   }
   private extendDraft(point:Point,final=false){
-    if(this.mode==='dig'){
-      const previous=this.draft.at(-1)
-      if(!previous||distance(previous,point)>=(final?.25:2)){
-        this.draft.push(point)
-        this.planned=trace(this.draft)
-      }
-      return
+    const previous=this.draft.at(-1)
+    if(!previous||distance(previous,point)>=(final?.25:2)){
+      this.draft.push(point)
+      this.planned=trace(this.draft)
     }
-    if(!this.anchor)return
-    const a=soilAt(this.anchor),b=soilAt(point)
-    const x0=Math.min(xAt(a),xAt(b)),x1=Math.max(xAt(a),xAt(b))
-    const y0=Math.max(surface+1,Math.min(yAt(a),yAt(b))),y1=Math.max(surface+1,yAt(a),yAt(b))
-    this.roomDraft=[]
-    for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++)this.roomDraft.push(idAt(x,y))
   }
   private constrain(){
     const c=this.cameras.main
@@ -330,12 +317,6 @@ export class MineMap extends Phaser.Scene {
       const end=points.at(-1)!
       g.fillStyle(0x9affdf,.16).fillCircle(end.x,end.y,tunnelRadius)
       this.stroke(g,points,2,0x9ff6df)
-    }else if(this.roomDraft.length){
-      const first=this.roomDraft[0],last=this.roomDraft.at(-1)!
-      const x=xAt(first)*size,y=yAt(first)*size
-      const width=(xAt(last)-xAt(first)+1)*size,height=(yAt(last)-yAt(first)+1)*size
-      g.fillStyle(0x79dcca,.25).fillRect(x,y,width,height)
-      g.lineStyle(1,0x9ff6df).strokeRect(x,y,width,height)
     }
     const terrain=terrainFor(world)
     for(const cell of world.cells){

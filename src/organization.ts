@@ -1,7 +1,7 @@
 import {hasRelic,pickaxeBonus} from './expedition.ts'
 import {recruit,type Profile} from './recruit.ts'
 import {surfaceFits} from './facilities.ts'
-import {addWorker,cancelOrder,soilResource,xAt,yAt,idAt,columns,rows,type World,type Worker,type Team,type Part,type Role} from './world.ts'
+import {addWorker,cancelOrder,soilResource,xAt,yAt,idAt,columns,rows,surface,type World,type Worker,type Team,type Part,type Role} from './world.ts'
 
 export const teamLimit=20
 export const reserveLimit=3
@@ -192,10 +192,11 @@ export function housingCells(anchor:number,kind:number){
 }
 export function housingFits(world:World,anchor:number,kind:number){
   const type=housingTypes[kind]
-  if(world.rulesVersion===2)return !!type&&surfaceFits(world,anchor,type.width)
+  if(yAt(anchor)===surface)return !!type&&surfaceFits(world,anchor,type.width)
+  if(world.rulesVersion===2)return false
   const cells=housingCells(anchor,kind)
   if(!cells.length||cells.some(id=>!world.cells[id]?.room))return false
-  const used=new Set(world.housing.flatMap(h=>housingCells(h.anchor,h.kind)))
+  const used=new Set(world.housing.filter(h=>!h.surface).flatMap(h=>housingCells(h.anchor,h.kind)))
   return cells.every(id=>!used.has(id))
 }
 export function buildHousing(world:World,anchor:number,kind:number){
@@ -204,7 +205,7 @@ export function buildHousing(world:World,anchor:number,kind:number){
   world.stock[soilResource]-=type.soil
   world.stock[4]-=type.stone
   world.ingots[1]-=type.iron
-  world.housing.push({id:world.serial++,anchor,kind,progress:0,...(world.rulesVersion===2?{surface:true as const}:{})})
+  world.housing.push({id:world.serial++,anchor,kind,progress:0,...(yAt(anchor)===surface?{surface:true as const}:{})})
   return true
 }
 export function removeHousing(world:World,id:number){

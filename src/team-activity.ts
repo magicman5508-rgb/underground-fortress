@@ -1,0 +1,40 @@
+import type {World,Worker} from './world.ts'
+
+function fieldStatus(worker:Pick<Worker,'status'|'load'>){
+  const {status,load}=worker
+  if(status.includes('굴착 중단'))return '광맥 앞 대기'
+  if(status.includes('적치 공간 가득'))return '적치 공간 부족'
+  if(status.includes('창고 부족'))return '창고 부족'
+  if(status.includes('경로 없음')||status.includes('경로 대기'))return '경로 대기'
+  if(status.includes('굴착 지원'))return '굴착 지원'
+  if(status.includes('관통 채굴')&&!status.includes('이동'))return '관통 채굴 중'
+  if(status.includes('채굴 중'))return '채굴 중'
+  if(status.includes('굴착 중'))return '굴착 중'
+  if(status.includes('건설 중'))return '건설 중'
+  if(load||status.includes('운반')||status==='하차 완료')return '운반 중'
+  if(status.includes('이동'))return '현장 이동'
+  if(status==='수거할 적치물 없음')return '적치물 대기'
+  return status.includes('대기')||!status?'작업 대기':status
+}
+
+export function teamActivity(world:Pick<World,'parts'|'teams'|'workers'>){
+  const roles=new Map(world.parts.map(part=>[part.id,part.role]))
+  const members=new Map<number,Worker[]>()
+  for(const worker of world.workers){
+    if(worker.team===null)continue
+    const group=members.get(worker.team)??[]
+    group.push(worker)
+    members.set(worker.team,group)
+  }
+  return world.teams.map(team=>{
+    const workers=members.get(team.id)??[]
+    const counts=new Map<string,number>()
+    for(const worker of workers){
+      const status=fieldStatus(worker)
+      counts.set(status,(counts.get(status)??0)+1)
+    }
+    const status=counts.size===0?'인원 없음':counts.size===1?[...counts.keys()][0]:
+      [...counts].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'ko')).map(([label,count])=>label+' '+count+'명').join(' · ')
+    return {id:team.id,name:team.name,role:roles.get(team.part),workers:workers.length,status}
+  })
+}
