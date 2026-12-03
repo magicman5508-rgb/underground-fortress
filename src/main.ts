@@ -7,7 +7,7 @@ import {addBoreOrder,addMineOrder,addTunnel,cancelOrder,isDigOrder,setOrderPause
 import {options,rarities} from './recruit.ts'
 import {acknowledgeTributePopup,autoWorkerTools,buildAltar,craft,currentDay,hasRelic,ingotNames,legacyKey,materials,payTribute,relics,resurrect,setRelic,smelt,snapshot,roundDayLength,showTributePopup,timeRemaining,tributeReport,tributeRequirementText,tributeWarning,type Legacy,type TributeReport} from './expedition.ts'
 import {soilResource as buildingSoilResource} from './world.ts'
-import {surfaceFits,availableForgePlots,buildForge,forgeLoad,forgeReady,forgeSize,forgeSizes,forgeSupplyCounts,queueLimit,requiresForgeCrew,smeltingWorkers,supplyWorkers} from './facilities.ts'
+import {surfaceFits,availableForgePlots,buildForge,forgeLoad,forgeOutputFull,queueStone,soilPerStone,stoneRecipeAvailability,forgeReady,forgeSize,forgeSizes,forgeSupplyCounts,queueLimit,requiresForgeCrew,smeltingWorkers,supplyWorkers} from './facilities.ts'
 import {backupKey,readBackup,readGame,writeRound} from './save.ts'
 import {management,pickDetail,pickTitle} from './management.ts'
 import './style.css'
@@ -503,6 +503,31 @@ function forge(){
     refresh()
     return
   }
+  if(surfaceForge&&facility){
+    const recipe=make('section',undefined,'forge-stock-card forge-stone-card')
+    const equation=make('div',undefined,'forge-stone-equation')
+    equation.setAttribute('aria-label','흙 '+soilPerStone+'개를 석재 1개로 가공')
+    equation.append(resourceIcon(buildingSoilResource),make('b',String(soilPerStone)),make('span','→'),resourceIcon(4),make('b','1'))
+    const action=button('+1',()=>{
+      if(!queueStone(world,1)){setText(notice,'남는 흙, 석재 보관 공간, 대기열을 확인하세요.');return}
+      commit(updateForgeDisplay);setText(notice,'석재 1개 가공 예약')
+    })
+    action.setAttribute('aria-label','석재 1개 가공 예약')
+    const bulk=button('+5',()=>{
+      if(!queueStone(world,5)){setText(notice,'남는 흙, 석재 보관 공간, 대기열을 확인하세요.');return}
+      commit(updateForgeDisplay);setText(notice,'석재 5개 가공 예약')
+    })
+    bulk.setAttribute('aria-label','석재 5개 가공 예약')
+    const soilNote=make('small',undefined,'forge-stone-note')
+    recipe.append(make('strong','석재 가공'),equation,action,bulk,soilNote)
+    body.append(recipe)
+    updates.push(()=>{
+      const {availableSoil,due,max}=stoneRecipeAvailability(world)
+      setText(soilNote,'사용 가능 '+availableSoil+' · 공물 흙 '+due+' 보존')
+      action.disabled=world.over||max<1
+      bulk.disabled=world.over||max<5
+    })
+  }
   const queue=surfaceForge&&facility?forgeQueueView():null
   if(queue)body.append(queue.section)
   body.append(notice)
@@ -520,14 +545,14 @@ function forge(){
     updateInventory()
     if(queue&&facility){
       const workers=crew?smeltingWorkers(world):[]
-      const onSite=workers.filter(worker=>['제련 중','제련 예약 대기','제련 자재 도착 대기','주괴 보관 칸 가득 참 · 입고 대기'].includes(worker.status))
+      const onSite=workers.filter(worker=>['제련 중','제련 예약 대기','제련 자재 도착 대기','주괴 보관 칸 가득 참 · 입고 대기','창고 부족 · 석재 입고 대기'].includes(worker.status))
       const capacity=forgeSize(facility).crew
       if(crew)setText(crew,'제련소 근무 '+Math.min(capacity,onSite.length)+' / '+capacity+'명 · 제련팀 배치 '+workers.length+'명')
       const couriers=supply?supplyWorkers(world).length:0
       const cargo=forgeSupplyCounts(world)
       if(supply)setText(supply,'제련보급팀 '+couriers+'명 · 창고 대기 '+cargo.waiting+'묶음 · 운반 중 '+cargo.inTransit+'묶음 · 도착 '+cargo.delivered+'묶음')
       const active=facility.queue[0]
-      const storageFull=!!active&&warehouseIngotSpace(world,active.type)===0
+      const storageFull=!!active&&forgeOutputFull(world,active)
       queue.update(facility,{workers:workers.length,onSite:onSite.length,couriers,inTransit:cargo.inTransit,staffed:!!crew,over:world.over,storageFull})
     }
   }

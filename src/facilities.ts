@@ -1,4 +1,5 @@
-import {warehouseIngotSpace} from './warehouse.ts'
+import {nextTribute} from './expedition.ts'
+import {warehouseCapacity,warehouseIngotSpace} from './warehouse.ts'
 import {housingTypes,teamJob} from './organization.ts'
 import {columns,depot,idAt,origin,soilResource,surface,xAt,yAt,type World} from './world.ts'
 
@@ -13,6 +14,7 @@ export const forgeBuildSeconds=forgeSizes[0].seconds
 export const forgeCost=forgeSizes[0].cost
 export const ingotSeconds=15
 export const queueLimit=25
+export const stoneRecipeType=4,soilPerStone=8
 export type ForgeOrder={type:number;count:number;id?:number;pending?:number}
 export type ForgeCargo={order:number;type:number;count:number}
 export type Forge={kind?:number;anchor:number;progress:number;queue:ForgeOrder[];work:number}
@@ -54,10 +56,19 @@ export function surfaceFits(world:World,anchor:number,width:number){
 export const forgeReady=(forge:Forge)=>forge.progress>=forgeSize(forge).seconds
 export const forgeLoad=(forge:Forge)=>forge.queue.reduce((total,order)=>total+order.count,0)
 export const forgeOrderReady=(order:ForgeOrder)=>order.count>(order.pending??0)
-export const forgeOutputFull=(world:World,order:ForgeOrder)=>warehouseIngotSpace(world,order.type)===0
+export const forgeOutputFull=(world:World,order:ForgeOrder)=>order.type===stoneRecipeType?
+  world.stock[stoneRecipeType]>=warehouseCapacity(world)[stoneRecipeType]:warehouseIngotSpace(world,order.type)===0
+export function stoneRecipeAvailability(world:World){
+  const due=nextTribute(world).soil
+  const availableSoil=Math.max(0,world.stock[soilResource]-due)
+  const reserved=world.forge?.queue.reduce((sum,order)=>sum+(order.type===stoneRecipeType?order.count:0),0)??0
+  const stoneSpace=Math.max(0,warehouseCapacity(world)[stoneRecipeType]-world.stock[stoneRecipeType]-reserved)
+  const queueSpace=world.forge?Math.max(0,queueLimit-forgeLoad(world.forge)):0
+  return {due,availableSoil,stoneSpace,queueSpace,max:Math.min(Math.floor(availableSoil/soilPerStone),stoneSpace,queueSpace)}
+}
 
 export const forgeProgressPercent=(work:number)=>Math.min(99,Math.max(0,Math.floor(100*work/ingotSeconds)))
-const forgeStationStatuses=new Set(['제련 중','제련 예약 대기','제련 자재 도착 대기','주괴 보관 칸 가득 참 · 입고 대기'])
+const forgeStationStatuses=new Set(['제련 중','제련 예약 대기','제련 자재 도착 대기','주괴 보관 칸 가득 참 · 입고 대기','창고 부족 · 석재 입고 대기'])
 type ForgeMapState='working'|'materials'|'crew'|'storage'|'paused'
 
 /** Read the head of the actual queue; never infer production from inventory. */
@@ -103,6 +114,17 @@ export function queueSmelting(world:World,type:number,count:number){
     ||world.stock[type]<count||world.stock[3]<count||forgeLoad(forge)+count>queueLimit)return false
   world.stock[type]-=count
   world.stock[3]-=count
+  enqueueForgeOrder(world,forge,type,count)
+  return true
+}
+export function queueStone(world:World,count:number){
+  const forge=world.forge
+  if(world.over||!forge||!forgeReady(forge)||!Number.isSafeInteger(count)||count<1||stoneRecipeAvailability(world).max<count)return false
+  world.stock[soilResource]-=count*soilPerStone
+  enqueueForgeOrder(world,forge,stoneRecipeType,count)
+  return true
+}
+function enqueueForgeOrder(world:World,forge:Forge,type:number,count:number){
   const previous=forge.queue.at(-1)
   if(world.forgeSupply){
     if(previous?.type===type&&previous.id!==undefined){
@@ -111,7 +133,6 @@ export function queueSmelting(world:World,type:number,count:number){
     }else forge.queue.push({type,count,id:world.serial++,pending:count})
   }else if(previous?.type===type)previous.count+=count
   else forge.queue.push({type,count})
-  return true
 }
 
 export function advanceSmelting(world:World,dt:number){
@@ -126,7 +147,8 @@ export function advanceSmelting(world:World,dt:number){
       forge.work=ingotSeconds
       break
     }
-    world.ingots[order.type]++
+    if(order.type===stoneRecipeType)world.stock[stoneRecipeType]++
+    else world.ingots[order.type]++
     forge.work=Math.max(0,forge.work-ingotSeconds)
     if(--order.count===0)forge.queue.shift()
   }

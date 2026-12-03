@@ -1,5 +1,5 @@
 import {stockFraction,warehouseBaseHeight,warehouseCapacity,warehouseCombinedCapacity,warehouseFillColors,warehouseFloorHeight,warehouseHeight,warehouseIngotCapacity,warehouseIngotColors,warehouseLevel,warehouseRoofHeight,warehouseStored,warehouseTargetRatio} from './warehouse.ts'
-import {forgeMapActivity,forgeReady,forgeSize} from './facilities.ts'
+import {forgeMapActivity,forgeReady,forgeSize,stoneRecipeType} from './facilities.ts'
 import {ingotNames} from './expedition.ts'
 import {housingCells,housingPlot,housingReady,housingTypes} from './organization.ts'
 import Phaser from 'phaser'
@@ -375,19 +375,21 @@ export class MineMap extends Phaser.Scene {
     container.setPosition((xAt(forge.anchor)+shape.width/2)*size,ground-shape.height*size-9)
       .setScale(Math.max(.8,1/this.cameras.main.zoom)).setVisible(true)
     const short={working:state.percent+'%',materials:'자재 대기',crew:'인부 대기',storage:'보관 가득',paused:'일시정지'}[state.state]
-    const caption=(ingotNames[state.type]??'주괴')+' '+short
+    const stone=state.type===stoneRecipeType
+    const caption=(stone?'석재':ingotNames[state.type]??'주괴')+' '+short
     const key=state.type+':'+state.state+':'+state.percent
     if(this.forgeBadge.key===key)return
     this.forgeBadge.key=key
     text.setText(caption)
-    const color=warehouseIngotColors[state.type]??warehouseIngotColors[1]
+    const color=stone?warehouseFillColors[stoneRecipeType]:warehouseIngotColors[state.type]??warehouseIngotColors[1]
     const width=Math.ceil(text.width)+31,left=-width/2
     text.setPosition(left+26,-14)
     icon.clear().fillStyle(0x232735,.97).fillRoundedRect(left,-26,width,24,5)
       .lineStyle(1,state.state==='working'?color:0xcaac79,.9).strokeRoundedRect(left,-26,width,24,5)
       .fillStyle(0x232735,.97).fillTriangle(-4,-3,4,-3,0,2)
     const x=left+6,y=-19
-    icon.fillStyle(color).fillPoints([{x,y:y+8},{x:x+4,y:y+2},{x:x+12,y},{x:x+17,y:y+5},{x:x+13,y:y+11},{x:x+4,y:y+12}],true)
+    if(stone)icon.fillStyle(color).fillPoints([{x,y:y+11},{x:x+5,y:y+2},{x:x+10,y},{x:x+16,y:y+6},{x:x+18,y:y+11}],true)
+    else icon.fillStyle(color).fillPoints([{x,y:y+8},{x:x+4,y:y+2},{x:x+12,y},{x:x+17,y:y+5},{x:x+13,y:y+11},{x:x+4,y:y+12}],true)
       .fillStyle(0xffffff,.45).fillPoints([{x,y:y+8},{x:x+4,y:y+2},{x:x+12,y},{x:x+17,y:y+5},{x:x+6,y:y+6}],true)
     icon.fillStyle(0x4b5363).fillRect(left+5,-6,width-10,2)
     if(state.percent>0)icon.fillStyle(color).fillRect(left+5,-6,(width-10)*state.percent/100,2)

@@ -1,5 +1,5 @@
 import {warehouseCapacity,warehouseTotal} from './warehouse.ts'
-import {advanceSmelting,forgeOrderReady,forgeOutputFull,forgeReady,forgeSize,requiresForgeCrew,smeltingWorkers,type Forge,type ForgeCargo} from './facilities.ts'
+import {advanceSmelting,forgeOrderReady,forgeOutputFull,forgeReady,forgeSize,requiresForgeCrew,smeltingWorkers,stoneRecipeType,soilPerStone,type Forge,type ForgeCargo} from './facilities.ts'
 import {crowdFactor,efficiency,ensureForgeSupplyOrganization,ensureSmeltingOrganization,haulCapacity,founder,teamPresets,housingReady,housingTypes,hireWorkers,oreJobs,teamCanDig,teamCanMine,teamJob,type Candidate,type Housing,type Job,type Officer,type WorkContext} from './organization.ts'
 import {generateVeins,type OreDensity,type Vein} from './geology.ts'
 import {balanceOreReserves,oreAhead,oreGround,oreUnits,solidOre} from './ore-ground.ts'
@@ -486,11 +486,12 @@ function deliverForgeSupplies(world:World,terrain:Terrain,worker:Worker,routes:M
   if(!routes.has(source)){worker.status='창고로 가는 경로 없음';return}
   if(worker.at!==source){move(worker,source,routes,'제련 자재를 받으러 창고로 이동');return}
   if(!routes.has(destination)){worker.status='제련소 경로 대기';return}
-  // A bundle contains one ore and one coal, both previously reserved.
+  // A bundle contains the inputs for one output, already reserved in the warehouse.
   const id=order.id
   const alreadyClaimed=claims.get(id)??0
-  const capacity=haulCapacity(world,effective(world,worker.team,{kind:'haul',ore:order.type}))
-  const count=Math.min((order.pending??0)-alreadyClaimed,Math.max(1,Math.floor(capacity/2)))
+  const stone=order.type===stoneRecipeType
+  const capacity=haulCapacity(world,effective(world,worker.team,{kind:'haul',ore:stone?soilResource:order.type}))
+  const count=Math.min((order.pending??0)-alreadyClaimed,Math.max(1,Math.floor(capacity/(stone?soilPerStone:2))))
   worker.forgeCargo={order:id,type:order.type,count}
   claims.set(id,alreadyClaimed+count)
   worker.status='제련 자재 상차 완료'
@@ -758,7 +759,7 @@ function simulateWork(world:World,dt:number){
       }
       else if(!forge.queue.length)w.status='제련 예약 대기'
       else if(!forgeOrderReady(forge.queue[0]))w.status='제련 자재 도착 대기'
-      else if(forgeOutputFull(world,forge.queue[0]))w.status='주괴 보관 칸 가득 참 · 입고 대기'
+      else if(forgeOutputFull(world,forge.queue[0]))w.status=forge.queue[0].type===stoneRecipeType?'창고 부족 · 석재 입고 대기':'주괴 보관 칸 가득 참 · 입고 대기'
       else {
         w.status='제련 중'
         forgeEffort+=effective(world,w.team,{kind:'smelt'})
