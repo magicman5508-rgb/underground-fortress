@@ -690,15 +690,21 @@ function routesFor(terrain:Terrain,id:number){
   return routes
 }
 export const walkRate=(direction:WorkContext['direction'])=>direction==='vertical'?74:direction==='slope'?97:130
-function advanceWorker(world:World,terrain:Terrain,w:Worker,dt:number){
-  if(w.next===null)return false
-  const a=terrain.point(w.at),b=terrain.point(w.next)
+function walkContext(a:Point,b:Point,w:Worker):WorkContext{
   const ladder=Math.abs(b.y-a.y)>Math.abs(b.x-a.x)*1.5
   const slope=a.x!==b.x&&a.y!==b.y
-  const depth=Math.floor(b.y/cellSize)
-  const direction=ladder?'vertical':slope?'slope':'horizontal'
-  w.step+=dt*walkRate(direction)/distance(a,b)
-    *effective(world,w.team,{kind:'move',direction,depth,loaded:!!(w.load||w.forgeCargo)})
+  return {kind:'move',direction:ladder?'vertical':slope?'slope':'horizontal',depth:Math.floor(b.y/cellSize),loaded:!!(w.load||w.forgeCargo)}
+}
+export function walkingSpeed(world:World,w:Worker){
+  if(world.over||w.next===null)return undefined
+  const terrain=terrainFor(world)
+  const context=walkContext(terrain.point(w.at),terrain.point(w.next),w)
+  return walkRate(context.direction)*efficiency(world,w.team,context)
+}
+function advanceWorker(world:World,terrain:Terrain,w:Worker,dt:number){
+  if(w.next===null)return false
+  const a=terrain.point(w.at),b=terrain.point(w.next),context=walkContext(a,b,w)
+  w.step+=dt*walkRate(context.direction)*effective(world,w.team,context)/distance(a,b)
   if(w.step<1)return true
   w.at=w.next;w.next=null;w.step=0
   return false
@@ -867,6 +873,17 @@ const eligibleFor=(order:Order,w:Worker)=>order.target==='all'?
 
 type Building=Forge|Housing|UndergroundWarehouse
 type BuildSite={building:Building;name:string;seconds:number;pace:number;stands:number[];assigned:number;working:Worker[]}
+export type BuildRate={name:string;remaining:number;perSecond:number;workers:number;teams:Map<number|null,number>}
+export type DigRate={order:number;team:number|null;speed:number}
+const buildRates=new WeakMap<World,BuildRate[]>()
+const digRates=new WeakMap<World,DigRate[]>()
+export const activeBuildRates=(world:World)=>world.over?[]:buildRates.get(world)??[]
+export const activeDigRates=(world:World)=>{
+  const rates=world.over?[]:digRates.get(world)??[]
+  if(!rates.length)return rates
+  const active=new Set(world.orders.filter(o=>o.kind==='tunnel'&&!o.paused&&!o.waiting).map(o=>o.id))
+  return rates.filter(rate=>active.has(rate.order))
+}
 const buildAssignments=new WeakMap<Worker,{building:Building;at:number}>()
 
 function buildSites(world:World,terrain:Terrain){
@@ -1132,11 +1149,18 @@ function simulateWork(world:World,dt:number){
     const stopped=orders.some(o=>isDigOrder(o)&&o.waiting)
     w.status=full?'광석 적치 공간 가득 참 · 운반 대기':stopped?'광맥으로 굴착 중단 · 관통 채굴 대기':'작업면 · 경로 대기'
   }
+  const buildingRates:BuildRate[]=[]
+  buildRates.set(world,buildingRates)
   for(const site of construction.values()){
     const effort=site.working.reduce((sum,w)=>sum+effective(world,w.team,{kind:'build'}),0)
     const progress=site.building.progress+dt*effort*site.pace
     site.building.progress=progress+1e-8>=site.seconds?site.seconds:progress
     if(site.building===forge&&forge.progress>=site.seconds)delete forge.upgrading
+    if(effort>0&&site.building.progress<site.seconds){
+      const teams=new Map<number|null,number>()
+      for(const worker of site.working)teams.set(worker.team,(teams.get(worker.team)??0)+1)
+      buildingRates.push({name:site.name,remaining:site.seconds-site.building.progress,perSecond:effort*site.pace,workers:site.working.length,teams})
+    }
     for(const w of site.working){
       if(site.building.progress<site.seconds)markToolWork(w,{kind:'build'})
       else {w.status='작업 명령 대기';buildAssignments.delete(w)}
@@ -1154,12 +1178,15 @@ function simulateWork(world:World,dt:number){
     }
   }
   produceOre(world,terrain,actions,dt)
+  const cutting:DigRate[]=[]
+  digRates.set(world,cutting)
   for(const {order,tunnel,lead,ready,helpers} of fronts.values()){
     if(!ready)continue
     const tip=pointOn(tunnel.path,tunnel.opened)
     const depth=yAt(soilAt(tip))
     const ahead=pointOn(tunnel.path,tunnel.opened+4)
-    const amount=dt*digRate(depth,world.digProfile)*skill(world,lead,tip,ahead,false,-1)*supportFactor(helpers)
+    const speed=digRate(depth,world.digProfile)*skill(world,lead,tip,ahead,false,-1)*supportFactor(helpers)
+    const amount=dt*speed
     const blocked=tunnelBlockers(world,tunnel,amount)
     if(blocked.length){
       scout(world,terrain,blocked,order)
@@ -1170,7 +1197,10 @@ function simulateWork(world:World,dt:number){
     const points=portion(tunnel.path,tunnel.opened,end)
     for(let i=1;i<points.length;i++)expose(world,terrain,terrain.passage(points[i-1],points[i],nav=>!ore.tiles.has(nav)),lead,true)
     tunnel.opened=end
-    if(end<tunnel.path.at(-1)!.distance)markToolWork(lead,{kind:'dig',order:order.id,aim:ahead})
+    if(end<tunnel.path.at(-1)!.distance){
+      cutting.push({order:order.id,team:lead.team,speed})
+      markToolWork(lead,{kind:'dig',order:order.id,aim:ahead})
+    }
   }
   const unfinished=new Set(digOrders.filter(o=>{
     const tunnel=tunnels.get(o.id)

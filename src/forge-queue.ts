@@ -1,3 +1,4 @@
+import {durationText,secondsPerUnit} from './rate-format.ts'
 import {pickaxePicture} from './forge-visual.ts'
 import {ingotNames,materials} from './expedition.ts'
 import {forgeLoad,forgeOrderReady,forgeProgressPercent,queueLimit,stoneRecipeType,type Forge,type ForgeOrder} from './facilities.ts'
@@ -140,8 +141,8 @@ export function forgeQueueView(onCancel?:((order:ForgeOrder,label:string)=>void)
     text(state,forgeQueueStatus(forge,status))
     timing.hidden=!status.timing
     if(status.timing){
-      text(rate,'1개 / '+Math.max(.1,Math.round(status.timing.secondsPerUnit*10)/10)+'초')
-      text(eta,status.timing.nextSeconds<=.1?'곧 완료':'다음 '+Math.ceil(status.timing.nextSeconds)+'초')
+      text(rate,secondsPerUnit(status.timing.secondsPerUnit))
+      text(eta,status.timing.nextSeconds<=.1?'곧 완료':'다음 '+durationText(status.timing.nextSeconds))
     }
   }
   return {section,update}

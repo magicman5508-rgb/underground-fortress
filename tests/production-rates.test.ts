@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {activeMiningRates,addMineOrder,addTunnel,cellCenter,createCampaignWorld,idAt,miningSite,orePileCapacity,oreProductionSeconds,setOrderPaused,terrainFor,tick,type World} from '../src/world.ts'
+import {activeBuildRates,activeDigRates,activeMiningRates,addMineOrder,addTunnel,cellCenter,createCampaignWorld,idAt,miningSite,orePileCapacity,oreProductionSeconds,setOrderPaused,terrainFor,tick,type World} from '../src/world.ts'
 import {balanceOreReserves} from '../src/ore-ground.ts'
-import {newOfficer,officerAt,teamJob} from '../src/organization.ts'
-import {appointmentProduction,miningRateText,secondsPerUnit,workMeasurement} from '../src/production-rates.ts'
+import {buildHousing,newOfficer,officerAt,teamJob} from '../src/organization.ts'
+import {appointmentProduction,fieldBuildText,fieldDigText,miningRateText,secondsPerUnit,teamWalkingText,workMeasurement} from '../src/production-rates.ts'
 
 function activeMine(){
   const w=structuredClone(createCampaignWorld(()=>.35))
@@ -57,9 +57,43 @@ test('preview shows the actual current crew mining pace before/after without app
 
 test('ground movement, hauling-compatible movement, construction and neutral mining use distinct units',()=>{
   const w:World=createCampaignWorld()
-  assert.equal(workMeasurement(w,{kind:'move',direction:'horizontal'},1),'3.6칸/초')
-  assert.equal(workMeasurement(w,{kind:'move',direction:'vertical'},1),'2.1칸/초')
+  assert.equal(workMeasurement(w,{kind:'move',direction:'horizontal'},1),'3.61칸/초')
+  assert.equal(workMeasurement(w,{kind:'move',direction:'vertical'},1),'2.06칸/초')
   assert.equal(workMeasurement(w,{kind:'mine',depth:14},1),'1개 / 25초')
   assert.equal(workMeasurement(w,{kind:'build'},1),'62.5초/소형')
   assert.equal(secondsPerUnit(Infinity),'')
+})
+
+test('construction reports remaining time from the actual builder count and world pace',()=>{
+  const w=createCampaignWorld(()=>.35)
+  w.officers=[];w.stock[6]=100;w.stock[4]=10
+  const team=w.teams.find(t=>teamJob(w,t)==='build')!
+  const anchor=idAt(25,5)
+  assert.ok(buildHousing(w,anchor,0))
+  for(let i=0;i<500&&!activeBuildRates(w).length;i++)tick(w,.05)
+  const [reading]=activeBuildRates(w)
+  assert.ok(reading)
+  assert.ok(reading.remaining/reading.perSecond>20)
+  assert.match(fieldBuildText(w,team.id)[0],/약 [\d.]+초 남음 · [12]명 작업/)
+  const lead=newOfficer(w,'건설 담당',{rarity:2,perks:[{id:73,value:30}],traits:[],slot:null,attempts:0,pending:null})
+  assert.ok(appointmentProduction(w,lead,`team:${team.id}`).some(row=>row.label==='숙소 · 완공까지'&&row.delta>0))
+})
+
+test('excavation reports active tunnel speed and walking uses real terrain and frame, not haul throughput',()=>{
+  const w=createCampaignWorld(()=>.35)
+  w.officers=[]
+  const team=w.teams.find(t=>teamJob(w,t)==='haul')!
+  const dig=w.teams.find(t=>teamJob(w,t)==='dig')!
+  const hauler=w.workers.find(worker=>worker.team===team.id)!
+  const terrain=terrainFor(w)
+  hauler.at=terrain.id({x:700,y:202})
+  hauler.next=terrain.id({x:706,y:202})
+  assert.equal(teamWalkingText(w,team.id),'이동 평균 3.61칸/초')
+  assert.equal(teamWalkingText(w,team.id,true),'평지 기준 3.61칸/초')
+  assert.ok(addTunnel(w,[cellCenter(idAt(19,5)),cellCenter(idAt(19,8))],`t${dig.id}`))
+  for(let i=0;i<600&&!activeDigRates(w).length;i++)tick(w,.05)
+  assert.equal(activeDigRates(w).length,1)
+  assert.match(fieldDigText(w,dig.id),/굴착 [\d.]+칸\/초/)
+  assert.ok(setOrderPaused(w,activeDigRates(w)[0].order,true))
+  assert.equal(fieldDigText(w,dig.id),'')
 })

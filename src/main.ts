@@ -2,11 +2,11 @@
 import {buildHousing,canAffordHousing,housingBuildCost,housingCapacity,ensureForgeSupplyOrganization,ensureSmeltingOrganization,housingFits,housingSurfacePlots,housingTypes,teamSize} from './organization.ts'
 import Phaser from 'phaser'
 import {idleActivity,teamActivity,waitingTeamsFirst} from './team-activity.ts'
-import {miningRateText} from './production-rates.ts'
+import {fieldBuildText,fieldDigText,miningRateText,rateNumber,teamWalkingText} from './production-rates.ts'
 import {MineMap} from './map.ts'
 import {tunnelPlans} from './excavation-hit.ts'
 import './excavation-hit.css'
-import {activeMiningRates,addBoreOrder,assignMineOrder,addTunnel,cancelOrder,isDigOrder,setOrderPaused,setOrderTarget,columns,rows,createCampaignWorld,miningAccess,miningSite,tunnelAllowed,resources,takeOreDiscoveries,teamsForOrder,tick,xAt,yAt,surface,workerToolWork,type Order,type World} from './world.ts'
+import {activeDigRates,activeMiningRates,addBoreOrder,cellSize,assignMineOrder,addTunnel,cancelOrder,isDigOrder,setOrderPaused,setOrderTarget,columns,rows,createCampaignWorld,miningAccess,miningSite,tunnelAllowed,resources,takeOreDiscoveries,teamsForOrder,tick,xAt,yAt,surface,workerToolWork,type Order,type World} from './world.ts'
 import {optionName,rarities} from './recruit.ts'
 import {acknowledgeTributePopup,altarItems,autoWorkerTools,buildAltar,craft,currentDay,hasRelic,ingotNames,legacyKey,materials,earlyTributeTickets,payTribute,relics,resurrect,setRelic,smelt,snapshot,roundDayLength,showTributePopup,spendable,timeRemaining,tributeReport,tributeRequirementText,tributeWarning,type Legacy,type TributeReport} from './expedition.ts'
 import {soilResource as buildingSoilResource} from './world.ts'
@@ -879,8 +879,19 @@ el('field-idle').onclick=fieldActivity
 function refreshFieldActivity(list:HTMLElement,unassigned=idleActivity(world).unassigned){
   const teams=teamActivity(world)
   const live=paused?[]:activeMiningRates(world)
-  const rateFor=(id:number)=>miningRateText(live.filter(row=>row.team===id))
-  const signature=JSON.stringify([unassigned,teams,teams.map(team=>rateFor(team.id))])
+  const rateByTeam=new Map(teams.map(({id,role})=>{
+    const lines:string[]=[]
+    const mine=miningRateText(live.filter(row=>row.team===id))
+    if(mine)lines.push(mine)
+    if(role==='haul')lines.push(teamWalkingText(world,id,paused))
+    if(!paused){
+      const dig=fieldDigText(world,id)
+      if(dig)lines.push(dig)
+      if(role==='build')lines.push(...fieldBuildText(world,id))
+    }
+    return [id,lines] as const
+  }))
+  const signature=JSON.stringify([unassigned,teams,[...rateByTeam]])
   if(list.dataset.signature===signature)return
   if(!list.dataset.signature)list.dataset.teamOrder=waitingTeamsFirst(teams).map(team=>team.id).join(',')
   list.dataset.signature=signature
@@ -900,10 +911,9 @@ function refreshFieldActivity(list:HTMLElement,unassigned=idleActivity(world).un
     counts.append(make('span',workers+'명'))
     heading.append(make('b',name),counts)
     row.append(heading,make('span',status,'field-team-status'))
-    const pace=rateFor(id)
-    if(pace){
+    for(const pace of rateByTeam.get(id)??[]){
       const speed=make('strong',pace,'field-production-rate')
-      speed.title='실제 작업 중인 인부의 합산 생산량 · 게임 시간'
+      speed.title='게임 시간 기준'
       row.append(speed)
     }
     rows.append(row)
@@ -957,6 +967,7 @@ function miningAccessLabel(access:ReturnType<typeof miningAccess>){
 
 function refreshWorkOrders(board:HTMLElement){
   const readings=paused?[]:activeMiningRates(world)
+  const excavating=new Map((paused?[]:activeDigRates(world)).map(row=>[row.order,row.speed]))
   const active=new Map<number,Set<string>>()
   for(const worker of world.workers){
     const work=workerToolWork(worker)
@@ -988,7 +999,8 @@ function refreshWorkOrders(board:HTMLElement){
     const text=teams?.size?[...teams].slice(0,2).join(' · ')+(teams.size>2?' 외 '+(teams.size-2)+'팀':''):name.dataset.fallback!
     if(name.textContent!==text)name.textContent=text
     const pace=row.querySelector<HTMLElement>('.work-production-rate')
-    const rate=miningRateText(readings.filter(sample=>sample.order===(bore?.id??order.id)))
+    const digSpeed=excavating.get(order.id)
+    const rate=digSpeed?'굴착 '+rateNumber(digSpeed/cellSize)+'칸/초':miningRateText(readings.filter(sample=>sample.order===(bore?.id??order.id)))
     if(pace&&pace.textContent!==rate)pace.textContent=rate
     if(pace)pace.hidden=!rate
     const percent=orderProgress(order)
@@ -1048,9 +1060,9 @@ function workOrders(openId?:number){
     assigned.dataset.fallback=order.target==='all'?(staffed.length===1?staffed[0].name:excluded.length?'적합 채굴팀 · '+excluded.length+'팀 제외':allCaption):
       (world.teams.find(t=>'t'+t.id===order.target)?.name??world.workers.find(w=>'w'+w.id===order.target)?.name??'배정 대상 없음')
     identity.append(make('strong',kind),assigned)
-    if(order.kind==='mine'||order.kind==='bore'||bore){
+    if(order.kind==='mine'||order.kind==='bore'||order.kind==='tunnel'){
       const speed=make('small',undefined,'work-production-rate')
-      speed.title='채굴팀의 합산 생산량 · 게임 시간'
+      speed.title='현재 작업 속도 · 게임 시간'
       identity.append(speed)
     }
     const status=make('span',undefined,'work-status')

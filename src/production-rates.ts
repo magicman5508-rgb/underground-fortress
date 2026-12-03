@@ -1,16 +1,10 @@
 import {autoWorkerTools,hasRelic} from './expedition.ts'
 import {forgeUnitSeconds,forgeWorkstations} from './facilities.ts'
 import {efficiency,housingTypes,previewAppointment,type Officer,type Position,type WorkContext} from './organization.ts'
-import {activeMiningRates,cellSize,digRate,housingWorkPace,miningToolRate,oreProductionSeconds,walkRate,type MiningRate,type World} from './world.ts'
+import {activeBuildRates,activeDigRates,activeMiningRates,cellSize,digRate,housingWorkPace,miningToolRate,oreProductionSeconds,walkingSpeed,walkRate,type MiningRate,type World} from './world.ts'
 
-const oneDecimal=new Intl.NumberFormat('ko-KR',{maximumFractionDigits:1})
-const twoDecimals=new Intl.NumberFormat('ko-KR',{maximumFractionDigits:2})
-export function rateNumber(value:number){
-  return (value<1?twoDecimals:oneDecimal).format(value)
-}
-export function secondsPerUnit(seconds:number){
-  return Number.isFinite(seconds)&&seconds>0?'1개 / '+rateNumber(seconds)+'초':''
-}
+import {durationText,rateNumber,secondsPerUnit} from './rate-format.ts'
+export {rateNumber,secondsPerUnit} from './rate-format.ts'
 export function miningRateText(rows:readonly MiningRate[]){
   const rate=rows.reduce((sum,row)=>sum+row.perSecond,0)
   return rate>0?secondsPerUnit(1/rate):''
@@ -27,6 +21,24 @@ export function workMeasurement(world:World,context:WorkContext,multiplier:numbe
   if(kind==='build')return rateNumber(housingTypes[0].seconds/(multiplier*housingWorkPace(world)))+'초/소형'
   return ''
 }
+export function teamWalkingText(world:World,team:number,paused=false){
+  const speeds=paused?[]:world.workers.filter(worker=>worker.team===team)
+    .map(worker=>walkingSpeed(world,worker)).filter((value):value is number=>value!==undefined)
+  if(speeds.length)return '이동 평균 '+rateNumber(speeds.reduce((a,b)=>a+b,0)/speeds.length/cellSize)+'칸/초'
+  return '평지 기준 '+workMeasurement(world,{kind:'move',depth:5,direction:'horizontal'},efficiency(world,team,{kind:'move',depth:5,direction:'horizontal'}))
+}
+
+export function fieldDigText(world:World,team:number){
+  const rows=activeDigRates(world).filter(row=>row.team===team)
+  const speed=rows.reduce((total,row)=>total+row.speed,0)
+  return speed>0?'굴착 '+rateNumber(speed/cellSize)+'칸/초':''
+}
+
+export function fieldBuildText(world:World,team:number){
+  return activeBuildRates(world).filter(site=>site.teams.has(team)).map(site=>
+    site.name+' · 약 '+durationText(site.remaining/site.perSecond)+' 남음 · '+site.workers+'명 작업')
+}
+
 export function appointmentProduction(world:World,officer:Officer,target:Position){
   const preview=previewAppointment(world,officer,target)
   if(!preview)return []
@@ -56,6 +68,14 @@ export function appointmentProduction(world:World,officer:Officer,target:Positio
     if(before&&after&&Math.abs(before/after-1)>=.0005)
       rows.push({label:'제련소 · 한 개 제작',before:secondsPerUnit(before),after:secondsPerUnit(after),
         delta:before/after-1,assumption:'현장 '+smiths.length+'명 · 자재 준비 기준'})
+  }
+  for(const site of activeBuildRates(world)){
+    const multiplier=(model:World)=>[...site.teams].reduce((sum,[team,count])=>sum+count*efficiency(model,team,{kind:'build'}),0)
+    const initial=multiplier(world),updated=multiplier(preview)
+    if(initial<=0||updated<=0||Math.abs(updated/initial-1)<.0005)continue
+    const before=site.remaining/site.perSecond,after=before*initial/updated
+    rows.push({label:site.name+' · 완공까지',before:durationText(before),after:durationText(after),
+      delta:updated/initial-1,assumption:'현장 '+site.workers+'명 기준'})
   }
   return rows.sort((a,b)=>Math.abs(b.delta)-Math.abs(a.delta))
 }
