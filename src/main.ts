@@ -11,6 +11,7 @@ import {surfaceFits,availableForgePlots,buildForge,forgeLoad,forgeReady,forgeSiz
 import {backupKey,readBackup,readGame,writeRound} from './save.ts'
 import {management,pickDetail,pickTitle} from './management.ts'
 import './style.css'
+import './org-chart.css'
 import './ore-discovery.css'
 import './tribute.css'
 import './warehouse.css'
