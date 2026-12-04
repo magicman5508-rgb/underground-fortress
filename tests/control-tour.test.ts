@@ -26,11 +26,8 @@ test('the controls tour only starts on an unplayed first day; skipping saves sep
 })
 
 test('guided play lights a single actionable control and leaves the canvas clear while sketching',()=>{
-  assert.equal(firstShiftTarget('dig',false,false),'dig')
-  assert.equal(firstShiftTarget('aim',false,false),undefined)
-  assert.equal(firstShiftTarget('aim',true,false),'apply')
-  assert.equal(firstShiftTarget('collect',false,true),'work')
-  assert.equal(firstShiftTarget('collect',false,false),'dig')
-  assert.equal(firstShiftTarget('check',false,true),'tribute-summary')
-  assert.equal(firstShiftTarget('offer',false,false),'tribute-summary')
+  assert.equal(firstShiftTarget('dig',false),'dig')
+  assert.equal(firstShiftTarget('aim',false),undefined)
+  assert.equal(firstShiftTarget('aim',true),'apply')
+  assert.equal(firstShiftTarget('offer',false),'tribute-summary')
 })

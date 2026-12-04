@@ -1,3 +1,4 @@
+import {readOfficerTutorial} from './tutorial-officer.ts'
 import {normalizeTeamNames,releaseFormerTeamOfficers} from './organization.ts'
 import {validAutoSmeltCursor} from './auto-smelting.ts'
 import {forgeEntries,forgeProducts,forgeSize,stoneRecipeType,surfaceCells,type Forge} from './facilities.ts'
@@ -72,8 +73,17 @@ function currentWorld(raw:string|null):World|null{
         (key!=='general'&&Number(type)!==(key==='stone'?stoneRecipeType:key))||!Number.isSafeInteger(count)||(count??-1)<0))return null
   }
   if(world.workers.some(({forgeProduct:p})=>p!==undefined&&(!p||!productType(p.type)||!Number.isSafeInteger(p.count)||p.count<1)))return null
+  const intro=world.starterExpansion
+  if(intro!==undefined&&(!intro||typeof intro!=='object'||Array.isArray(intro)||
+    (intro.house!==undefined&&intro.house!==true)||(intro.assigned!==undefined&&intro.assigned!==true)||
+    (intro.worker!==undefined&&(!Number.isSafeInteger(intro.worker)||intro.worker<=0))))delete world.starterExpansion
   if(world.tutorialIntro!==true)delete world.tutorialIntro
+  if(world.miningTutorial!=='done'&&(typeof world.miningTutorial!=='number'
+    ||!Number.isSafeInteger(world.miningTutorial)||!world.veins[world.miningTutorial]?.discovered))delete world.miningTutorial
   if(world.tutorial!=='done'&&world.tutorial!=='skipped')delete world.tutorial
+  const officerTutorial=readOfficerTutorial(world.officerTutorial)
+  if(officerTutorial)world.officerTutorial=officerTutorial
+  else delete world.officerTutorial
   if(world.autoStone!==true)delete world.autoStone
   if(world.autoSmelt!==true)delete world.autoSmelt
   if(!validAutoSmeltCursor(world.autoSmeltNext))delete world.autoSmeltNext

@@ -1,3 +1,4 @@
+import {ensureOfficerTutorialTicket,finishOfficerTutorial,officerTutorialStep,tutorialOfficerId} from './tutorial-officer.ts'
 import {recruitRevealTimeline,recruitmentChest,type RevealPhase} from './recruit-cinematic.ts'
 import {forgeAt,forgeCrewCapacity,forgeCrewSlots,forgeKeys,forgeName,teamFoundry,type ForgeKey,smeltingWorkers} from './facilities.ts'
 import {applyAutoAppointment,autoAppointmentEffects,planAutoAppointment,previewAutoAppointment} from './auto-appointment.ts'
@@ -8,7 +9,7 @@ import {officerPortrait} from './officer-portrait.ts'
 import {coreOption,optionName,rarities,train,trainingCost,trainingResource,resolveTraining,type Profile} from './recruit.ts'
 import {autoWorkerTools,equipmentOptions,equip,ingotNames,materials,spendable,snapshot,type Legacy,type Pickaxe} from './expedition.ts'
 import {activeMiningRates,resources,xAt,yAt,type World} from './world.ts'
-import {addTeam,changeTeamFoundry,hasTeamOfficerSlots,changeTeamJob,applyStarterRoster,planStarterRoster,nextTeamName,shownTeamEffects,teamCategories,teamPresets,appoint,appointmentImpact,batchSizes,bulkDismiss,canBulkDismiss,buildHousing,cardsMissing,comparisons,discardCards,dismiss,hireWorkers,recruitToRoster,officerSlots,storePendingCards,
+import {addTeam,changeTeamFoundry,hasTeamOfficerSlots,changeTeamJob,applyStarterRoster,planStarterRoster,nextTeamName,shownTeamEffects,teamCategories,teamPresets,appoint,appointmentImpact,batchSizes,bulkDismiss,canBulkDismiss,buildHousing,cardsMissing,comparisons,discardCards,dismiss,hireWorkers,housingTutorialStep,housingTutorialTeam,recruitToRoster,officerSlots,storePendingCards,
   canAffordHousing,canRemoveHousing,housingBuildCost,housingCapacity,housingFits,housingOccupancy,housingPlot,housingReady,housingSurfacePlots,housingTypes,jobNames,jobsFor,keepCard,moveWorkers,
   officerAt,optionActive,positionName,positions,recommendPosition,removeHousing,removePart,removeTeam,reserveCount,
   officerLimit,sortOfficers,teamCanDig,teamCanMine,teamJob,teamLimit,teamSize,traitActive,workerHireCost,workerSlotsAvailable,type Officer,type Position,type Job,type RecruitPayment,type RosterSort} from './organization.ts'
@@ -159,6 +160,8 @@ export function management(api:{
     show(candidate?'조직도 · 직책 임명':'조직도')
     const unassigned=teamSize(w,null),tools=candidate?new Map<number,Pickaxe>():autoWorkerTools(w)
     const dashboard=node('section',undefined,'org-dashboard')
+    const digTraineeTeam=!candidate&&housingTutorialStep(w)==='housing-assign'?housingTutorialTeam(w):undefined
+    if(digTraineeTeam)dashboard.append(node('p',digTraineeTeam.name+'의 +를 눌러 새 인부를 배치하세요.','starter-lesson-tag'))
     const stat=(label:string,value:string,kind='')=>{
       const item=node('div',undefined,'org-stat'+(kind?' '+kind:''))
       item.append(node('span',label),node('strong',value))
@@ -421,6 +424,7 @@ export function management(api:{
           button.setAttribute('aria-label',team.name+' '+label)
           button.title=adding&&smithTeam&&!freeSlots?(capacity?'제련소 작업 자리 가득 참':'제련소를 먼저 건설하세요'):label
           button.dataset.orgFocus=key
+          if(adding&&digTraineeTeam?.id===team.id)button.dataset.lessonButton='true'
           return button
         }
         const teamInfo=staffIcons(members,team.name+' 인부 '+members+'명, '+(smithTeam?'작업 자리 '+assigned+'명 / '+capacity+'자리':'정원 '+teamLimit+'명'))
@@ -578,8 +582,9 @@ export function management(api:{
     dialog?.scrollTo(0,scrollTop)
   }
 
-  function automaticAppointment(back:()=>void){
-    const w=world(),plan=planAutoAppointment(w),preview=previewAutoAppointment(w,plan)
+  function automaticAppointment(back:()=>void,guided=false){
+    const w=world(),recruit=guided?tutorialOfficerId(w):undefined
+    const plan=planAutoAppointment(w,recruit),preview=previewAutoAppointment(w,plan)
     show('직책자 자동 임명')
     const panel=node('section',undefined,'org-auto-preview stack')
     panel.setAttribute('aria-label','직책자 자동 임명 미리보기')
@@ -587,21 +592,27 @@ export function management(api:{
     nav.append(action('돌아가기',back))
     if(preview){
       const confirmAuto=action('재배치 확정',()=>{
-        if(world()!==w||!applyAutoAppointment(w,plan)){
-          automaticAppointment(back)
+        if(world()!==w||!applyAutoAppointment(w,plan,recruit)){
+          automaticAppointment(back,guided)
           feedback('조직이 바뀌었어요. 추천을 다시 확인해 주세요.')
           return
         }
         commit(back);feedback('직책자 '+plan.length+'명 배치 변경 완료')
       })
       confirmAuto.classList.add('primary')
+      if(recruit!==undefined)confirmAuto.dataset.officerTutorial='appoint'
       nav.append(confirmAuto)
     }
-    panel.append(node('small','현재 임명자와 예비 직책자를 함께 비교해요. 잠긴 직책자는 그대로예요.'),nav)
+    panel.append(node('small',recruit!==undefined?'새 직책자가 맡을 자리와 배치 효과를 보고 재배치를 확정하세요. 잠긴 직책자는 그대로예요.':'현재 임명자와 예비 직책자를 함께 비교해요. 잠긴 직책자는 그대로예요.'),nav)
     body.append(panel)
     body.closest('dialog')?.scrollTo(0,0)
     if(!preview){
       panel.append(node('strong',w.over?'종료된 회차입니다.':'지금보다 효율이 좋은 배치를 찾지 못했어요.'))
+      if(recruit!==undefined){
+        const appointed=w.officers.some(o=>o.id===recruit&&o.position!==null)
+        panel.append(node('small',appointed?'새로 모집한 직책자는 이미 임명돼 있어요.':'지금은 새 직책자를 임명할 수 있는 빈자리가 없어요. 명부에는 계속 남아 있어요.'),
+          action('확인하고 안내 마치기',()=>{if(world()===w&&finishOfficerTutorial(w,recruit))commit(back)},w.over))
+      }
       return
     }
     const candidates=new Map(w.officers.map(o=>[o.id,o]))
@@ -1038,6 +1049,11 @@ export function management(api:{
     const actions=node('div',undefined,'row reveal-actions')
     const back=action('모집으로',()=>recruitment())
     actions.append(back,action('직책자 명부',()=>openRecruitRoster(featured)))
+    if(officerTutorialStep(world())==='officer-appoint'){
+      const appointNow=action('자동 임명으로',tutorialOfficerAppointment)
+      appointNow.classList.add('primary')
+      actions.append(appointNow)
+    }
     const repeat=node('section',undefined,'reveal-repeat')
     repeat.setAttribute('aria-label','연속 모집')
     results.append(counts,cards,actions,repeat)
@@ -1111,6 +1127,8 @@ export function management(api:{
       draws.append(button)
       return {count,button,recipe}
     })
+    if(officerTutorialStep(w)==='officer-draw')
+      panel.append(node('small','직책자 카드 1장을 모집하세요. 모집한 직책자는 명부에 바로 들어가요.','officer-tutorial-tip'))
     panel.append(methods,summary,draws)
     let signature=''
     function refresh(){
@@ -1135,6 +1153,10 @@ export function management(api:{
         button.setAttribute('aria-label',title)
         button.title=title
         button.disabled=w.over||w.cards.length>0||room<count||shortage
+        if(officerTutorialStep(w)==='officer-draw'&&count===1){
+          button.classList.add('primary')
+          button.dataset.officerTutorial='draw'
+        }
         if(byTicket){
           const ticket=node('span',undefined,'recruit-art-chip recruit-ticket-chip'+(shortage?' is-short':''))
           ticket.append(node('span','🎟'),node('b',String(count)))
@@ -1172,10 +1194,15 @@ export function management(api:{
     for(const count of batchSizes){
       const cost=workerHireCost(w,count),name=count+'명 · 석재 '+cost+'개'
       const add=action('',()=>{
-        if(hireWorkers(w,count))commit(recruitment);else feedback('숙소 정원이나 자원이 부족합니다.')
+        if(!hireWorkers(w,count)){feedback('숙소 정원이나 자원이 부족합니다.');return}
+        if(housingTutorialStep(w)==='housing-assign'){
+          commit(org)
+          requestAnimationFrame(()=>body.querySelector<HTMLElement>('[data-lesson-button]')?.scrollIntoView({block:'center',inline:'nearest'}))
+        }else commit(recruitment)
       },w.over||beds<count||w.stock[4]<cost)
       add.setAttribute('aria-label',name)
       add.title=name+(beds<count?' · 숙소 부족':'')
+      if(count===1&&housingTutorialStep(w)==='housing-hire')add.dataset.lessonButton='true'
       add.append(node('strong',count+'명'),recruitChip(organizationArt('stone'),cost,name,w.stock[4]<cost))
       crew.append(add)
     }
@@ -1297,10 +1324,20 @@ export function management(api:{
       body.append(line)
     }
   }
+  function tutorialOfficerRecruitment(){
+    const w=world()
+    const gainedTicket=ensureOfficerTutorialTicket(w)
+    if((w.recruitTickets??0)>0)recruitPayment='tickets'
+    if(gainedTicket)commit(recruitment)
+    else recruitment()
+  }
+  function tutorialOfficerAppointment(){
+    automaticAppointment(officers,true)
+  }
   function reset(){
     officerId=undefined;cardId=undefined;roomAnchor=undefined;rarity='all';status='all';markedCards.clear();bulkMode=false;bulkIds.clear();rosterSort='assignment'
     addingTeam=undefined;officerPage=0;trainingSlot=null;recruitPayment='ingots'
     openedTeams.clear();openedPartMenus.clear();openedPart=undefined;orgToolsOpen=orgLeaderOpen=false
   }
-  return {org,officers,retraining,recruitment,housing,reset}
+  return {org,officers,retraining,recruitment,tutorialOfficerRecruitment,tutorialOfficerAppointment,housing,reset}
 }

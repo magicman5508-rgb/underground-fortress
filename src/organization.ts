@@ -1,3 +1,4 @@
+import {recordOfficerTutorialDraw} from './tutorial-officer.ts'
 import {hasRelic,pickaxeBonus,spendable} from './expedition.ts'
 import {coreOption as core,coreOptionIds,recruit,type Profile} from './recruit.ts'
 import {forgeAt,forgeCrewCapacity,forgeCrewSlots,forgeEntries,forgeKeys,forgeName,teamFoundry,type ForgeKey,smeltingWorkers,surfaceCells,surfaceChoices,surfaceFits} from './facilities.ts'
@@ -24,6 +25,8 @@ export const oreJobs:Partial<Record<Job,number>>={gold:0,iron:1,copper:2,coal:3}
 export type Position='leader'|`part:${number}`|`team:${number}`
 export type Officer={id:number;name:string;profile:Profile;position:Position|null;locked:boolean;pickaxe:number|null;legacy:boolean}
 export type Candidate={id:number;name:string;profile:Profile}
+export type StarterExpansion={house?:true;worker?:number;assigned?:true}
+export type HousingTutorialStep='housing-build'|'housing-hire'|'housing-assign'
 export type Housing={id:number;anchor:number;kind:number;progress:number;surface?:true;level?:number}
 export const housingTypes=[
   {name:'소형 숙소',beds:4,width:2,height:1,soil:8,stone:2,iron:0,seconds:25},
@@ -41,6 +44,22 @@ export function housingBuildCost(world:Pick<World,'specializedRoles'>,kind:numbe
 export function canAffordHousing(world:World,kind:number){
   const cost=housingBuildCost(world,kind)
   return !!cost&&!world.over&&spendable(world,soilResource)>=cost.soil&&world.stock[4]>=cost.stone&&spendable(world,1,true)>=cost.iron
+}
+
+export function housingTutorialTeam(world:World){
+  return world.teams.find(team=>teamCanDig(world,team))
+}
+export function housingTutorialStep(world:World):HousingTutorialStep|undefined{
+  const state=world.starterExpansion
+  if(!state||world.over||world.tutorial==='skipped'||state.assigned)return
+  if(state.house){
+    if(state.worker!==undefined)return housingTutorialTeam(world)?'housing-assign':undefined
+    if(world.workers.length<housingCapacity(world)&&spendable(world,4)>=workerHireCost(world,1))return 'housing-hire'
+    return
+  }
+  if(world.tribute>=2||world.housing.length)return
+  const cost=housingBuildCost(world,0)
+  if(cost&&canAffordHousing(world,0)&&spendable(world,4)>=cost.stone+workerHireCost(world,1))return 'housing-build'
 }
 
 export function founder(id:number):Officer{
@@ -138,6 +157,7 @@ export function recruitToRoster(world:World,count:BatchSize,payment:RecruitPayme
   if(payment==='tickets')world.recruitTickets=(world.recruitTickets??0)-count
   else world.ingots=world.ingots.map(amount=>amount-count)
   world.officers.push(...batch)
+  recordOfficerTutorialDraw(world,batch[0].id,count)
   return batch
 }
 export function storePendingCards(world:World){
@@ -331,9 +351,15 @@ export function moveWorkers(world:World,from:number|null,to:number|null,count:nu
   if(world.over||from===to||!Number.isSafeInteger(count)||count<1||to!==null&&count>workerSlotsAvailable(world,to,from))return false
   const workers=world.workers.filter(w=>w.team===from)
   if(workers.length<count)return false
-  for(const worker of workers.slice(0,count)){
+  const lesson=world.starterExpansion
+  const digTeam=to===null?undefined:world.teams.find(t=>t.id===to)
+  const isDig=teamCanDig(world,digTeam)
+  const trainee=isDig&&world.tutorial!=='skipped'&&!lesson?.assigned?workers.find(w=>w.id===lesson?.worker):undefined
+  const selected=trainee?[trainee,...workers.filter(w=>w!==trainee)].slice(0,count):workers.slice(0,count)
+  for(const worker of selected){
     worker.team=to
     delete worker.mining
+    if(lesson&&isDig&&worker.id===lesson.worker)lesson.assigned=true
   }
   return true
 }
@@ -398,11 +424,13 @@ export function housingFits(world:World,anchor:number,kind:number){
 export function buildHousing(world:World,anchor:number,kind:number){
   const cost=housingBuildCost(world,kind)
   if(!cost||!canAffordHousing(world,kind)||!housingFits(world,anchor,kind))return false
+  const instant=kind===0&&housingTutorialStep(world)==='housing-build'
   world.stock[soilResource]-=cost.soil
   world.stock[4]-=cost.stone
   world.ingots[1]-=cost.iron
   const level=surface-yAt(anchor)
-  world.housing.push({id:world.serial++,anchor:level>0?idAt(xAt(anchor),surface):anchor,kind,progress:0,
+  if(instant)world.starterExpansion!.house=true
+  world.housing.push({id:world.serial++,anchor:level>0?idAt(xAt(anchor),surface):anchor,kind,progress:instant?housingTypes[0].seconds:0,
     ...(level>=0?{surface:true as const}:{}),...(level>0?{level}:{})})
   return true
 }
@@ -428,7 +456,11 @@ export function hireWorkers(world:World,count:BatchSize){
   const cost=workerHireCost(world,count)
   if(world.over||!batchSizes.includes(count)||world.workers.length+count>housingCapacity(world)||world.stock[4]<cost)return false
   world.stock[4]-=cost
-  for(let i=0;i<count;i++)addWorker(world,null)
+  const tutorial=world.starterExpansion
+  for(let i=0;i<count;i++){
+    const worker=addWorker(world,null)
+    if(tutorial?.house&&tutorial.worker===undefined)tutorial.worker=worker.id
+  }
   return true
 }
 const starterMiningJobs=['iron','coal','copper','gold'] as const

@@ -9,3 +9,11 @@
 .field-alert-copy small{font-size:12px;color:#ffe0ac}
 main:has(#confirm:not([hidden])) #field-alerts{bottom:98px}
 .placing-forge #field-alerts{visibility:hidden}
+#activity #mining-tutorial-reminder:not([hidden]){
+  display:block;margin:4px 0 0 auto;min-height:40px;padding:3px 8px;
+  border-color:#d5a063;background:#352b39;color:#ffe8ac;font-size:11px
+}
+#deposit-card .mining-lesson:not([hidden]){
+  display:block;margin:4px 0 2px;padding:4px 5px;color:#ffe3a5;
+  border-left:2px solid #d5a063;background:#393042;font-size:11px;line-height:1.25
+}

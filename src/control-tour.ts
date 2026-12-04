@@ -22,9 +22,8 @@ export function shouldExplainControls(state:{day:number;over:boolean;tribute:num
   return !state.over&&state.tribute===0&&state.day===1&&!state.hasTunnel&&!state.tutorial&&!state.tutorialIntro
 }
 
-export function firstShiftTarget(phase:FirstShift,draft:boolean,digActive:boolean){
+export function firstShiftTarget(phase:FirstShift,draft:boolean){
   if(phase==='dig')return 'dig'
   if(phase==='aim')return draft?'apply':undefined
-  if(phase==='collect')return digActive?'work':'dig'
   return 'tribute-summary'
 }

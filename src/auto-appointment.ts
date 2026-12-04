@@ -1,3 +1,4 @@
+import {finishOfficerTutorial,tutorialOfficerId} from './tutorial-officer.ts'
 import {
   coversTeam,efficiency,haulCapacity,matchDuty,officerWorkEffect,organizationCap,
   positionWeight,positions,samples,teamJob,type Officer,type Position,type WorkContext,
@@ -19,7 +20,7 @@ function contextMeasures(world:World){
 
 /** Improve the current lineup using replacements, moves and two-way swaps.
  * Score the entire affected crew, including effects lost in the old seat. */
-export function planAutoAppointment(world:World):AutoSeat[]{
+export function planAutoAppointment(world:World,fillForOfficer?:number):AutoSeat[]{
   if(world.over)return []
   const people=world.officers.filter(o=>!o.locked).sort((a,b)=>a.id-b.id)
   const locked=world.officers.filter(o=>o.locked&&o.position!==null)
@@ -81,6 +82,16 @@ export function planAutoAppointment(world:World):AutoSeat[]{
     assignments[a]=next
     for(const k of b<0?affected[a]:shared[a][b])current[k]=calculate(k)
   }
+  // A fair one-card roll can legitimately have no measurable bonus. In
+  // that case the lesson can still show a real appointment, but only into
+  // a seat the optimizer leaves empty, and never by evicting anyone.
+  if(fillForOfficer!==undefined&&tutorialOfficerId(world)===fillForOfficer){
+    const person=people.findIndex(o=>o.id===fillForOfficer&&o.position===null)
+    if(person>=0&&!assignments.includes(person)){
+      const seat=assignments.findIndex((occupant,i)=>occupant<0&&!world.officers.some(o=>o.position===slots[i]))
+      if(seat>=0)assignments[seat]=person
+    }
+  }
   const destinations=new Map(assignments.flatMap((i,seat)=>i<0?[]:[[i,slots[seat]] as const]))
   return people.flatMap((officer,i)=>{
     const position=destinations.get(i)??null
@@ -118,8 +129,8 @@ export function previewAutoAppointment(world:World,plan:readonly AutoSeat[]){
   })}
 }
 
-export function applyAutoAppointment(world:World,plan:readonly AutoSeat[]){
-  const fresh=planAutoAppointment(world)
+export function applyAutoAppointment(world:World,plan:readonly AutoSeat[],fillForOfficer?:number){
+  const fresh=planAutoAppointment(world,fillForOfficer)
   if(JSON.stringify(fresh)!==JSON.stringify(plan))return false
   const preview=previewAutoAppointment(world,plan)
   if(!preview)return false
@@ -127,6 +138,8 @@ export function applyAutoAppointment(world:World,plan:readonly AutoSeat[]){
     world.officers[i].position=officer.position
     world.officers[i].pickaxe=officer.pickaxe
   }
+  const recruit=tutorialOfficerId(world)
+  if(recruit!==undefined&&world.officers.some(o=>o.id===recruit&&o.position!==null))finishOfficerTutorial(world,recruit)
   return true
 }
 
