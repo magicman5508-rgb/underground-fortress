@@ -72,6 +72,7 @@ function currentWorld(raw:string|null):World|null{
         (key!=='general'&&Number(type)!==(key==='stone'?stoneRecipeType:key))||!Number.isSafeInteger(count)||(count??-1)<0))return null
   }
   if(world.workers.some(({forgeProduct:p})=>p!==undefined&&(!p||!productType(p.type)||!Number.isSafeInteger(p.count)||p.count<1)))return null
+  if(world.tutorial!=='done'&&world.tutorial!=='skipped')delete world.tutorial
   if(world.autoStone!==true)delete world.autoStone
   if(world.autoSmelt!==true)delete world.autoSmelt
   if(!validAutoSmeltCursor(world.autoSmeltNext))delete world.autoSmeltNext

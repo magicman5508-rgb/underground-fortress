@@ -1297,7 +1297,6 @@ function backupCurrent(){
 function loadRound(round:World){
   world=round
   selectedForge='general'
-  shiftDismissed=false
   el('shift-result').hidden=true
   ensureSmeltingOrganization(world)
   ensureForgeSupplyOrganization(world)
@@ -1557,7 +1556,6 @@ function refreshOreNotice(){
   discoveryNotice.hidden=false
   persist()
 }
-let shiftDismissed=false
 let resultTimer=0
 function setText(element:HTMLElement,text:string){
   if(element.textContent!==text)element.textContent=text
@@ -1586,11 +1584,23 @@ function toggleTributeDock(showDock:boolean,trigger=el('expedition')){
   dock.hidden=!open
   el('expedition').setAttribute('aria-expanded',String(open))
   el('tribute-summary').setAttribute('aria-expanded',String(open))
+  const tip=el('tribute-guide-tip')
   if(open){
     tributeDockTrigger=trigger
     selectDeposit(null)
-    refreshTributeDock(tributeReport(world))
-  }
+    const report=tributeReport(world)
+    const phase=firstShiftFor(report)
+    if(phase==='check'||phase==='offer'){
+      const need=report.resources.map(item=>item.name+' '+item.required+'개').join(' · ')
+      const automatic=!world.specializedRoles?' 마감에 자동으로 납부해요.':' 마감에 자동으로 바쳐요.'
+      setText(tip,report.day+'일 차까지 '+need+'. '+(world.specializedRoles?'운반팀이 준비하고':'재료가 모이면')+automatic)
+      tip.hidden=false
+      world.tutorial='done'
+      refreshFirstShift(report)
+      persist()
+    }
+    refreshTributeDock(report)
+  }else tip.hidden=true
 }
 el('tribute-summary').onclick=()=>{
   const opening=Boolean(el('tribute-dock').hidden)
@@ -1682,26 +1692,33 @@ function refreshTributeDock(report:TributeReport){
   const pay=el<HTMLButtonElement>('tribute-dock-pay')
   pay.disabled=report.resources.some(item=>item.missing>0)
 }
-function refreshFirstShift(report:TributeReport){
-  const guide=el('first-shift')
-  const phase=shiftDismissed?undefined:firstShift({over:world.over,tribute:world.tribute,
+function firstShiftFor(report:TributeReport){
+  return firstShift({day:currentDay(world),over:world.over,tribute:world.tribute,tutorial:world.tutorial,
     hasTunnel:world.tunnels.length>0,digging:scene.mode==='dig',report})
+}
+function refreshFirstShift(report:TributeReport){
+  const guide=el('first-shift'),phase=firstShiftFor(report)
   guide.hidden=!phase
+  const app=el('app')
+  if(phase)app.dataset.guide=phase
+  else delete app.dataset.guide
   if(!phase)return
   const goal=report.resources[0]
   const digActive=world.orders.some(o=>isDigOrder(o)&&!o.paused&&!o.waiting)
-  const copy:Record<FirstShift,[string,string,string]> = {
-    dig:['1 / 3','광산 입구에서 첫 터널을 열어요','굴착 도구'],
-    aim:['1 / 3','입구에서 지하로 선을 그리세요','입구 보기'],
-    collect:['2 / 3',goal?goal.name+' '+Math.min(goal.required,goal.available)+' / '+goal.required:'공물 준비',digActive?'공물 보기':'터널 더 굴착'],
-    offer:['3 / 3','첫 공물이 준비됐어요','제단 열기'],
+  const copy:Record<FirstShift,[string,string,string,string]> = {
+    dig:['1 / 3','첫 터널을 파세요','아래 굴착 도구를 선택해요.','굴착 시작'],
+    aim:['1 / 3','입구에서 아래로 선을 그리세요','손을 떼고 명령 확인을 눌러요.','입구 보기'],
+    collect:['2 / 3','운반팀이 흙을 모아요','파낸 흙은 운반팀이 자동으로 가져가요.',digActive?'운반 확인':'터널 더 파기'],
+    check:['3 / 3','첫 공물을 확인하세요',goal?goal.name+' '+goal.available+' / '+goal.required+' · '+report.day+'일 차 마감':report.day+'일 차 마감','공물 보기'],
+    offer:['3 / 3','첫 공물이 준비됐어요',report.day+'일 차 마감 · 미리 낼 수도 있어요.','제단 열기'],
   }
-  const [step,title,action]=copy[phase]
-  setText(el('first-shift-step'),'첫 공물 · '+step)
+  const [step,title,tip,action]=copy[phase]
+  setText(el('first-shift-step'),'첫 교대 · '+step)
   setText(el('first-shift-title'),title)
+  setText(el('first-shift-tip'),tip)
   const control=el('first-shift-action')
   setText(control,action)
-  control.classList.toggle('primary',phase==='dig'||phase==='offer')
+  control.classList.toggle('primary',phase==='dig'||phase==='offer'||phase==='check')
   control.onclick=()=>{
     if(phase==='dig'||phase==='aim'){
       scene.resetView()
@@ -1709,12 +1726,18 @@ function refreshFirstShift(report:TributeReport){
     }else if(phase==='collect'&&!digActive){
       if(scene.mode!=='dig')el('dig').click()
       else message('열린 터널에서 옆으로 더 굴착하세요.')
-    }else toggleTributeDock(true)
+    }else if(phase==='collect'){
+      workOrders()
+    }else{
+      toggleTributeDock(true)
+      el('tribute-dock-close').focus({preventScroll:true})
+    }
   }
 }
 el('first-shift-dismiss').onclick=()=>{
-  shiftDismissed=true
+  world.tutorial='skipped'
   refreshFirstShift(tributeReport(world))
+  persist()
   el(scene.mode==='dig'?'dig':'pan').focus()
 }
 function hud(){
