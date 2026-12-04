@@ -549,7 +549,22 @@ function forge(){
   show(key==='general'?'제련소와 대장간':forgeName(key))
   const surfaceForge=world.rulesVersion===2
   const facility=forgeAt(world,key)
-  if(surfaceForge)body.append(foundryTabs(forge))
+  if(surfaceForge){
+    const controls=make('div',undefined,'forge-auto')
+    const enabled=world.autoSmelt===true
+    const toggle=button(enabled?'자동 생산 켜짐':'자동 생산 꺼짐',()=>{
+      if(world.over)return
+      if(world.autoSmelt)delete world.autoSmelt
+      else world.autoSmelt=true
+      commit(forge)
+      body.querySelector<HTMLButtonElement>('.forge-auto button')?.focus({preventScroll:true})
+    })
+    toggle.disabled=world.over
+    toggle.setAttribute('aria-label','철·구리·금 자동 생산')
+    toggle.setAttribute('aria-pressed',String(enabled))
+    controls.append(make('small','철·구리·금 전용 · 순서대로 예약'),toggle)
+    body.append(foundryTabs(forge),controls)
+  }
   const canSmelt=!surfaceForge||!!facility&&forgeReady(facility)
   const notice=make('small',undefined,'forge-queue-notice')
   notice.setAttribute('role','status')

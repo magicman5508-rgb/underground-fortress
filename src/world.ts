@@ -1,3 +1,4 @@
+import {reserveAutoSmelting} from './auto-smelting.ts'
 import {undergroundWarehouseReady,undergroundWarehouseSeconds,warehouseCapacity,warehouseTarget,warehouseTotal,type UndergroundWarehouse} from './warehouse.ts'
 import {advanceSmelting,allocateForgeWorkstations,altarPlot,forgeAt,forgeBuildPace,forgeEntries,forgeName,forgeConstructionTarget,forgeOrderReady,forgeOutputFull,forgeReady,forgeSize,requiresForgeCrew,stoneRecipeType,forgeHaulInputs,teamFoundry,type Forge,type ForgeKey,type OreForgeKey,type ForgeCargo} from './facilities.ts'
 import {crowdFactor,efficiency,ensureForgeSupplyOrganization,ensureSmeltingOrganization,haulCapacity,founder,teamPresets,housingReady,housingTypes,hireWorkers,oreJobs,teamCanDig,teamCanMine,teamJob,type Candidate,type Housing,type Job,type Officer,type WorkContext} from './organization.ts'
@@ -40,7 +41,7 @@ export function digPlanState(order:DigOrder,bore:undefined|Work){
 export const oreProductionSeconds=25
 export const orePileCapacity=8
 export type World={
-  version:7;starterBeds?:10;digProfile?:'strata';warehouseLevel?:number;undergroundWarehouses?:UndergroundWarehouse[];rulesVersion?:2;specializedRoles?:true;staffedSmelting?:true;forgeSupply?:true;forgeTeamSetup?:true;forge?:Forge;oreForges?:Partial<Record<OreForgeKey,Forge>>;officers:Officer[];cards:Candidate[];housing:Housing[];oreMined:Record<number,number>;oreExcluded:number[];oreBaseline?:number[];soilRemainder:number;stoneRemainder:number;cells:Cell[];veins:Vein[];workers:Worker[];parts:Part[];teams:Team[];orders:Order[];tunnels:Tunnel[]
+  version:7;starterBeds?:10;digProfile?:'strata';warehouseLevel?:number;undergroundWarehouses?:UndergroundWarehouse[];rulesVersion?:2;specializedRoles?:true;staffedSmelting?:true;forgeSupply?:true;forgeTeamSetup?:true;autoSmelt?:true;autoSmeltNext?:OreForgeKey;forge?:Forge;oreForges?:Partial<Record<OreForgeKey,Forge>>;officers:Officer[];cards:Candidate[];housing:Housing[];oreMined:Record<number,number>;oreExcluded:number[];oreBaseline?:number[];soilRemainder:number;stoneRemainder:number;cells:Cell[];veins:Vein[];workers:Worker[];parts:Part[];teams:Team[];orders:Order[];tunnels:Tunnel[]
   stock:number[];ingots:number[];recruitTickets?:number;serial:number;time:number;tribute:number;tributeNoticeSeen?:number;tributeAltar?:TributeAltar;tributeCollected?:TributeCollection;over:boolean;tributeFailure?:TributeReport
   altar:boolean;revived:boolean;pickaxes:Pickaxe[];relics:number[];activeRelics:number[]
 }
@@ -65,9 +66,9 @@ export function createWorld(random=Math.random,rulesVersion?:2,specializedRoles?
       {id:3,name:'운반파트',role:'haul'},{id:4,name:'건설파트',role:'build'},
     ]:[{id:1,name:'광산파트',role:'mine'},{id:2,name:'운반파트',role:'haul'}],
     teams:specializedRoles?[
-      {id:5,name:teamPresets[oreSpecialists?'iron':'mine']+' A팀',part:1,job:oreSpecialists?'iron':'mine'},{id:6,name:'터널굴착 A팀',part:2,job:'dig'},
-      {id:7,name:'운반 A팀',part:3,job:'haul'},{id:8,name:'시설건설 A팀',part:4,job:'build'},
-      ...(oreSpecialists?(['coal','copper','gold'] as const).map((job,index)=>({id:9+index,name:teamPresets[job]+' A팀',part:1,job})):[]),
+      {id:5,name:teamPresets[oreSpecialists?'iron':'mine']+'팀',part:1,job:oreSpecialists?'iron':'mine'},{id:6,name:'터널굴착팀',part:2,job:'dig'},
+      {id:7,name:'운반팀',part:3,job:'haul'},{id:8,name:'시설건설팀',part:4,job:'build'},
+      ...(oreSpecialists?(['coal','copper','gold'] as const).map((job,index)=>({id:9+index,name:teamPresets[job]+'팀',part:1,job})):[]),
     ]:[{id:3,name:'굴착팀',part:1,job:'mixed'},{id:4,name:'제1운반팀',part:2,job:'haul'}],
     orders:[],stock:[0,0,0,5,0,0,0],ingots:[0,0,0],serial:oreSpecialists?12:specializedRoles?9:5,time:0,tribute:0,over:false,
     altar:false,revived:false,pickaxes:[],relics:[],activeRelics:[],
@@ -920,6 +921,7 @@ export function tick(world:World,dt:number){
   advanceClock(world,dt,elapsed=>simulateWork(world,elapsed))
 }
 function simulateWork(world:World,dt:number){
+  if(world.autoSmelt&&Math.floor(world.time+1e-8)>Math.floor(world.time-dt+1e-8))reserveAutoSmelting(world)
   const crewRequired=requiresForgeCrew(world),forges=forgeEntries(world).map(e=>e.forge)
   if(!crewRequired)for(const forge of forges)advanceSmelting(world,dt,forge)
   const terrain=terrainFor(world),ore=oreGround(world,terrain)

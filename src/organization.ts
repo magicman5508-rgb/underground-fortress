@@ -177,9 +177,32 @@ export function nextPartName(world:World,role:Role){
   const prefix=partPresets[role]
   return availableName(world.parts.map(p=>p.name),index=>prefix+(index?' '+letter(index):'')+'파트')
 }
+function numberedTeamName(prefix:string,index:number){
+  return prefix+'팀'+(index?' '+(index+1):'')
+}
+
+export function normalizeTeamNames(world:Pick<World,'teams'>){
+  const presets=new Set([...Object.values(teamPresets),...(['general',1,2,0] as const).map(forgeName)])
+  const legacy=world.teams.flatMap(team=>{
+    const match=typeof team.name==='string'?team.name.match(/^(.+) ([A-Z]+)팀$/):null
+    return match&&presets.has(match[1])?[{team,prefix:match[1],suffix:match[2]}]:[]
+  }).sort((a,b)=>a.suffix.length-b.suffix.length||a.suffix.localeCompare(b.suffix)||a.team.id-b.team.id)
+  if(!legacy.length)return
+  const affected=new Set(legacy.map(({team})=>team))
+  const used=new Set(world.teams.filter(t=>!affected.has(t)).map(t=>t.name))
+  const counters=new Map<string,number>()
+  for(const {team,prefix} of legacy){
+    let index=counters.get(prefix)??0
+    while(used.has(numberedTeamName(prefix,index)))index++
+    team.name=numberedTeamName(prefix,index)
+    counters.set(prefix,index+1)
+    used.add(team.name)
+  }
+}
+
 export function nextTeamName(world:World,job:Job,foundry?:ForgeKey,except?:Team){
   const prefix=job==='smelt'&&foundry!==undefined?forgeName(foundry):teamPresets[job]
-  return availableName(world.teams.filter(t=>t!==except).map(t=>t.name),index=>prefix+' '+letter(index)+'팀')
+  return availableName(world.teams.filter(t=>t!==except).map(t=>t.name),index=>numberedTeamName(prefix,index))
 }
 export function addPart(world:World,role:Role){
   if(world.over||!Object.hasOwn(partPresets,role))return undefined

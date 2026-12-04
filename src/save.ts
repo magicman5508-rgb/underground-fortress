@@ -1,3 +1,5 @@
+import {normalizeTeamNames} from './organization.ts'
+import {validAutoSmeltCursor} from './auto-smelting.ts'
 import {forgeSize,surfaceCells} from './facilities.ts'
 import {isWarehouseLevel,validUndergroundWarehouseAnchor,undergroundWarehouseSeconds} from './warehouse.ts'
 import {columns,rows,type World} from './world.ts'
@@ -53,6 +55,9 @@ function currentWorld(raw:string|null):World|null{
   if(!current||!validOreFoundries(world))return null
   // Old balances no longer have any in-game use. Keep the rest of the round intact.
   delete world.coins
+  normalizeTeamNames(world)
+  if(world.autoSmelt!==true)delete world.autoSmelt
+  if(!validAutoSmeltCursor(world.autoSmeltNext))delete world.autoSmeltNext
   if(!Number.isSafeInteger(world.recruitTickets)||(world.recruitTickets??0)<0)delete world.recruitTickets
   if(!isWarehouseLevel(world.warehouseLevel))delete world.warehouseLevel
   if(!Array.isArray(world.undergroundWarehouses))delete world.undergroundWarehouses

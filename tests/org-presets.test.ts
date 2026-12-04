@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {createWorld} from '../src/world.ts'
+import {createCampaignWorld,createWorld} from '../src/world.ts'
 import {addPart,addTeam,appoint,changeTeamJob,efficiency,haulCapacity,newOfficer,nextPartName,nextTeamName,shownTeamEffects,teamJob} from '../src/organization.ts'
 import {readGame,writeRound} from '../src/save.ts'
 
@@ -9,10 +9,10 @@ test('organization presets select valid real jobs and assign unique sequential l
   world.teams[0].name='내가 지은 팀'
   const goldA=addTeam(world,1,'gold')!
   const goldB=addTeam(world,1,'gold')!
-  assert.equal(goldA.name,'금광채굴 A팀')
-  assert.equal(goldB.name,'금광채굴 B팀')
+  assert.equal(goldA.name,'금광채굴팀')
+  assert.equal(goldB.name,'금광채굴팀 2')
   assert.equal(teamJob(world,goldB),'gold')
-  assert.equal(nextTeamName(world,'gold'),'금광채굴 C팀')
+  assert.equal(nextTeamName(world,'gold'),'금광채굴팀 3')
   assert.equal(addTeam(world,2,'gold'),undefined)
   assert.equal(nextPartName(world,'mine'),'광산 B파트')
   const tunnels=addPart(world,'dig')!
@@ -20,10 +20,10 @@ test('organization presets select valid real jobs and assign unique sequential l
   assert.equal(addTeam(world,tunnels.id,'iron'),undefined)
   const dig=addTeam(world,tunnels.id,'dig')!
   assert.equal(teamJob(world,dig),'dig')
-  assert.equal(dig.name,'터널굴착 A팀')
+  assert.equal(dig.name,'터널굴착팀')
   assert.equal(changeTeamJob(world,dig,'build'),false)
   assert.ok(changeTeamJob(world,goldB,'coal'))
-  assert.equal(goldB.name,'석탄채굴 A팀')
+  assert.equal(goldB.name,'석탄채굴팀')
   assert.equal(teamJob(world,goldB),'coal')
   assert.equal(world.workers[0].team,3)
   const storage=new Map<string,string>()
@@ -50,4 +50,20 @@ test('visible effects respect job specialty and show only real extra hauling cap
   assert.equal(haul.extraLoad,1)
   const amount=haulCapacity(world,efficiency(world,4,{kind:'haul',ore:0}))
   assert.equal(haul.extraLoad,amount-haulCapacity(world))
+})
+
+test('existing preset names migrate without changing ids, organization assignments or custom labels',()=>{
+  const w=createCampaignWorld(()=>.2)
+  const a=w.teams.find(t=>t.job==='haul')!
+  a.name='운반 A팀'
+  const b=addTeam(w,a.part,'haul')!
+  b.name='운반 B팀'
+  const custom=addTeam(w,a.part,'haul')!
+  custom.name='야간 A팀'
+  const officer=w.officers[0]
+  officer.position=`team:${a.id}`
+  const loaded=readGame({getItem:()=>JSON.stringify(w)}).world!
+  assert.deepEqual(loaded.teams.filter(t=>t.job==='haul').map(t=>[t.id,t.name]),[[a.id,'운반팀'],[b.id,'운반팀 2'],[custom.id,'야간 A팀']])
+  assert.equal(loaded.officers[0].position,officer.position)
+  assert.deepEqual(loaded.workers.map(p=>p.team),w.workers.map(p=>p.team))
 })
