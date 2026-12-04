@@ -21,6 +21,7 @@ export type ForgeCargo={order:number;type:number;count:number}
 export type Forge={kind?:number;level?:number;anchor:number;progress:number;upgrading?:true;queue:ForgeOrder[];work:number}
 
 export const forgeSize=(forge:Forge)=>forgeSizes[forge.kind??0]??forgeSizes[0]
+export const forgeCrewCapacity=(world:Pick<World,'forge'>)=>world.forge?forgeSize(world.forge).crew:0
 
 export function requiresForgeCrew(world:World){
   return Boolean(world.staffedSmelting||world.specializedRoles||world.parts.some(part=>part.role==='smelt'))
@@ -36,7 +37,7 @@ export function forgeWorkstations(world:World,terrain=terrainFor(world)):{at:num
   if(!forge||!forgeReady(forge)||!requiresForgeCrew(world))return []
   const type=forgeSize(forge),center=cellCenter(forge.anchor)
   const workers=smeltingWorkers(world).filter(worker=>worker.load===null&&!worker.forgeCargo)
-  return Array.from({length:type.crew},(_,index)=>({
+  return Array.from({length:forgeCrewCapacity(world)},(_,index)=>({
     at:terrain.id({x:center.x-cellSize/2+(index+.5)*type.width*cellSize/type.crew,y:center.y}),
     worker:workers[index],
   }))

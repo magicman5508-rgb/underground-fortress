@@ -1,9 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {addPart,ensureSmeltingOrganization,moveWorkers,removePart,teamSize} from '../src/organization.ts'
-import {availableForgePlots,buildForge,forgeReady,forgeSize,forgeSizes,forgeSupplyCounts,queueSmelting,requiresForgeCrew,smeltingWorkers,surfaceFits} from '../src/facilities.ts'
+import {addPart,addTeam,ensureSmeltingOrganization,moveWorkers,releaseExcessSmeltingWorkers,removePart,teamSize,workerSlotsAvailable} from '../src/organization.ts'
+import {availableForgePlots,buildForge,forgeCrewCapacity,forgeLot,forgeReady,forgeSize,forgeSizes,forgeSupplyCounts,queueSmelting,requiresForgeCrew,smeltingWorkers,surfaceFits} from '../src/facilities.ts'
 import {readGame} from '../src/save.ts'
-import {createCampaignWorld,createWorld,soilResource,tick,type World} from '../src/world.ts'
+import {addWorker,createCampaignWorld,createWorld,soilResource,tick,type World} from '../src/world.ts'
 
 const advance=(world:World,seconds:number,stop=()=>false)=>{
   for(let i=0;i<seconds*10&&!stop();i++)tick(world,.1)
@@ -36,15 +36,15 @@ test('small, medium and large forges cap workers physically present and produce 
     for(const target of miningTeams)assert.ok(moveWorkers(w,supply.id,target.id,1))
     const team=w.teams.find(t=>t.job==='smelt')!
     assert.equal(teamSize(w,team.id),0)
-    for(const source of miningTeams)assert.ok(moveWorkers(w,source.id,team.id,1))
-    for(const from of [6,7])assert.ok(moveWorkers(w,from,team.id,2))
-    assert.equal(smeltingWorkers(w).length,6)
+    for(const source of [...miningTeams.map(t=>t.id),6,7].slice(0,size.crew))assert.ok(moveWorkers(w,source,team.id,1))
+    assert.equal(smeltingWorkers(w).length,size.crew)
+    assert.equal(moveWorkers(w,6,team.id,1),false)
     advance(w,25,()=>w.workers.filter(worker=>worker.status==='제련 중').length===size.crew)
     const atForge=w.workers.filter(worker=>worker.status==='제련 중')
     assert.equal(atForge.length,size.crew)
     assert.equal(new Set(atForge.map(worker=>worker.at)).size,size.crew)
     assert.ok(atForge.every(worker=>worker.team===team.id))
-    assert.equal(w.workers.filter(worker=>worker.status==='제련소 작업 자리 대기').length,6-size.crew)
+    assert.equal(w.workers.filter(worker=>worker.status==='제련소 작업 자리 대기').length,0)
     const before=w.ingots[1]
     advance(w,30)
     assert.equal(w.ingots[1]-before,size.crew)
@@ -78,4 +78,40 @@ test('migration retains a built small forge and queued work and never resumes wi
   tick(loaded,18)
   assert.equal(loaded.forge!.work,5)
   assert.ok(addPart(loaded,'smelt'))
+})
+
+
+test('two smithing teams share capacity, while moving existing smelters does not consume a new seat',()=>{
+  const w=createCampaignWorld(()=>.23),part=w.parts.find(p=>p.role==='smelt')!
+  const first=w.teams.find(t=>t.part===part.id)!,second=addTeam(w,part.id,'smelt')!
+  assert.equal(forgeCrewCapacity(w),0)
+  assert.equal(moveWorkers(w,5,first.id,1),false)
+  w.forge={anchor:forgeLot(w)!,kind:2,progress:forgeSizes[2].seconds,queue:[],work:0}
+  assert.equal(forgeCrewCapacity(w),4)
+  assert(moveWorkers(w,6,first.id,2))
+  assert(moveWorkers(w,7,second.id,2))
+  assert.equal(workerSlotsAvailable(w,first.id),0)
+  assert.equal(moveWorkers(w,5,first.id,1),false)
+  assert.equal(moveWorkers(w,5,second.id,1),false)
+  assert(moveWorkers(w,first.id,second.id,1))
+  assert.equal(smeltingWorkers(w).length,4)
+  assert(moveWorkers(w,second.id,null,1))
+  assert(moveWorkers(w,5,first.id,1))
+  assert.equal(smeltingWorkers(w).length,4)
+})
+
+test('release of a legacy surplus keeps the workers, cargo, queue and stocks',()=>{
+  const w=createCampaignWorld(()=>.23),team=w.teams.find(t=>t.job==='smelt')!
+  w.forge={anchor:forgeLot(w)!,kind:2,progress:forgeSizes[2].seconds,queue:[{type:1,count:3}],work:1}
+  const ready=Array.from({length:4},()=>addWorker(w,team.id))
+  const surplus=addWorker(w,team.id);surplus.load={type:1,count:2}
+  const headcount=w.workers.length,stocks=[...w.stock],forge=structuredClone(w.forge)
+  assert.equal(releaseExcessSmeltingWorkers(w),1)
+  assert.deepEqual(smeltingWorkers(w),ready)
+  assert.equal(surplus.team,null)
+  assert.deepEqual(surplus.load,{type:1,count:2})
+  assert.equal(w.workers.length,headcount)
+  assert.deepEqual(w.stock,stocks)
+  assert.deepEqual(w.forge,forge)
+  assert.equal(releaseExcessSmeltingWorkers(w),0)
 })

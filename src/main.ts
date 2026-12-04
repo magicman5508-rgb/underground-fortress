@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import {buildHousing,canAffordHousing,housingBuildCost,housingCapacity,ensureForgeSupplyOrganization,ensureSmeltingOrganization,housingFits,housingSurfacePlots,housingTypes,teamSize} from './organization.ts'
+import {buildHousing,canAffordHousing,housingBuildCost,housingCapacity,ensureForgeSupplyOrganization,ensureSmeltingOrganization,housingFits,housingSurfacePlots,housingTypes,releaseExcessSmeltingWorkers,teamSize} from './organization.ts'
 import Phaser from 'phaser'
 import {idleActivity,teamActivity,waitingTeamsFirst} from './team-activity.ts'
 import {fieldBuildText,fieldDigText,miningRateText,rateNumber,teamWalkingText} from './production-rates.ts'
@@ -47,6 +47,8 @@ const startup=readGame(localStorage)
 let world=startup.world??createCampaignWorld()
 ensureSmeltingOrganization(world)
 ensureForgeSupplyOrganization(world)
+const returnedSmelters=releaseExcessSmeltingWorkers(world)
+const smelterOverflow=(n:number)=>'제련소 정원을 넘은 인부 '+n+'명을 미배치로 돌렸어요.'
 let legacy=stored<Legacy>(legacyKey)
 let best=stored<number>(bestKey)??0
 function remember(entry:Legacy){
@@ -1167,6 +1169,7 @@ function loadRound(round:World){
   el('shift-result').hidden=true
   ensureSmeltingOrganization(world)
   ensureForgeSupplyOrganization(world)
+  const released=releaseExcessSmeltingWorkers(world)
   clearOreDiscovery()
   manage.reset()
   selectDeposit(null)
@@ -1179,6 +1182,8 @@ function loadRound(round:World){
   hud()
   if(world.over)gameOver()
   else panel.close()
+  if(released)persist()
+  return released
 }
 
 function startNewRound(){
@@ -1207,8 +1212,8 @@ el('saveMenu').onclick=()=>{
   },'primary'),button('불러오기',()=>{
     const loaded=readGame(localStorage)
     if(!loaded.world){feedback(loaded.notice??'불러올 저장 데이터가 없습니다.');return}
-    loadRound(loaded.world)
-    message('저장 데이터를 불러왔습니다.')
+    const released=loadRound(loaded.world)
+    message(released?smelterOverflow(released):'저장 데이터를 불러왔습니다.')
   }))
   const backup=make('div',undefined,'row')
   backup.append(button('회차 백업',()=>{
@@ -1220,8 +1225,8 @@ el('saveMenu').onclick=()=>{
     if(!confirm('현재 회차를 백업 회차로 바꿀까요?'))return
     try{writeRound(localStorage,saved)}
     catch{feedback('백업 회차를 현재 저장에 쓸 수 없습니다.');return}
-    loadRound(saved)
-    message('백업 회차를 불러왔습니다.')
+    const released=loadRound(saved)
+    message(released?smelterOverflow(released):'백업 회차를 불러왔습니다.')
   }),button('새 회차 시작',()=>{
     if(confirm('현재 회차를 백업하고 새 지하 요새를 시작할까요?'))startNewRound()
   }))
@@ -1608,6 +1613,7 @@ function frame(now:number){
 }
 requestAnimationFrame(frame)
 if(world.over)gameOver()
+else if(returnedSmelters)message(smelterOverflow(returnedSmelters))
 else if(startup.notice)message(startup.notice)
 window.setInterval(hud,250)
 window.setInterval(()=>persist(),5000)

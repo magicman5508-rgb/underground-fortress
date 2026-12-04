@@ -1,3 +1,4 @@
+import {forgeCrewCapacity,smeltingWorkers} from './facilities.ts'
 import {applyAutoAppointment,autoAppointmentEffects,planAutoAppointment,previewAutoAppointment} from './auto-appointment.ts'
 import {organizationArt} from './organization-art.ts'
 import {ingotIcon} from './forge-queue.ts'
@@ -9,7 +10,7 @@ import {activeMiningRates,resources,xAt,yAt,type World} from './world.ts'
 import {addTeam,changeTeamJob,applyStarterRoster,planStarterRoster,nextTeamName,shownTeamEffects,teamCategories,teamPresets,appoint,appointmentImpact,batchSizes,bulkDismiss,canBulkDismiss,buildHousing,cardsMissing,comparisons,discardCards,dismiss,hireWorkers,recruitToRoster,officerSlots,storePendingCards,
   canAffordHousing,canRemoveHousing,housingBuildCost,housingCapacity,housingFits,housingOccupancy,housingPlot,housingReady,housingSurfacePlots,housingTypes,jobNames,jobsFor,keepCard,moveWorkers,
   officerAt,optionActive,positionName,positions,recommendPosition,removeHousing,removePart,removeTeam,reserveCount,
-  officerLimit,sortOfficers,teamCanDig,teamCanMine,teamJob,teamLimit,teamSize,traitActive,workerHireCost,type Officer,type Position,type Job,type RecruitPayment,type RosterSort} from './organization.ts'
+  officerLimit,sortOfficers,teamCanDig,teamCanMine,teamJob,teamLimit,teamSize,traitActive,workerHireCost,workerSlotsAvailable,type Officer,type Position,type Job,type RecruitPayment,type RosterSort} from './organization.ts'
 
 const node=<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string,style?:string)=>{
   const element=document.createElement(tag)
@@ -306,6 +307,7 @@ export function management(api:{
         if(title.bottom+94>viewport.bottom)dialog.scrollTop+=title.top-viewport.top-64
       })
     }
+    const smelters=smeltingWorkers(w).length,smithSeats=forgeCrewCapacity(w)
     for(const part of w.parts){
       const teams=w.teams.filter(t=>t.part===part.id)
       const total=teams.reduce((sum,t)=>sum+teamSize(w,t.id),0)
@@ -324,7 +326,8 @@ export function management(api:{
       const symbol=organizationArt(part.role)
       symbol.classList.add('org-chart-symbol')
       const partName=node('strong',part.name,'org-chart-part-name')
-      const partCount=node('small',teams.length+'팀 · '+total+'명','org-chart-part-count')
+      const showForgeSeats=part.role==='smelt'
+      const partCount=node('small',showForgeSeats?'제련소 '+smelters+'/'+smithSeats+'명':teams.length+'팀 · '+total+'명','org-chart-part-count')
       partToggle.append(symbol,partName,partCount,organizationSlot('파트장',partLeader))
       choosePosition(partToggle,`part:${part.id}`)
       branch.append(partToggle)
@@ -392,6 +395,8 @@ export function management(api:{
         const staff=node('div',undefined,'org-team-staff')
         staff.setAttribute('role','group')
         staff.setAttribute('aria-label',team.name+' 인원')
+        const freeSlots=workerSlotsAvailable(w,team.id)
+        const smithTeam=jobId==='smelt'
         const adjust=(adding:boolean)=>{
           const label=adding?'1명 배치':'1명 미배치'
           const key=(adding?'plus-':'minus-')+team.id
@@ -400,13 +405,13 @@ export function management(api:{
               quickStaffFocus=key
               commit(org)
             }
-          },w.over||(adding?!unassigned||members>=teamLimit:!members))
+          },w.over||(adding?!unassigned||!freeSlots:!members))
           button.setAttribute('aria-label',team.name+' '+label)
-          button.title=label
+          button.title=adding&&smithTeam&&!freeSlots?(smithSeats?'제련소 작업 자리 가득 참':'제련소를 먼저 건설하세요'):label
           button.dataset.orgFocus=key
           return button
         }
-        const teamInfo=staffIcons(members,team.name+' 인부 '+members+'명, 정원 '+teamLimit+'명')
+        const teamInfo=staffIcons(members,team.name+' 인부 '+members+'명, '+(smithTeam?'제련소 전체 '+smelters+'명 / '+smithSeats+'자리':'정원 '+teamLimit+'명'))
         staff.append(teamInfo,adjust(false),adjust(true))
         detail.append(toggle,staff)
         group.append(detail)

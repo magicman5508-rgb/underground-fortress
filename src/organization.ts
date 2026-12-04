@@ -1,6 +1,6 @@
 import {hasRelic,pickaxeBonus,spendable} from './expedition.ts'
 import {coreOption as core,coreOptionIds,recruit,type Profile} from './recruit.ts'
-import {surfaceCells,surfaceChoices,surfaceFits} from './facilities.ts'
+import {forgeCrewCapacity,smeltingWorkers,surfaceCells,surfaceChoices,surfaceFits} from './facilities.ts'
 import {addWorker,cancelOrder,soilResource,xAt,yAt,idAt,columns,rows,surface,type World,type Worker,type Team,type Part,type Role} from './world.ts'
 
 export const teamLimit=20
@@ -233,8 +233,32 @@ export function teamCanMine(world:World,team:Team|undefined,ore?:number){
 export function teamSize(world:World,id:number|null){
   return world.workers.filter(w=>w.team===id).length
 }
+// All smelting teams share the one forge, even if they are in different parts.
+export function workerSlotsAvailable(world:World,to:number,from:number|null=null){
+  const team=world.teams.find(t=>t.id===to)
+  if(!team)return 0
+  const room=Math.max(0,teamLimit-teamSize(world,to))
+  if(teamJob(world,team)!=='smelt'||teamJob(world,world.teams.find(t=>t.id===from))==='smelt')return room
+  return Math.max(0,Math.min(room,forgeCrewCapacity(world)-smeltingWorkers(world).length))
+}
+
+export function releaseExcessSmeltingWorkers(world:World){
+  if(world.over)return 0
+  const smiths=smeltingWorkers(world),capacity=forgeCrewCapacity(world)
+  if(smiths.length<=capacity)return 0
+  // Keep the workers who can already occupy workstations in roster order.
+  // Any worker finishing a delivery keeps their cargo when unassigned.
+  const available=(worker:Worker)=>!worker.load&&!worker.forgeCargo
+  const keep=new Set([...smiths.filter(available),...smiths.filter(w=>!available(w))].slice(0,capacity))
+  for(const worker of smiths)if(!keep.has(worker)){
+    worker.team=null
+    delete worker.mining
+  }
+  return smiths.length-capacity
+}
+
 export function moveWorkers(world:World,from:number|null,to:number|null,count:number){
-  if(world.over||from===to||!Number.isSafeInteger(count)||count<1||to!==null&&(!world.teams.some(t=>t.id===to)||teamSize(world,to)+count>teamLimit))return false
+  if(world.over||from===to||!Number.isSafeInteger(count)||count<1||to!==null&&count>workerSlotsAvailable(world,to,from))return false
   const workers=world.workers.filter(w=>w.team===from)
   if(workers.length<count)return false
   for(const worker of workers.slice(0,count)){
