@@ -35,6 +35,8 @@ import './typography.css'
 import './guild-theme.css'
 import './home-screen.css'
 import './first-shift.css'
+import './control-tour.css'
+import {controlTour,firstShiftTarget,shouldExplainControls} from './control-tour.ts'
 import {firstShift, type FirstShift} from './first-shift.ts'
 import {upgradeConfirmation} from './upgrade-confirm.ts'
 import './upgrade-confirm.css'
@@ -105,7 +107,11 @@ const scene=new MineMap(()=>world,()=>{
     select.replaceChildren(new Option(world.specializedRoles?'모든 터널굴착팀':'모든 굴착 가능 팀','all'))
     for(const team of teamsForOrder(world,'tunnel')) select.add(new Option(team.name,'t'+team.id))
   }
-  el('confirm').hidden=!show
+  const confirm=el('confirm')
+  if(confirm.hidden===show){
+    confirm.hidden=!show
+    refreshFirstShift(tributeReport(world))
+  }
 },selectDeposit,anchor=>manage.housing(anchor),openForge,anchor=>selectBuildingPlot(anchor),market,()=>paused,()=>toggleTributeDock(true),selectExcavation)
 new Phaser.Game({type:Phaser.AUTO,parent:'canvas',scene,scale:{mode:Phaser.Scale.RESIZE},render:{antialias:true,pixelArt:false},backgroundColor:'#9bb5bd',audio:{noAudio:true}})
 for(const mode of ['pan','dig','mine'] as const) el(mode==='mine'?'ore-mine':mode).onclick=()=>{
@@ -190,6 +196,7 @@ function button(text:string,action:()=>void,kind?:string) {
   return b
 }
 function show(title:string){
+  delete panel.dataset.recruiting
   upgradePrompt.close()
   toggleTributeDock(false)
   scene.setExcavationSelection(undefined)
@@ -1335,6 +1342,7 @@ el('expedition').onclick=()=>toggleTributeDock(Boolean(el('tribute-dock').hidden
 el('work').onclick=()=>workOrders()
 el('construction').onclick=construction
 panel.addEventListener('cancel',event=>{if(world.over)event.preventDefault()})
+panel.addEventListener('close',()=>{if(!panel.open)delete panel.dataset.recruiting})
 el('close').onclick=()=>panel.close()
 el('saveMenu').onclick=()=>{
   show('저장')
@@ -1696,15 +1704,75 @@ function firstShiftFor(report:TributeReport){
   return firstShift({day:currentDay(world),over:world.over,tribute:world.tribute,tutorial:world.tutorial,
     hasTunnel:world.tunnels.length>0,digging:scene.mode==='dig',report})
 }
+let explainedRound:World|undefined
+let controlIndex=0
+let guideTarget:HTMLElement|undefined
+function markGuideTarget(id:string|undefined){
+  const element=id?el(id):undefined
+  if(guideTarget===element)return
+  if(guideTarget)delete guideTarget.dataset.guideTarget
+  guideTarget=element
+  if(element)element.dataset.guideTarget='true'
+}
+function advanceControlTour(skip=false){
+  if(!el('app').dataset.introTour)return
+  if(skip||++controlIndex===controlTour.length){
+    world.tutorialIntro=true
+    persist()
+    refreshFirstShift(tributeReport(world))
+    guideTarget?.focus({preventScroll:true})
+    return
+  }
+  refreshFirstShift(tributeReport(world))
+  if(document.activeElement?.hasAttribute('data-guide-target')===false&&document.activeElement?.id!=='control-tour-next')
+    guideTarget?.focus({preventScroll:true})
+}
+el('control-tour-next').onclick=()=>advanceControlTour()
+el('control-tour-skip').onclick=()=>advanceControlTour(true)
+el('app').addEventListener('click',event=>{
+  if(!event.isTrusted||!el('app').dataset.introTour||!(event.target instanceof Element)||event.target.closest('#control-tour'))return
+  event.preventDefault()
+  event.stopImmediatePropagation()
+  if(event.target.closest('button')===guideTarget)advanceControlTour()
+},true)
+el('app').addEventListener('keydown',event=>{
+  if(!el('app').dataset.introTour)return
+  if(event.key==='Escape'){event.preventDefault();advanceControlTour(true);return}
+  if(event.key!=='Tab')return
+  const controls=[guideTarget,el('control-tour-next'),el('control-tour-skip')].filter((value):value is HTMLElement=>!!value)
+  const current=controls.findIndex(control=>control===document.activeElement)
+  event.preventDefault()
+  controls[(current<0?(event.shiftKey?controls.length-1:0):(current+(event.shiftKey?-1:1)+controls.length)%controls.length)]?.focus()
+})
 function refreshFirstShift(report:TributeReport){
-  const guide=el('first-shift'),phase=firstShiftFor(report)
+  const guide=el('first-shift'),tour=el('control-tour'),app=el('app')
+  if(explainedRound!==world){explainedRound=world;controlIndex=0}
+  const intro=!homeOpen&&shouldExplainControls({day:currentDay(world),over:world.over,tribute:world.tribute,
+    hasTunnel:world.tunnels.length>0,tutorial:world.tutorial,tutorialIntro:world.tutorialIntro})
+  tour.hidden=!intro
+  if(intro){
+    const started=!app.dataset.introTour
+    app.dataset.introTour=String(controlIndex+1)
+    delete app.dataset.guide
+    guide.hidden=true
+    const item=controlTour[controlIndex]
+    markGuideTarget(item.id)
+    setText(el('control-tour-step'),'버튼 안내 · '+(controlIndex+1)+' / '+controlTour.length)
+    setText(el('control-tour-title'),item.name)
+    setText(el('control-tour-tip'),item.tip)
+    setText(el('control-tour-next'),controlIndex===controlTour.length-1?'안내 끝':'다음')
+    if(started)guideTarget?.focus({preventScroll:true})
+    return
+  }
+  delete app.dataset.introTour
+  const phase=homeOpen?undefined:firstShiftFor(report)
   guide.hidden=!phase
-  const app=el('app')
   if(phase)app.dataset.guide=phase
   else delete app.dataset.guide
-  if(!phase)return
+  if(!phase){markGuideTarget(undefined);return}
   const goal=report.resources[0]
   const digActive=world.orders.some(o=>isDigOrder(o)&&!o.paused&&!o.waiting)
+  markGuideTarget(firstShiftTarget(phase,!el('confirm').hidden,digActive))
   const copy:Record<FirstShift,[string,string,string,string]> = {
     dig:['1 / 3','첫 터널을 파세요','아래 굴착 도구를 선택해요.','굴착 시작'],
     aim:['1 / 3','입구에서 아래로 선을 그리세요','손을 떼고 명령 확인을 눌러요.','입구 보기'],
@@ -1789,7 +1857,7 @@ function enterHomeRound(round:World){
   const released=loadRound(round)
   if(!persist()&&!startup.protect)message('이 브라우저에 진행을 저장할 수 없어요.')
   else if(released)message(smelterOverflow(released))
-  if(!world.over)el('pan').focus({preventScroll:true})
+  if(!world.over&&!el('app').dataset.introTour)el('pan').focus({preventScroll:true})
 }
 homeLoad.onclick=()=>{
   const loaded=readGame(localStorage)
@@ -1820,7 +1888,7 @@ let previous=performance.now()
 function frame(now:number){
   const elapsed=(now-previous)/1000
   previous=now
-  if(!homeOpen&&!paused&&!world.over){
+  if(!homeOpen&&!paused&&!world.over&&!el('app').dataset.introTour&&!(panel.open&&panel.dataset.recruiting==='true')){
     const previousTribute=world.tribute
     simulationFrames.advance(elapsed,speed,seconds=>{tick(world,seconds);return !world.over})
     if(world.over){persist();hud();gameOver()}

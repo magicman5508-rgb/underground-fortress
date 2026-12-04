@@ -1,3 +1,4 @@
+import {recruitRevealTimeline,recruitmentChest,type RevealPhase} from './recruit-cinematic.ts'
 import {forgeAt,forgeCrewCapacity,forgeCrewSlots,forgeKeys,forgeName,teamFoundry,type ForgeKey,smeltingWorkers} from './facilities.ts'
 import {applyAutoAppointment,autoAppointmentEffects,planAutoAppointment,previewAutoAppointment} from './auto-appointment.ts'
 import {organizationArt} from './organization-art.ts'
@@ -964,57 +965,117 @@ export function management(api:{
     body.closest('dialog')?.scrollTo(0,0)
   }
   function revealRecruitment(batch:Officer[]){
-    show('직책자 카드 모집')
+    if(!batch.length)return
+    show('길드의 금고')
     const dialog=body.closest('dialog')
     dialog?.scrollTo(0,0)
+    if(dialog)dialog.dataset.recruiting='true'
     const stage=node('section',undefined,'recruit-reveal')
-    const highest=Math.max(...batch.map(card=>card.profile.rarity))
-    stage.style.setProperty('--reveal-color',rarities[highest].color)
+    stage.setAttribute('aria-label','직책자 카드 공개')
+    const featured=batch.reduce((best,card)=>card.profile.rarity>best.profile.rarity?card:best)
+    const highest=featured.profile.rarity,tier=rarities[highest]
+    stage.dataset.rarity=String(highest)
+    stage.dataset.phase='arrive'
+    stage.style.setProperty('--reveal-color',tier.color)
     const viewport=node('div',undefined,'reveal-vault')
     viewport.setAttribute('aria-hidden','true')
-    const crate=node('div',undefined,'reveal-crate')
-    crate.append(node('span',undefined,'reveal-lid'),node('span',undefined,'reveal-lock'))
-    const sparks=node('div',undefined,'reveal-sparks')
-    for(let i=0;i<12;i++){
-      const spark=node('i')
-      spark.style.setProperty('--spark-angle',i*30+'deg')
+    const aura=node('div',undefined,'vault-aura')
+    const rings=node('div',undefined,'vault-rings')
+    rings.append(node('i'),node('i'),node('i'))
+    const beam=node('div',undefined,'vault-beam')
+    const sparks=node('div',undefined,'vault-sparks')
+    for(let i=0;i<(highest>=3?24:16);i++){
+      const spark=node('i'),angle=i*2.399963
+      const radius=50+(i*29%77)
+      spark.style.setProperty('--x',Math.round(Math.cos(angle)*radius*1.7)+'px')
+      spark.style.setProperty('--y',Math.round(Math.sin(angle)*radius*.72-36)+'px')
+      spark.style.setProperty('--spark-delay',(i*17%180)+'ms')
+      spark.style.setProperty('--spark-size',(i%4+2)+'px')
       sparks.append(spark)
     }
-    viewport.append(sparks,crate)
+    const chest=node('div',undefined,'vault-reliquary')
+    chest.append(recruitmentChest())
+    const portrait=node('div',undefined,'vault-feature')
+    const turn=node('div',undefined,'vault-feature-turn')
+    const cardBack=node('div',undefined,'vault-feature-back')
+    cardBack.append(node('i'),node('b','◆'))
+    const cardFace=node('div',undefined,'vault-feature-face')
+    const grade=node('span',tier.name,'vault-feature-tier')
+    cardFace.append(grade,officerPortrait(featured.id),node('strong',featured.name,'vault-feature-name'))
+    turn.append(cardBack,cardFace)
+    portrait.append(turn)
+    viewport.append(aura,rings,beam,chest,sparks,portrait)
+    const title=node('p','길드 금고가 모습을 드러냅니다','reveal-status')
+    title.setAttribute('role','status')
+    const heading=node('div',undefined,'vault-reveal-header')
+    const badge=node('span',batch.length+'장 모집','vault-round')
+    heading.append(title,badge)
+    const controls=node('div',undefined,'vault-quick')
+    const progress=node('div',undefined,'vault-progress')
+    progress.setAttribute('aria-hidden','true')
+    progress.append(node('i'))
     const results=node('div',undefined,'reveal-results')
     results.hidden=true
-    const status=node('p',batch.length+'장 개봉 중…','reveal-status')
-    status.setAttribute('role','status')
     const cards=node('div',undefined,'reveal-card-grid')
+    cards.dataset.count=String(batch.length)
+    const counts=node('div',undefined,'vault-result-tallies')
+    for(const [i,grade] of [...rarities.entries()].reverse()){
+      const count=batch.filter(card=>card.profile.rarity===i).length
+      if(count===0)continue
+      const label=node('span',grade.name+' '+count+'장')
+      label.style.setProperty('--result-tier',grade.color)
+      counts.append(label)
+    }
     batch.forEach((card,index)=>{
       const open=action('',()=>openRecruitRoster(card))
       open.setAttribute('aria-label',card.name+' '+rarities[card.profile.rarity].name+' 명부에서 보기')
       open.style.setProperty('--reveal-order',String(index))
-      open.append(collectible(card,'','candidate'))
+      open.style.setProperty('--single-tier',rarities[card.profile.rarity].color)
+      open.dataset.tier=String(card.profile.rarity)
+      open.append(collectible(card,'','candidate'),node('span','명부에서 보기','vault-open-card'))
       cards.append(open)
     })
     const actions=node('div',undefined,'row reveal-actions')
     const back=action('모집으로',()=>recruitment())
-    actions.append(back,action('직책자 명부',()=>openRecruitRoster(batch[0])))
+    actions.append(back,action('직책자 명부',()=>openRecruitRoster(featured)))
     const repeat=node('section',undefined,'reveal-repeat')
     repeat.setAttribute('aria-label','연속 모집')
-    repeat.append(node('h3','다시 모집'),officerDrawControls(world()))
-    results.append(repeat,cards,actions)
-    let timer:number|undefined
-    const finish=()=>{
-      window.clearTimeout(timer)
-      if(!stage.isConnected||!results.hidden)return
+    results.append(counts,cards,actions,repeat)
+    const timeline=recruitRevealTimeline(highest,batch.length,window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+    const total=timeline.at(-1)!.at
+    stage.style.setProperty('--reveal-duration',total+'ms')
+    const timers:number[]=[]
+    const clear=()=>timers.splice(0).forEach(id=>window.clearTimeout(id))
+    const finish=(quick:boolean)=>{
+      clear()
+      if(!stage.isConnected||!dialog?.open||!results.hidden)return
+      delete dialog.dataset.recruiting
+      stage.dataset.phase='results'
+      if(quick)stage.dataset.quick='true'
       const moveFocus=document.activeElement===skip
-      viewport.hidden=true;skip.hidden=true;results.hidden=false
-      status.textContent=batch.length+'명 명부에 등록'
-      if(moveFocus)(repeat.querySelector<HTMLButtonElement>('.recruit-art-actions button:not(:disabled)')??back).focus()
+      viewport.hidden=true;controls.hidden=true;results.hidden=false
+      title.textContent=batch.length+'명 · 직책자 명부에 등록'
+      repeat.append(node('h3','다시 모집'),officerDrawControls(world()))
+      if(moveFocus)cards.querySelector('button')?.focus({preventScroll:true})
     }
-    const skip=action('건너뛰기',finish)
+    const skip=action('빠른 공개',()=>finish(true))
     skip.classList.add('reveal-skip')
-    stage.append(status,viewport,skip,results)
+    controls.append(progress,skip)
+    stage.append(heading,viewport,controls,results)
     body.append(stage)
-    if(window.matchMedia('(prefers-reduced-motion: reduce)').matches)finish()
-    else timer=window.setTimeout(finish,1250)
+    if(!total){finish(true);return}
+    skip.focus({preventScroll:true})
+    const captions:Partial<Record<RevealPhase,string>>={
+      awaken:'봉인이 빛나기 시작합니다',open:'금고의 봉인이 풀렸습니다',portrait:tier.name+' 직책자 등장',
+    }
+    for(const {phase,at} of timeline.slice(1)){
+      timers.push(window.setTimeout(()=>{
+        if(!stage.isConnected||!dialog?.open){clear();return}
+        if(phase==='results'){finish(false);return}
+        stage.dataset.phase=phase
+        if(captions[phase])title.textContent=captions[phase]!
+      },at))
+    }
   }
 
   function recruitChip(icon:SVGSVGElement,amount:number,label:string,short=false){

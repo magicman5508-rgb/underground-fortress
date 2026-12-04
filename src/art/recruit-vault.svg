@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="370" viewBox="0 0 1000 370">
+  <defs>
+    <radialGradient id="arch" cx=".5" cy=".45" r=".65"><stop stop-color="#343442"/><stop offset="1" stop-color="#0b101a"/></radialGradient>
+    <linearGradient id="floor" x2="0" y2="1"><stop stop-color="#2e303e"/><stop offset="1" stop-color="#0c111b"/></linearGradient>
+    <linearGradient id="stone" x2="0" y2="1"><stop stop-color="#312c39"/><stop offset="1" stop-color="#141823"/></linearGradient>
+    <linearGradient id="trim"><stop stop-color="#3a3137"/><stop offset=".5" stop-color="#a48866"/><stop offset="1" stop-color="#3a3137"/></linearGradient>
+    <pattern id="block" width="75" height="36" patternUnits="userSpaceOnUse"><path d="M0 1h75M0 18h75M37 1v17M64 18v18" fill="none" stroke="#756b6d" stroke-opacity=".18" stroke-width="2"/></pattern>
+  </defs>
+  <path fill="#0d111b" d="M0 0h1000v370H0Z"/>
+  <path fill="url(#stone)" d="M0 0h1000v255H0Z"/>
+  <path fill="url(#block)" d="M0 0h1000v248H0Z"/>
+  <path d="M286 263V137C286 58 389 21 500 4c111 17 214 54 214 133v126Z" fill="url(#arch)" stroke="#0b0f19" stroke-width="23"/>
+  <path d="M269 264V135C269 51 378 12 500-6c122 18 231 57 231 141v129M286 264V138C286 59 389 21 500 5c111 16 214 54 214 133v126M303 261V143c0-66 91-101 197-120 106 19 197 54 197 120v118" fill="none" stroke="url(#trim)" stroke-width="2" opacity=".65"/>
+  <g opacity=".5" fill="none" stroke="#8f7765">
+    <path d="M97 252V56h81v196M109 251V71h56v180M822 252V56h81v196M835 251V71h56v180" stroke-width="5"/>
+    <path d="M128 84v162m19-162v162m706-162v162m20-162v162M42 39h196m523 0h196"/>
+    <path d="M86 49h102v15H86Zm0 191h102v15H86Zm725-191h102v15H811Zm0 191h102v15H811Z" fill="#5a4a47"/>
+    <path d="M76 117h47m30 0h45m606 0h48m31 0h45" stroke-width="3"/>
+  </g>
+  <path d="M0 251h1000v119H0Z" fill="url(#floor)"/>
+  <g fill="none" stroke="#8a776b" stroke-opacity=".3">
+    <path d="M0 253h1000M0 276h1000M0 306h1000M0 356h1000m-907 14 264-117m-51 117 118-117m76 117V253m192 117L575 253m333 117L643 253"/>
+    <ellipse cx="500" cy="277" rx="188" ry="34" stroke-width="3"/>
+    <ellipse cx="500" cy="276" rx="166" ry="25"/>
+    <ellipse cx="500" cy="276" rx="132" ry="18" stroke-dasharray="3 10"/>
+    <path d="m500 252 130 23-130 24-130-24z"/>
+  </g>
+  <path fill="#caa16a" opacity=".57" d="m137 103 10 13-10 20-10-20zm726 0 10 13-10 20-10-20z"/>
+</svg>

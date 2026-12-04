@@ -98,7 +98,6 @@ dialog::backdrop{background:radial-gradient(ellipse,#11131b85,#0d0e18b9)}
 .forge-queue,.forge-crew,.warehouse-summary,.reveal-repeat{
   background:linear-gradient(142deg,#332e3b,#232632);border-color:#846a55;
 }
-.recruit-reveal{border-color:#a38362;background:radial-gradient(ellipse,color-mix(in srgb,var(--reveal-color) 30%,#241a31),#171824 77%)}
 .work-counts span,.org-stat{border-color:#625a62;background:#302c3a}
 #portrait{
   background:radial-gradient(ellipse at 50% 40%,#46404a,#171923);
