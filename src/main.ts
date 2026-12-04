@@ -10,7 +10,7 @@ import {activeDigRates,activeMiningRates,addBoreOrder,cellSize,assignMineOrder,a
 import {optionName,rarities} from './recruit.ts'
 import {acknowledgeTributePopup,altarItems,autoWorkerTools,buildAltar,craft,currentDay,hasRelic,ingotNames,legacyKey,materials,earlyTributeTickets,payTribute,relics,resurrect,setRelic,smelt,snapshot,roundDayLength,showTributePopup,spendable,timeRemaining,tributeReport,tributeWarning,type Legacy,type TributeReport} from './expedition.ts'
 import {soilResource as buildingSoilResource} from './world.ts'
-import {availableForgePlots,buildForge,cancelForgeOrder,type ForgeOrder,forgeConstructionWork,forgeLevel,forgeProductionTiming,forgeSpeed,forgeUpgrade,upgradeForge,forgeLoad,forgeOutputFull,queueStone,soilPerStone,stoneRecipeAvailability,forgeReady,forgeSize,forgeSizes,forgeSupplyCounts,queueLimit,requiresForgeCrew,smeltingWorkers,supplyWorkers} from './facilities.ts'
+import {availableForgePlots,buildForge,cancelForgeOrder,type ForgeOrder,forgeConstructionWork,forgeLevel,forgeProductionTiming,forgeSpeed,forgeUpgrade,forgeLoad,forgeOutputFull,queueStone,soilPerStone,stoneRecipeAvailability,forgeReady,forgeSize,forgeSizes,forgeSupplyCounts,queueLimit,requiresForgeCrew,smeltingWorkers,supplyWorkers} from './facilities.ts'
 import {backupKey,readBackup,readGame,writeRound} from './save.ts'
 import {management,pickDetail,pickTitle} from './management.ts'
 import './style.css'
@@ -29,11 +29,13 @@ import {pickaxePicture} from './forge-visual.ts'
 import './forge-visual.css'
 import {buildingPicture,type BuildingPicture} from './building-art.ts'
 import './building-cards.css'
-import {stockPercent,upgradeWarehouse,warehouseIngotSpace,warehouseFillColors,warehouseCapacity,warehouseCombinedCapacity,warehouseIngotCapacity,warehouseLevel,warehouseStored,warehouseTarget,warehouseUpgradeCost,buildUndergroundWarehouse,canAffordUndergroundWarehouse,undergroundWarehouseCost,undergroundWarehouseCount,undergroundWarehousePlots} from './warehouse.ts'
+import {stockPercent,warehouseIngotSpace,warehouseFillColors,warehouseCapacity,warehouseCombinedCapacity,warehouseIngotCapacity,warehouseLevel,warehouseStored,warehouseTarget,warehouseUpgradeCost,buildUndergroundWarehouse,canAffordUndergroundWarehouse,undergroundWarehouseCost,undergroundWarehouseCount,undergroundWarehousePlots} from './warehouse.ts'
 import './typography.css'
 import './guild-theme.css'
 import './first-shift.css'
 import {firstShift, type FirstShift} from './first-shift.ts'
+import {upgradeConfirmation} from './upgrade-confirm.ts'
+import './upgrade-confirm.css'
 
 const el=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T
 const bestKey='underground-fortress-best-v2'
@@ -169,6 +171,7 @@ function button(text:string,action:()=>void,kind?:string) {
   return b
 }
 function show(title:string){
+  upgradePrompt.close()
   toggleTributeDock(false)
   scene.setExcavationSelection(undefined)
   leaveBuildingPlacement()
@@ -216,10 +219,10 @@ function market(){
   for(const [i,name] of ingotNames.entries())ingotGrid.append(warehouseBay(name,i,'ingot',''))
   const upgrades=make('div',undefined,'warehouse-upgrade group')
   upgrades.append(make('small',undefined,'warehouse-cost'),button('창고 한 층 증축',()=>{
-    if(upgradeWarehouse(world)){
+    upgradePrompt.open('warehouse',()=>{
       commit(market)
       feedback('창고를 '+warehouseLevel(world)+'층으로 증축했습니다.')
-    }else feedback('증축에 필요한 흙과 석재를 확인하세요.')
+    })
   },'primary'))
   const staged=make('section',undefined,'warehouse-tribute-staged')
   staged.setAttribute('aria-label','제단에 보관 중인 공물')
@@ -402,12 +405,7 @@ function forgeConstruction(){
     name:plan.level<=3?plan.next.name+'로 확장':'Lv.'+plan.level+'로 업그레이드',tier:plan.kind,
     cost:soilAndStone(plan.cost.soil,plan.cost.stone),
     available:()=>forgeUpgrade(world)?.anchor!==undefined&&forgeReady(facility),
-    open:()=>{
-      const next=forgeUpgrade(world)
-      if(next?.relocates&&!confirm('옆 건물은 그대로 두고 제련소만 전용 부지로 옮겨 확장할까요? 대기열은 유지됩니다.'))return
-      if(upgradeForge(world))commit(forge)
-      else feedback('확장 부지와 자재를 확인하세요.')
-    },
+    open:()=>upgradePrompt.open('forge',()=>commit(forge)),
   }]:[])
   cards.grid.prepend(current)
   body.append(cards.grid)
@@ -425,7 +423,7 @@ function warehouseConstruction(){
   const cards=buildChoiceGrid('warehouse',[
     ...(cost?[{
       name:'지상 '+(level+1)+'층 증축',tier:Math.min(4,level),cost:soilAndStone(cost.soil,cost.stone),
-      open:()=>{if(upgradeWarehouse(world))commit(warehouseConstruction)},
+      open:()=>upgradePrompt.open('warehouse',()=>commit(warehouseConstruction)),
     }]:[]),
     {
       name:'지하 창고',tier:0,cost:[...soilAndStone(underground.soil,underground.stone),{index:1,amount:underground.iron,ingot:true}],
@@ -549,9 +547,9 @@ function forge(){
   const setText=(element:HTMLElement,value:string)=>{
     if(element.textContent!==value)element.textContent=value
   }
-  for(const [i,name] of ingotNames.entries()){
-    const card=make('div',undefined,'forge-stock-card')
-    card.style.setProperty('--forge-metal','#'+warehouseFillColors[i].toString(16).padStart(6,'0'))
+  const stockCard=(tone:number,kind?:string)=>{
+    const card=make('div',undefined,'forge-stock-card'+(kind?' '+kind:''))
+    card.style.setProperty('--forge-metal','#'+tone.toString(16).padStart(6,'0'))
     const counts=make('dl',undefined,'forge-stock-counts')
     const quantity=(label:string,icon:SVGSVGElement)=>{
       const item=make('div')
@@ -564,8 +562,13 @@ function forge(){
       counts.append(item)
       return value
     }
-    const oreCount=quantity(resources[i],resourceIcon(i)),ingotCount=quantity(name,ingotIcon(i))
     card.append(counts)
+    grid.append(card)
+    return {card,quantity}
+  }
+  for(const [i,name] of ingotNames.entries()){
+    const {card,quantity}=stockCard(warehouseFillColors[i])
+    const oreCount=quantity(resources[i],resourceIcon(i)),ingotCount=quantity(name,ingotIcon(i))
     const controls=make('div',undefined,'forge-stock-actions')
     const reserve=(count:number)=>{
       const label=count+'개 '+(surfaceForge?'예약':'제련')
@@ -580,13 +583,43 @@ function forge(){
     }
     const one=canSmelt?reserve(1):null,five=canSmelt?reserve(5):null
     if(canSmelt)card.append(controls)
-    grid.append(card)
     updates.push(()=>{
       setText(oreCount,String(world.stock[i]))
       setText(ingotCount,String(world.ingots[i]))
       const disabled=(count:number)=>world.over||spendable(world,i)<count||spendable(world,3)<count||(surfaceForge?!!facility&&forgeLoad(facility)+count>queueLimit:warehouseIngotSpace(world,i)<count)
       if(one)one.disabled=disabled(1)
       if(five)five.disabled=disabled(5)
+    })
+  }
+  if(surfaceForge){
+    grid.classList.add('has-stone')
+    const {card,quantity}=stockCard(warehouseFillColors[4],'forge-stock-stone')
+    const soilCount=quantity('보유 흙',resourceIcon(buildingSoilResource))
+    const stoneCount=quantity('보유 석재',resourceIcon(4))
+    const controls=make('div',undefined,'forge-stock-actions')
+    const reserve=(count:number)=>{
+      const action=button('+'+count,()=>{
+        if(!queueStone(world,count)){setText(notice,'남는 흙, 석재 보관 공간, 대기열을 확인하세요.');return}
+        commit(updateForgeDisplay)
+        setText(notice,'석재 '+count+'개 가공 예약')
+      })
+      action.setAttribute('aria-label','석재 '+count+'개 가공 예약')
+      action.title='흙 '+(soilPerStone*count)+'개 사용'
+      controls.append(action)
+      return action
+    }
+    const one=canSmelt?reserve(1):null,five=canSmelt?reserve(5):null
+    const recipe=make('small','흙 '+soilPerStone+'개 → 석재 1개','forge-stone-note')
+    if(canSmelt)card.append(controls,recipe)
+    updates.push(()=>{
+      setText(soilCount,String(world.stock[buildingSoilResource]))
+      setText(stoneCount,String(world.stock[4]))
+      if(one&&five){
+        const {availableSoil,due,max}=stoneRecipeAvailability(world)
+        recipe.title='사용 가능 흙 '+availableSoil+'개 · 공물 흙 '+due+'개 보존'
+        one.disabled=world.over||max<1
+        five.disabled=world.over||max<5
+      }
     })
   }
   function updateInventory(){
@@ -629,32 +662,11 @@ function forge(){
   }
   const smiths=surfaceForge&&facility&&requiresForgeCrew(world)?forgeCrewView():null
   if(smiths)body.append(smiths.section)
-  if(surfaceForge&&facility){
-    if(forgeUpgrade(world))body.append(button('제련소 Lv.'+forgeLevel(facility)+' 업그레이드',forgeConstruction))
-    const recipe=make('section',undefined,'forge-stock-card forge-stone-card')
-    const equation=make('div',undefined,'forge-stone-equation')
-    equation.setAttribute('aria-label','흙 '+soilPerStone+'개를 석재 1개로 가공')
-    equation.append(resourceIcon(buildingSoilResource),make('b',String(soilPerStone)),make('span','→'),resourceIcon(4),make('b','1'))
-    const action=button('+1',()=>{
-      if(!queueStone(world,1)){setText(notice,'남는 흙, 석재 보관 공간, 대기열을 확인하세요.');return}
-      commit(updateForgeDisplay);setText(notice,'석재 1개 가공 예약')
-    })
-    action.setAttribute('aria-label','석재 1개 가공 예약')
-    const bulk=button('+5',()=>{
-      if(!queueStone(world,5)){setText(notice,'남는 흙, 석재 보관 공간, 대기열을 확인하세요.');return}
-      commit(updateForgeDisplay);setText(notice,'석재 5개 가공 예약')
-    })
-    bulk.setAttribute('aria-label','석재 5개 가공 예약')
-    const soilNote=make('small',undefined,'forge-stone-note')
-    recipe.append(make('strong','석재 가공'),equation,action,bulk,soilNote)
-    body.append(recipe)
-    updates.push(()=>{
-      const {availableSoil,due,max}=stoneRecipeAvailability(world)
-      setText(soilNote,'사용 가능 '+availableSoil+' · 공물 흙 '+due+' 보존')
-      action.disabled=world.over||max<1
-      bulk.disabled=world.over||max<5
-    })
-  }
+  if(surfaceForge&&facility&&forgeUpgrade(world))
+    body.append(button('제련소 Lv.'+forgeLevel(facility)+' 업그레이드',()=>{
+      if(forgeUpgrade(world)?.anchor===undefined){forgeConstruction();return}
+      upgradePrompt.open('forge',()=>commit(forge))
+    }))
   const queue=surfaceForge&&facility?forgeQueueView(cancel):null
   if(queue)body.append(queue.section)
   body.append(notice)
@@ -1556,6 +1568,7 @@ function hud(){
   if(work){if(workSignature!==workState())workOrders();else refreshWorkOrders(work)}
   depositInfo()
   refreshWarehouse()
+  upgradePrompt.refresh()
   updateResourceBadges(world.stock,badges)
   updateResourceBadges(world.ingots,ingotBadges)
   updateHousingBadge()
@@ -1573,6 +1586,7 @@ function hud(){
   if(tribute)refreshExpeditionTribute(tribute,warning)
   refreshIdleHud()
 }
+const upgradePrompt=upgradeConfirmation(()=>world,resourceIcon)
 hud()
 persist()
 let previous=performance.now(), accumulator=0

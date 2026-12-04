@@ -189,3 +189,16 @@
 
 .org-rate-label,.org-compare-effect.org-live-rate b{color:#aee5cf}
 .org-rate-context{color:#a9bece;font-size:11px}
+
+.org-auto-preview{gap:8px}
+.org-auto-preview>.org-compare-actions{justify-content:space-between}
+.org-auto-preview button,.org-auto-appoint{min-height:40px}
+.org-auto-seats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr));gap:4px}
+.org-auto-seat{
+  display:flex;gap:6px;justify-content:space-between;align-items:center;flex-wrap:wrap;
+  padding:5px 8px;border:1px solid #716254;border-radius:5px;background:#2d2a38;
+}
+.org-auto-seat span{color:#efddc7;font-size:12px}
+.org-auto-seat strong{color:#aee5cf;font-size:13px}
+.org-auto-preview .org-compare-effect{align-items:start}
+.org-auto-seat small{flex-basis:100%;font-size:11px}

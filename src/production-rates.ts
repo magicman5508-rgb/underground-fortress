@@ -42,6 +42,10 @@ export function fieldBuildText(world:World,team:number){
 export function appointmentProduction(world:World,officer:Officer,target:Position){
   const preview=previewAppointment(world,officer,target)
   if(!preview)return []
+  return compareProduction(world,preview)
+}
+
+export function compareProduction(world:World,preview:World){
   const rows:{label:string;before:string;after:string;delta:number;assumption:string}[]=[]
   const active=activeMiningRates(world)
   if(active.length){
