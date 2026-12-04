@@ -64,3 +64,23 @@ header .tribute-clock{
   #app{grid-template-rows:43px minmax(0,1fr) 45px}
   #activity{top:6px;right:6px}
 }
+
+/* Required materials at a glance without covering the mine entrance. */
+#tribute-summary:not([hidden]){
+  position:absolute;left:8px;top:8px;display:flex;align-items:center;gap:6px;
+  min-height:42px;max-width:calc(100% - 131px);padding:4px 7px;
+  border:1px solid #a47f5d;border-radius:8px;
+  background:linear-gradient(145deg,#352b3af5,#212631f5);color:#ffe5ba;
+  box-shadow:0 2px 8px #10121b9c,inset 0 1px #efc58d24;
+}
+#tribute-summary strong{font-size:12px;flex:none}
+#tribute-summary-items{display:flex;flex-wrap:wrap;gap:4px;min-width:0}
+#tribute-summary .tribute-summary-item{
+  padding:2px 5px;border:1px solid #9b725b;border-radius:4px;background:#29232d;
+  color:#ffdbb9;font-size:12px;font-variant-numeric:tabular-nums;line-height:1.15;
+}
+#tribute-summary .tribute-summary-item.ready{color:#bcf0d9;border-color:#659d89;background:#243835}
+.tribute-summary-arrow{font-size:16px;line-height:1}
+#tribute-summary[aria-expanded=true]{box-shadow:inset 0 -2px #efc385}
+.placing-forge #tribute-summary{visibility:hidden}
+@media(max-height:410px){#tribute-summary:not([hidden]){left:6px;top:6px}}

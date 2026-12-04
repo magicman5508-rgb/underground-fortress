@@ -1425,19 +1425,31 @@ function offerTribute(){
   persist();hud()
   return reward
 }
-function toggleTributeDock(showDock:boolean){
+let tributeDockTrigger:HTMLElement|undefined
+function toggleTributeDock(showDock:boolean,trigger=el('expedition')){
   const dock=el('tribute-dock')
   const open=showDock&&!world.over
   dock.hidden=!open
   el('expedition').setAttribute('aria-expanded',String(open))
+  el('tribute-summary').setAttribute('aria-expanded',String(open))
   if(open){
+    tributeDockTrigger=trigger
     selectDeposit(null)
     refreshTributeDock(tributeReport(world))
   }
 }
+el('tribute-summary').onclick=()=>{
+  const opening=Boolean(el('tribute-dock').hidden)
+  toggleTributeDock(opening,el('tribute-summary'))
+  if(opening)el('tribute-dock-close').focus({preventScroll:true})
+}
+function focusTributeDockTrigger(){
+  const trigger=tributeDockTrigger
+  ;(trigger&&trigger.offsetWidth?trigger:el('expedition')).focus({preventScroll:true})
+}
 el('tribute-dock-close').onclick=()=>{
   toggleTributeDock(false)
-  el('expedition').focus()
+  focusTributeDockTrigger()
 }
 el('tribute-dock').addEventListener('keydown',event=>{
   if(event.key==='Escape'){event.preventDefault();el('tribute-dock-close').click()}
@@ -1446,8 +1458,31 @@ el('tribute-dock-details').onclick=expedition
 el('tribute-dock-pay').onclick=()=>{
   if(offerTribute()!==undefined){
     toggleTributeDock(false)
-    el('expedition').focus()
+    focusTributeDockTrigger()
   }
+}
+function refreshTributeSummary(report:TributeReport){
+  const summary=el('tribute-summary')
+  summary.hidden=world.over
+  if(world.over)return
+  const items=el('tribute-summary-items')
+  const signature=JSON.stringify([report.day,...report.resources.map(({name,required,missing})=>[name,required,missing])])
+  if(items.dataset.signature===signature)return
+  items.dataset.signature=signature
+  const labels:string[]=[]
+  items.replaceChildren(...report.resources.map(({name,required,missing})=>{
+    const chip=make('span',undefined,'tribute-material tribute-summary-item')
+    const ready=required-missing
+    const label=name+' '+ready+' / '+required+'개 · '+(missing?missing+'개 부족':'충족')
+    chip.title=label
+    chip.classList.toggle('ready',missing===0)
+    const icon=tributeResourceIcon(name)
+    if(icon)chip.append(icon)
+    chip.append(make('b',ready+'/'+required))
+    labels.push(label)
+    return chip
+  }))
+  summary.setAttribute('aria-label',report.day+'일 차 공물: '+labels.join(', ')+'. 공물 현황 보기')
 }
 function refreshTributeDock(report:TributeReport){
   const dock=el('tribute-dock')
@@ -1530,6 +1565,7 @@ function hud(){
   const warning=tributeWarning(world)
   refreshTributeNotice(warning)
   el('expedition').classList.toggle('danger',warning?.resources.some(item=>item.missing>0)??false)
+  refreshTributeSummary(report)
   refreshTributeDock(report)
   refreshFirstShift(report)
   const tribute=panel.open?body.querySelector<HTMLElement>('[data-tribute-live]'):null
