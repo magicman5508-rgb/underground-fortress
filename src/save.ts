@@ -1,8 +1,8 @@
 import {normalizeTeamNames} from './organization.ts'
 import {validAutoSmeltCursor} from './auto-smelting.ts'
-import {forgeSize,surfaceCells} from './facilities.ts'
+import {forgeSize,stoneRecipeType,surfaceCells,type Forge} from './facilities.ts'
 import {isWarehouseLevel,validUndergroundWarehouseAnchor,undergroundWarehouseSeconds} from './warehouse.ts'
-import {columns,rows,type World} from './world.ts'
+import {columns,recoverSealedEntranceWorkers,rows,type World} from './world.ts'
 
 export const saveKey='underground-fortress-v7'
 export const backupKey='underground-fortress-v7-backup'
@@ -21,20 +21,26 @@ function validTributeItems(items:unknown){
   })
 }
 
-function validOreFoundries(world:World){
+function validDedicatedFacilities(world:World){
   const stored=world.oreForges
-  if(stored===undefined)return true
-  if(!stored||Array.isArray(stored)||typeof stored!=='object')return false
+  if(stored!==undefined&&(!stored||Array.isArray(stored)||typeof stored!=='object'))return false
+  const facilities:[number,Forge][]=[]
+  for(const [key,forge] of Object.entries(stored??{})){
+    if(!['0','1','2'].includes(key))return false
+    facilities.push([+key,forge])
+  }
+  if(world.stoneForge!==undefined)facilities.push([stoneRecipeType,world.stoneForge])
+  if(!facilities.length)return true
   const used=new Set(world.forge?surfaceCells(world.forge.anchor,forgeSize(world.forge).width):[])
   const orders=new Set(world.forge?.queue?.flatMap(order=>order.id===undefined?[]:[order.id])??[])
-  for(const [key,forge] of Object.entries(stored)){
-    if(!['0','1','2'].includes(key)||!forge||!Number.isFinite(forge.progress)||forge.progress<0
+  for(const [recipe,forge] of facilities){
+    if(!forge||!Number.isFinite(forge.progress)||forge.progress<0
       ||!Number.isFinite(forge.work)||forge.work<0||!Array.isArray(forge.queue))return false
     const cells=surfaceCells(forge.anchor,forgeSize(forge).width)
     if(!cells.length||cells.some(cell=>used.has(cell)))return false
     cells.forEach(cell=>used.add(cell))
     for(const order of forge.queue){
-      if(!order||order.type!==+key||order.pickaxe||!Number.isSafeInteger(order.count)||order.count<=0)return false
+      if(!order||order.type!==recipe||order.pickaxe||!Number.isSafeInteger(order.count)||order.count<=0)return false
       if(order.id!==undefined){
         if(!Number.isSafeInteger(order.id)||orders.has(order.id))return false
         orders.add(order.id)
@@ -52,7 +58,7 @@ function currentWorld(raw:string|null):World|null{
   const current = [world.officers,world.cards,world.housing,world.workers,world.parts,world.teams,world.tunnels,world.orders,world.veins,world.stock,world.ingots].every(Array.isArray)
     &&world.oreMined&&Array.isArray(world.oreExcluded)&&Number.isInteger(world.soilRemainder)&&Number.isInteger(world.stoneRemainder)
     &&Number.isFinite(world.time)&&Number.isInteger(world.tribute)&&world.tribute>=0
-  if(!current||!validOreFoundries(world))return null
+  if(!current||!validDedicatedFacilities(world))return null
   // Old balances no longer have any in-game use. Keep the rest of the round intact.
   delete world.coins
   normalizeTeamNames(world)
@@ -72,6 +78,7 @@ function currentWorld(raw:string|null):World|null{
   }
   if(world.tributeAltar?.stage!==world.tribute||!validTributeItems(world.tributeAltar.items))delete world.tributeAltar
   if(!Number.isFinite(world.tributeCollected?.at)||!validTributeItems(world.tributeCollected?.items))delete world.tributeCollected
+  recoverSealedEntranceWorkers(world)
   return world
 }
 

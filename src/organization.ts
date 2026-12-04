@@ -1,6 +1,6 @@
 import {hasRelic,pickaxeBonus,spendable} from './expedition.ts'
 import {coreOption as core,coreOptionIds,recruit,type Profile} from './recruit.ts'
-import {forgeAt,forgeCrewCapacity,forgeCrewSlots,forgeEntries,forgeName,teamFoundry,type ForgeKey,smeltingWorkers,surfaceCells,surfaceChoices,surfaceFits} from './facilities.ts'
+import {forgeAt,forgeCrewCapacity,forgeCrewSlots,forgeEntries,forgeKeys,forgeName,teamFoundry,type ForgeKey,smeltingWorkers,surfaceCells,surfaceChoices,surfaceFits} from './facilities.ts'
 import {addWorker,cancelOrder,soilResource,xAt,yAt,idAt,columns,rows,surface,type World,type Worker,type Team,type Part,type Role} from './world.ts'
 
 export const teamLimit=20
@@ -182,7 +182,7 @@ function numberedTeamName(prefix:string,index:number){
 }
 
 export function normalizeTeamNames(world:Pick<World,'teams'>){
-  const presets=new Set([...Object.values(teamPresets),...(['general',1,2,0] as const).map(forgeName)])
+  const presets=new Set([...Object.values(teamPresets),...forgeKeys.map(forgeName)])
   const legacy=world.teams.flatMap(team=>{
     const match=typeof team.name==='string'?team.name.match(/^(.+) ([A-Z]+)팀$/):null
     return match&&presets.has(match[1])?[{team,prefix:match[1],suffix:match[2]}]:[]

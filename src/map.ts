@@ -15,7 +15,7 @@ import {altarBadge,drawAltarBadgeIcon,drawDragonGround,drawDragonOffering,drawTr
 import {ingotNames,materials} from './expedition.ts'
 import {housingCells,housingPlot,housingReady,housingTypes} from './organization.ts'
 import Phaser from 'phaser'
-import {cellSize as size,columns,rows,surface,origin,depot,carriedTribute,idAt,xAt,yAt,oreColors,digPlanState,terrainFor,workerToolWork,ground,starterPassage,soilAt,type World} from './world.ts'
+import {cellSize as size,columns,rows,surface,origin,depot,carriedTribute,idAt,xAt,yAt,oreColors,digPlanState,terrainFor,workerToolWork,gateX,gateHalfWidth,ground,sealedSurfaceY,singleGate,starterPassage,soilAt,type World} from './world.ts'
 import {depositHit,depositLayout} from './deposits.ts'
 import {drawDeposit} from './deposit-art.ts'
 import {oreGround,oreUnits} from './ore-ground.ts'
@@ -47,6 +47,7 @@ export class MineMap extends Phaser.Scene {
   private fingers=new Map<number,Point>()
   private deposits!:Phaser.GameObjects.Graphics
   private excavation!:Phaser.GameObjects.Graphics
+  private gateMask!:Phaser.Display.Masks.GeometryMask
   private warehouseArt!:Phaser.GameObjects.Graphics
   private warehouseKey=''
   private warehouseFloorBadge?:Phaser.GameObjects.Text
@@ -95,6 +96,12 @@ export class MineMap extends Phaser.Scene {
   create(){
     this.drawLandscape()
     this.excavation=this.add.graphics()
+    const opening=this.make.graphics({x:0,y:0},false)
+    opening.fillStyle(0xffffff)
+      .fillRect(0,sealedSurfaceY,columns*size,rows*size-sealedSurfaceY)
+      .fillRect(gateX-gateHalfWidth,ground-size,2*gateHalfWidth,sealedSurfaceY-ground+size)
+    this.gateMask=opening.createGeometryMask()
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN,()=>{this.gateMask.destroy();opening.destroy()})
     this.deposits=this.add.graphics()
     this.add.image((xAt(origin)+.5)*size,ground,'mine-gate').setOrigin(.5,1).setDisplaySize(74,61)
     this.warehouseArt=this.add.graphics()
@@ -452,6 +459,8 @@ export class MineMap extends Phaser.Scene {
   }
   private drawExcavation(world:World){
     const g=this.excavation.clear()
+    if(singleGate(world))g.setMask(this.gateMask)
+    else g.clearMask()
     const passages=[starterPassage,...world.tunnels.filter(t=>t.opened>0).map(t=>portion(t.path,0,t.opened))]
     const rooms=world.cells.flatMap((cell,id)=>cell.room?[id]:[])
     const inset=tunnelRadius-visibleTunnelCore
@@ -538,7 +547,7 @@ export class MineMap extends Phaser.Scene {
         const w=text.width+18
         text.setPosition(-text.width/2,-12)
         icon.clear().fillStyle(0x242533,.94).fillRoundedRect(-w/2,-22,w,20,4)
-          .lineStyle(1,typeof foundry==='number'?oreColors[foundry]:0xe4b47a,.8).strokeRoundedRect(-w/2,-22,w,20,4)
+          .lineStyle(1,foundry==='stone'?oreColors[4]:typeof foundry==='number'?oreColors[foundry]:0xe4b47a,.8).strokeRoundedRect(-w/2,-22,w,20,4)
       }
       return
     }
@@ -715,7 +724,7 @@ export class MineMap extends Phaser.Scene {
     }
     for(const {key,forge} of forgeEntries(world)){
       const type=forgeSize(forge),ready=forgeReady(forge)
-      const tint=key==='general'?0xffffff:[0xffde9d,0xc1dbff,0xffbea2][key]
+      const tint=key==='general'?0xffffff:key==='stone'?0xc4d2a6:[0xffde9d,0xc1dbff,0xffbea2][key]
       this.drawSurfaceBuilding(g,forge.anchor,type.width,type.height,ready,true,0,true,false,tint)
       if(!ready){
         const work=forgeConstructionWork(forge)

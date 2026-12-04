@@ -6,11 +6,11 @@ import {fieldBuildText,fieldDigText,miningRateText,rateNumber,teamWalkingText} f
 import {MineMap} from './map.ts'
 import {tunnelPlans} from './excavation-hit.ts'
 import './excavation-hit.css'
-import {activeDigRates,activeMiningRates,addBoreOrder,cellSize,assignMineOrder,addTunnel,cancelOrder,isDigOrder,setOrderPaused,setOrderTarget,columns,rows,createCampaignWorld,miningAccess,miningSite,tunnelAllowed,resources,takeOreDiscoveries,teamsForOrder,tick,xAt,yAt,surface,workerToolWork,type Order,type World} from './world.ts'
+import {activeDigRates,activeMiningRates,addBoreOrder,cellSize,assignMineOrder,addTunnel,cancelOrder,isDigOrder,setOrderPaused,setOrderTarget,columns,rows,createCampaignWorld,miningAccess,miningSite,singleGate,tunnelAllowed,resources,takeOreDiscoveries,teamsForOrder,tick,xAt,yAt,surface,workerToolWork,type Order,type World} from './world.ts'
 import {optionName,rarities} from './recruit.ts'
 import {acknowledgeTributePopup,altarItems,autoWorkerTools,buildAltar,craft,currentDay,hasRelic,ingotNames,legacyKey,materials,earlyTributeTickets,payTribute,relics,resurrect,setRelic,smelt,snapshot,roundDayLength,showTributePopup,spendable,timeRemaining,tributeReport,tributeWarning,type Legacy,type TributeReport} from './expedition.ts'
 import {soilResource as buildingSoilResource} from './world.ts'
-import {availableForgePlots,buildForge,forgeAt,forgeEntries,forgeKeys,forgeName,type ForgeKey,forgeWorkstations,smeltingCoalCost,queueSmelting,cancelForgeOrder,type ForgeOrder,forgeConstructionWork,forgeLevel,forgeProductionTiming,forgeSpeed,forgeUpgrade,forgeLoad,forgeOutputFull,queueStone,soilPerStone,stoneRecipeAvailability,forgeReady,forgeSize,forgeSizes,forgeSupplyCounts,queueLimit,requiresForgeCrew,supplyWorkers} from './facilities.ts'
+import {availableForgePlots,buildForge,forgeAt,forgeEntries,forgeKeys,forgeName,type ForgeKey,forgeWorkstations,smeltingCoalCost,queueSmelting,cancelForgeOrder,type ForgeOrder,forgeConstructionWork,forgeLevel,forgeProductionTiming,forgeSpeed,forgeUpgrade,forgeLoad,forgeOutputFull,queueStone,soilPerStone,stoneRecipeAvailability,stoneReservationIssue,forgeReady,forgeSize,forgeSizes,forgeSupplyCounts,queueLimit,requiresForgeCrew,supplyWorkers} from './facilities.ts'
 import {backupKey,readBackup,readGame,writeRound} from './save.ts'
 import {collectible,management,pickDetail,pickTitle} from './management.ts'
 import './style.css'
@@ -148,7 +148,7 @@ el('cancel-excavation').onclick=()=>{
 el('cancel').onclick=()=>scene.clearDraft()
 el('apply').onclick=()=>{
   const target=el<HTMLSelectElement>('target').value
-  if(!tunnelAllowed(world,scene.draft)){message('지표면이나 열린 터널에서 선을 시작하세요.');return}
+  if(!tunnelAllowed(world,scene.draft)){message(singleGate(world)?'지상에서는 기존 입구만 쓸 수 있어요. 입구나 열린 지하 터널에서 시작해 주세요.':'지표면이나 열린 터널에서 선을 시작하세요.');return}
   if(!addTunnel(world,scene.draft,target)){message('손가락으로 터널 경로를 조금 더 길게 그리세요.');return}
   scene.clearDraft()
   persist()
@@ -388,7 +388,7 @@ function forgeBuildChoice(returnTo:()=>void,key=selectedForge){
     return plots[i]>0
   }
   return buildChoiceGrid('forge',forgeSizes.map((type,i)=>({
-    name:buildSizes[i],title:type.name,tier:i,cost:soilAndStone(type.cost.soil,type.cost.stone),
+    name:buildSizes[i],title:key==='stone'?buildSizes[i]+' 석재 가공소':type.name,tier:i,cost:soilAndStone(type.cost.soil,type.cost.stone),
     available:()=>!forgeAt(world,key)&&fits(i),open:()=>startForgePlacement(i,returnTo,key),
   })))
 }
@@ -399,7 +399,7 @@ function foundryTabs(open:()=>void){
     const facility=forgeAt(world,key)
     const b=button('',()=>{selectedForge=key;open()})
     b.setAttribute('aria-pressed',String(key===selectedForge))
-    if(key!=='general')b.append(resourceIcon(key))
+    if(key!=='general')b.append(resourceIcon(key==='stone'?4:key))
     b.append(make('strong',forgeName(key)),make('small',facility?'Lv.'+forgeLevel(facility):'미건설'))
     tabs.append(b)
   }
@@ -419,9 +419,9 @@ function forgeConstruction(){
     return
   }
   const plan=forgeUpgrade(world,key),current=make('div',undefined,'building-card building-current-card')
-  current.append(buildingPicture('forge',facility.kind??0),make('strong',forgeSize(facility).name+' Lv.'+forgeLevel(facility)))
+  current.append(buildingPicture('forge',facility.kind??0),make('strong',(key==='stone'?forgeName(key):forgeSize(facility).name)+' Lv.'+forgeLevel(facility)))
   const cards=buildChoiceGrid('forge',plan?[{
-    name:plan.level<=3?plan.next.name+'로 확장':'Lv.'+plan.level+'로 업그레이드',tier:plan.kind,
+    name:plan.level<=3?(key==='stone'?buildSizes[plan.kind]+' 석재 가공소':plan.next.name)+'로 확장':'Lv.'+plan.level+'로 업그레이드',tier:plan.kind,
     cost:soilAndStone(plan.cost.soil,plan.cost.stone),
     available:()=>forgeUpgrade(world,key)?.anchor!==undefined&&forgeReady(facility),
     open:()=>upgradePrompt.open('forge',()=>commit(forge),key),
@@ -563,7 +563,8 @@ function forge(){
     toggle.setAttribute('aria-label','철·구리·금 자동 생산')
     toggle.setAttribute('aria-pressed',String(enabled))
     controls.append(make('small','철·구리·금 전용 · 순서대로 예약'),toggle)
-    body.append(foundryTabs(forge),controls)
+    body.append(foundryTabs(forge))
+    if(key!=='stone')body.append(controls)
   }
   const canSmelt=!surfaceForge||!!facility&&forgeReady(facility)
   const notice=make('small',undefined,'forge-queue-notice')
@@ -575,7 +576,8 @@ function forge(){
   coal.append(resourceIcon(3),make('span',resources[3],'forge-sr-only'),coalCount)
   coal.title=resources[3]
   const heading=make('div',undefined,'forge-queue-header')
-  heading.append(make('h3','제련 재고'),coal)
+  heading.append(make('h3',key==='stone'?'가공 재고':'제련 재고'))
+  if(key!=='stone')heading.append(coal)
   const grid=make('div',undefined,'forge-stock-grid')
   inventory.append(heading,grid)
   body.append(inventory)
@@ -633,32 +635,46 @@ function forge(){
     })
   }
   if(key!=='general')grid.classList.add('forge-stock-specialty')
-  if(surfaceForge&&key==='general'){
-    grid.classList.add('has-stone')
+  if(surfaceForge&&(key==='general'||key==='stone')){
+    const stoneWorks=key
+    if(key==='general')grid.classList.add('has-stone')
     const {card,quantity}=stockCard(warehouseFillColors[4],'forge-stock-stone')
     const soilCount=quantity('보유 흙',resourceIcon(buildingSoilResource))
     const stoneCount=quantity('보유 석재',resourceIcon(4))
     const controls=make('div',undefined,'forge-stock-actions')
     const reserve=(count:number)=>{
       const action=button('+'+count,()=>{
-        if(!queueStone(world,count)){setText(notice,'남는 흙, 석재 보관 공간, 대기열을 확인하세요.');return}
+        if(!queueStone(world,count,stoneWorks)){setText(notice,'남는 흙, 석재 보관 공간, 대기열을 확인하세요.');return}
         commit(updateForgeDisplay)
         setText(notice,'석재 '+count+'개 가공 예약')
       })
-      action.setAttribute('aria-label','석재 '+count+'개 가공 예약')
-      action.title='흙 '+(soilPerStone*count)+'개 사용'
+      const amount=soilPerStone*count
+      action.setAttribute('aria-label','석재 '+count+'개 가공 예약'+(stoneWorks==='stone'?' · 흙 '+amount+'개':''))
+      action.title='흙 '+amount+'개 사용'
+      if(stoneWorks==='stone'){
+        const cost=make('small',undefined,'forge-fuel-cost')
+        cost.append(resourceIcon(buildingSoilResource),make('span',String(amount)))
+        action.append(cost)
+      }
       controls.append(action)
       return action
     }
     const one=canSmelt?reserve(1):null,five=canSmelt?reserve(5):null
-    if(canSmelt)card.append(controls)
+    const blocked=make('small',undefined,'forge-stone-blocked')
+    blocked.setAttribute('role','status')
+    blocked.hidden=true
+    if(canSmelt)card.append(controls,blocked)
     updates.push(()=>{
       setText(soilCount,String(world.stock[buildingSoilResource]))
       setText(stoneCount,String(world.stock[4]))
       if(one&&five){
-        const {max}=stoneRecipeAvailability(world)
-        one.disabled=world.over||max<1
-        five.disabled=world.over||max<5
+        const available=stoneRecipeAvailability(world,stoneWorks)
+        one.disabled=world.over||available.max<1
+        five.disabled=world.over||available.max<5
+        const issue=world.over?'':available.max<1?stoneReservationIssue(available,1):
+          available.max<5?'+5: '+stoneReservationIssue(available,5):''
+        setText(blocked,issue)
+        blocked.hidden=!issue
       }
     })
   }

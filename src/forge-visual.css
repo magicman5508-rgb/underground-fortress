@@ -33,7 +33,7 @@
 @media(max-width:430px){.forge-stock-grid.has-stone{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 .forge-foundry-tabs{
-  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;
+  display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;
   border:0;padding:0;background:transparent;z-index:auto;
 }
 .forge-foundry-tabs button{
@@ -45,3 +45,6 @@
 .forge-foundry-tabs button[aria-pressed=true]{background:#304640;border-color:#9ce1cf}
 .forge-stock-grid.forge-stock-specialty{grid-template-columns:minmax(115px,1fr)}
 .forge-stock-specialty .forge-stock-actions{justify-content:center}
+@media(max-width:430px){.forge-foundry-tabs{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.forge-stock-stone .forge-fuel-cost{color:#ebc397}
+.forge-stone-blocked{font-size:11px;line-height:1.2;color:#ffcf9e;overflow-wrap:anywhere}

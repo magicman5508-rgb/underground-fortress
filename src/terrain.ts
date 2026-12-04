@@ -8,7 +8,9 @@ export class Terrain {
   revision=0
   readonly surfaceY:number
   private routeSearch?:{marks:Uint32Array;queue:Int32Array;stamp:number}
-  constructor(width:number,height:number,surfaceY:number){
+  private readonly mayExcavate?:(point:Point)=>boolean
+  constructor(width:number,height:number,surfaceY:number,mayExcavate?:(point:Point)=>boolean){
+    this.mayExcavate=mayExcavate
     this.surfaceY=surfaceY
     this.columns=Math.ceil(width/gridStep)
     this.rows=Math.ceil(height/gridStep)
@@ -43,7 +45,7 @@ export class Terrain {
   openNodes(nodes:Iterable<number>,allowed:(id:number)=>boolean=()=>true){
     const opened:number[]=[]
     for(const node of nodes){
-      if(this.open[node]||!allowed(node))continue
+      if(this.open[node]||this.mayExcavate&&!this.mayExcavate(this.point(node))||!allowed(node))continue
       this.open[node]=1
       opened.push(node)
     }

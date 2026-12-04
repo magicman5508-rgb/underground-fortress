@@ -23,16 +23,16 @@ export type Forge={kind?:number;level?:number;anchor:number;progress:number;upgr
 export const forgeSize=(forge:Forge)=>forgeSizes[forge.kind??0]??forgeSizes[0]
 export const oreForgeKeys=[0,1,2] as const
 export type OreForgeKey=typeof oreForgeKeys[number]
-export type ForgeKey='general'|OreForgeKey
-export const forgeKeys=['general',1,2,0] as const satisfies readonly ForgeKey[]
+export type ForgeKey='general'|'stone'|OreForgeKey
+export const forgeKeys=['general',1,2,0,'stone'] as const satisfies readonly ForgeKey[]
 export const teamFoundry=(team:Pick<Team,'foundry'>|undefined)=>team&&forgeKeys.some(key=>key===team.foundry)?team.foundry:undefined
-export const forgeName=(key:ForgeKey)=>key==='general'?'공용 제련소':['금 제련소','철 제련소','구리 제련소'][key]
-export const forgeAt=(world:Pick<World,'forge'|'oreForges'>,key:ForgeKey='general')=>key==='general'?world.forge:world.oreForges?.[key]
-export const forgeEntries=(world:Pick<World,'forge'|'oreForges'>)=>forgeKeys.flatMap(key=>{
+export const forgeName=(key:ForgeKey)=>key==='general'?'공용 제련소':key==='stone'?'석재 가공소':['금 제련소','철 제련소','구리 제련소'][key]
+export const forgeAt=(world:Pick<World,'forge'|'oreForges'|'stoneForge'>,key:ForgeKey='general')=>key==='general'?world.forge:key==='stone'?world.stoneForge:world.oreForges?.[key]
+export const forgeEntries=(world:Pick<World,'forge'|'oreForges'|'stoneForge'>)=>forgeKeys.flatMap(key=>{
   const forge=forgeAt(world,key)
   return forge?[{key,forge}]:[]
 })
-export const forgeCrewCapacity=(world:Pick<World,'forge'|'oreForges'>)=>forgeEntries(world).reduce((n,{forge})=>n+forgeCrewSlots(forge),0)
+export const forgeCrewCapacity=(world:Pick<World,'forge'|'oreForges'|'stoneForge'>)=>forgeEntries(world).reduce((n,{forge})=>n+forgeCrewSlots(forge),0)
 
 export function requiresForgeCrew(world:World){
   return Boolean(world.staffedSmelting||world.specializedRoles||world.parts.some(part=>part.role==='smelt'))
@@ -141,7 +141,7 @@ export function forgeLot(world:World,obstacles=surfaceObstacles(world),key:Forge
     const shared=forgeLot(world,obstacles)
     if(shared!==undefined)for(const cell of surfaceCells(shared,forgeLotWidth))blocked.add(cell)
   }
-  const preferred=forgeAt(world,key)?.anchor??(key==='general'?depot+2:origin+7+5*([1,2,0].indexOf(key)))
+  const preferred=forgeAt(world,key)?.anchor??(key==='general'?depot+2:origin+7+5*(key==='stone'?3:[1,2,0].indexOf(key)))
   const fits=(anchor:number)=>{
     const cells=surfaceCells(anchor,forgeLotWidth)
     return cells.length>0&&cells.every(cell=>!blocked.has(cell))
@@ -186,13 +186,30 @@ export const forgeLoad=(forge:Forge)=>forge.queue.reduce((total,order)=>total+or
 export const forgeOrderReady=(order:ForgeOrder)=>order.count>(order.pending??0)
 export const forgeOutputFull=(world:World,order:ForgeOrder)=>order.pickaxe?false:order.type===stoneRecipeType?
   world.stock[stoneRecipeType]>=warehouseCapacity(world)[stoneRecipeType]:warehouseIngotSpace(world,order.type)===0
-export function stoneRecipeAvailability(world:World){
+export function stoneRecipeAvailability(world:World,key:'general'|'stone'='general'){
   const due=world.specializedRoles?tributeReserve(world,soilResource):nextTribute(world).soil
   const availableSoil=Math.max(0,world.stock[soilResource]-due)
-  const reserved=world.forge?.queue.reduce((sum,order)=>sum+(!order.pickaxe&&order.type===stoneRecipeType?order.count:0),0)??0
-  const stoneSpace=Math.max(0,warehouseCapacity(world)[stoneRecipeType]-world.stock[stoneRecipeType]-reserved)
-  const queueSpace=world.forge?Math.max(0,queueLimit-forgeLoad(world.forge)):0
-  return {due,availableSoil,stoneSpace,queueSpace,max:Math.min(Math.floor(availableSoil/soilPerStone),stoneSpace,queueSpace)}
+  const reserved=[world.forge,world.stoneForge].reduce((sum,forge)=>sum+
+    (forge?.queue.reduce((count,order)=>count+(!order.pickaxe&&order.type===stoneRecipeType?order.count:0),0)??0),0)
+  const forge=forgeAt(world,key)
+  const capacity=warehouseCapacity(world)[stoneRecipeType],stored=world.stock[stoneRecipeType]
+  const stoneSpace=Math.max(0,capacity-stored-reserved)
+  const queueSpace=forge?Math.max(0,queueLimit-forgeLoad(forge)):0
+  return {due,availableSoil,stored,capacity,reserved,stoneSpace,queueSpace,max:Math.min(Math.floor(availableSoil/soilPerStone),stoneSpace,queueSpace)}
+}
+
+// A disabled control still needs a visible explanation on touch devices.
+export function stoneReservationIssue(available:ReturnType<typeof stoneRecipeAvailability>,count:number){
+  const {stoneSpace,stored,capacity,reserved,availableSoil,queueSpace}=available
+  if(stored>=capacity)return '창고 석재 칸 가득 참 ('+stored+'/'+capacity+')'
+  if(stoneSpace<count){
+    if(!stoneSpace&&reserved)return '석재 창고 자리 예약됨'
+    return '석재 창고 자리 '+stoneSpace+'개 남음'
+  }
+  const missing=count*soilPerStone-availableSoil
+  if(missing>0)return '흙 '+missing+'개 부족'
+  if(queueSpace<count)return queueSpace?'대기열 '+queueSpace+'자리 남음':'가공 대기열 가득 참'
+  return ''
 }
 
 export const forgeProgressPercent=(work:number)=>Math.min(99,Math.max(0,Math.floor(100*work/ingotSeconds)))
@@ -244,6 +261,7 @@ export function buildForge(world:World,anchor:number,kind=0,key:ForgeKey='genera
   world.stock[4]-=type.cost.stone
   const forge:Forge={...(kind?{kind}:{}),anchor,progress:0,queue:[],work:0}
   if(key==='general')world.forge=forge
+  else if(key==='stone')world.stoneForge=forge
   else (world.oreForges??={})[key]=forge
   ensureFoundryTeam(world,key)
   return true
@@ -288,9 +306,9 @@ export function queueSmelting(world:World,type:number,count:number,key:ForgeKey=
   enqueueForgeOrder(world,forge,type,count)
   return true
 }
-export function queueStone(world:World,count:number){
-  const forge=world.forge
-  if(world.over||!forge||!forgeReady(forge)||!Number.isSafeInteger(count)||count<1||stoneRecipeAvailability(world).max<count)return false
+export function queueStone(world:World,count:number,key:'general'|'stone'='general'){
+  const forge=forgeAt(world,key)
+  if(world.over||!forge||!forgeReady(forge)||!Number.isSafeInteger(count)||count<1||stoneRecipeAvailability(world,key).max<count)return false
   world.stock[soilResource]-=count*soilPerStone
   enqueueForgeOrder(world,forge,stoneRecipeType,count)
   return true
