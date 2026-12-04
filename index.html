@@ -67,7 +67,15 @@
     <button id="forge-place-cancel">취소</button><button id="forge-place-apply" class="primary">건설</button></div>
 </section>
 <section id="excavation-selection" aria-label="선택한 굴착 명령" hidden>
-  <div><strong>터널 굴착</strong><small id="excavation-progress"></small></div>
+  <div class="excavation-reading">
+    <div class="excavation-heading"><strong>터널 굴착</strong><small id="excavation-progress"></small><b id="excavation-current"></b></div>
+    <dl class="excavation-rates">
+      <div><dt>기본</dt><dd id="excavation-base"></dd></div>
+      <div><dt>인부</dt><dd id="excavation-crew"></dd></div>
+      <div><dt>깊이</dt><dd id="excavation-depth"></dd></div>
+      <div id="excavation-lead-row" hidden><dt>선두 효과</dt><dd id="excavation-lead"></dd></div>
+    </dl>
+  </div>
   <button id="cancel-excavation" type="button">굴착 취소</button>
   <button id="close-excavation" type="button" aria-label="굴착 선택 닫기">×</button>
 </section>

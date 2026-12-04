@@ -2,7 +2,7 @@
 import {buildHousing,canAffordHousing,housingBuildCost,housingCapacity,ensureForgeSupplyOrganization,ensureSmeltingOrganization,initializeFoundryTeams,housingFits,housingSurfacePlots,housingTypes,releaseExcessSmeltingWorkers,teamSize} from './organization.ts'
 import Phaser from 'phaser'
 import {idleActivity,teamActivity,waitingTeamsFirst} from './team-activity.ts'
-import {fieldBuildText,fieldDigText,miningRateText,rateNumber,teamWalkingText} from './production-rates.ts'
+import {fieldBuildText,fieldDigText,miningRateText,rateNumber,teamWalkingText,tunnelDigReading} from './production-rates.ts'
 import {MineMap} from './map.ts'
 import {tunnelPlans} from './excavation-hit.ts'
 import './excavation-hit.css'
@@ -131,10 +131,17 @@ function refreshExcavationSelection(){
     return
   }
   const {tunnel,length}=plan
+  const reading=tunnelDigReading(world,tunnel,paused||plan.state!=='digging')
   const progress=Math.floor(100*tunnel.opened/(tunnel.opened+length))
-  const state=plan.state==='paused'?'일시정지 · ':plan.state==='boring'?'관통 중 · ':''
-  const info=el('excavation-progress'),label=state+progress+'%'
-  if(info.textContent!==label)info.textContent=label
+  const state=paused||plan.state==='paused'?'일시정지':plan.state==='boring'?'관통 중':reading.actual?'':'대기'
+  const set=(id:string,value:string)=>{const element=el(id);if(element.textContent!==value)element.textContent=value}
+  set('excavation-progress',progress+'%')
+  set('excavation-current',reading.actual??state)
+  set('excavation-base',reading.base)
+  set('excavation-crew',reading.crew==='대기'&&state?state:reading.crew)
+  set('excavation-depth',reading.depth)
+  set('excavation-lead',reading.lead??'')
+  el('excavation-lead-row').hidden=!reading.lead
   el('excavation-selection').hidden=false
 }
 el('close-excavation').onclick=()=>scene.setExcavationSelection(undefined)

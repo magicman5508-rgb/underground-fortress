@@ -910,10 +910,14 @@ const eligibleFor=(order:Order,w:Worker)=>order.target==='all'?
 type Building=Forge|Housing|UndergroundWarehouse
 type BuildSite={building:Building;name:string;seconds:number;pace:number;stands:number[];assigned:number;working:Worker[]}
 export type BuildRate={name:string;remaining:number;perSecond:number;workers:number;teams:Map<number|null,number>}
-export type DigRate={order:number;team:number|null;speed:number}
+export type DigRate={order:number;team:number|null;speed:number;depth:number;depthRate:number;leadFactor:number;helpers:number;crewFactor:number}
 const buildRates=new WeakMap<World,BuildRate[]>()
 const digRates=new WeakMap<World,DigRate[]>()
 export const activeBuildRates=(world:World)=>world.over?[]:buildRates.get(world)??[]
+export function activeTunnelRate(world:World,id:number){
+  if(world.over||!world.orders.some(o=>o.kind==='tunnel'&&o.id===id&&!o.paused&&!o.waiting))return
+  return digRates.get(world)?.find(rate=>rate.order===id)
+}
 export const activeDigRates=(world:World)=>{
   const rates=world.over?[]:digRates.get(world)??[]
   if(!rates.length)return rates
@@ -1224,7 +1228,9 @@ function simulateWork(world:World,dt:number){
     const tip=pointOn(tunnel.path,tunnel.opened)
     const depth=yAt(soilAt(tip))
     const ahead=pointOn(tunnel.path,tunnel.opened+4)
-    const speed=digRate(depth,world.digProfile)*skill(world,lead,tip,ahead,false,-1)*supportFactor(helpers)
+    const depthRate=digRate(depth,world.digProfile)
+    const leadFactor=skill(world,lead,tip,ahead,false,-1),crewFactor=supportFactor(helpers)
+    const speed=depthRate*leadFactor*crewFactor
     const amount=dt*speed
     const blocked=tunnelBlockers(world,tunnel,amount)
     if(blocked.length){
@@ -1237,7 +1243,7 @@ function simulateWork(world:World,dt:number){
     for(let i=1;i<points.length;i++)expose(world,terrain,terrain.passage(points[i-1],points[i],nav=>!ore.tiles.has(nav)),lead,true)
     tunnel.opened=end
     if(end<tunnel.path.at(-1)!.distance){
-      cutting.push({order:order.id,team:lead.team,speed})
+      cutting.push({order:order.id,team:lead.team,speed,depth,depthRate,leadFactor,helpers,crewFactor})
       markToolWork(lead,{kind:'dig',order:order.id,aim:ahead})
     }
   }
