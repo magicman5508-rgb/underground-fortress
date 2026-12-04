@@ -20,6 +20,7 @@ import {oreGround,oreUnits} from './ore-ground.ts'
 import {createWorkerActor,forgeMotion,prepareWorkerArt,professionOf,updateWorkerActor,workerPose,type WorkerActor} from './worker-art.ts'
 import {distance,pointOn,portion,trace,tunnelRadius,type Point} from './tunnel.ts'
 import {excavationDotSpacing,excavationHit,tunnelPlans} from './excavation-hit.ts'
+import {PileFloor,drawFloorPile,floorPileMarks,visibleTunnelCore} from './pile-floor.ts'
 import {openingPainting,paintFrontier} from './scene-art.ts'
 export type Mode='pan'|'dig'|'mine'
 const landscapeTiles=24
@@ -50,6 +51,9 @@ export class MineMap extends Phaser.Scene {
   private actorLayer!:Phaser.GameObjects.Container
   private workerActors:WorkerActor[]=[]
   private sparks!:Phaser.GameObjects.Graphics
+  private piles!:Phaser.GameObjects.Graphics
+  private pileFloor!:PileFloor
+  private pileKey:string|undefined
   private plans!:Phaser.GameObjects.Graphics
   private constructionLabels:Phaser.GameObjects.Text[]=[]
   private facilityArt=new Map<string,Phaser.GameObjects.Image>()
@@ -97,6 +101,7 @@ export class MineMap extends Phaser.Scene {
     this.altarHud=undefined
     this.warehouseFloorBadge=undefined
     this.sparks=this.add.graphics()
+    this.piles=this.add.graphics()
     this.dragonGround=this.add.graphics()
     const dragon=(key:string,width:number)=>{
       const art=this.add.image(0,0,key).setOrigin(1,1).setFlipX(true).setVisible(false)
@@ -313,6 +318,7 @@ export class MineMap extends Phaser.Scene {
     this.lastWorld=world
     this.drawPlans(world,dragon)
     this.drawWorkers(world)
+    this.drawPiles(world)
     this.drawDragon(world,elapsed,reduced,dragon)
     this.drawForgeBadge(world)
     if(dragon)this.altarHud?.container.setVisible(false)
@@ -439,7 +445,12 @@ export class MineMap extends Phaser.Scene {
     const g=this.excavation.clear()
     const passages=[starterPassage,...world.tunnels.filter(t=>t.opened>0).map(t=>portion(t.path,0,t.opened))]
     const rooms=world.cells.flatMap((cell,id)=>cell.room?[id]:[])
-    for(const [radius,color] of [[tunnelRadius+2.4,0x936a60],[tunnelRadius,0x292637],[tunnelRadius-3.5,0x191c2a]]){
+    const inset=tunnelRadius-visibleTunnelCore
+    this.pileFloor=new PileFloor(passages,rooms.map(id=>({
+      x:xAt(id)*size+inset,y:yAt(id)*size+inset,width:size-2*inset,height:size-2*inset,
+    })),ground)
+    this.pileKey=undefined
+    for(const [radius,color] of [[tunnelRadius+2.4,0x936a60],[tunnelRadius,0x292637],[visibleTunnelCore,0x191c2a]]){
       for(const path of passages)this.stroke(g,path,radius,color)
       const margin=radius-tunnelRadius
       g.fillStyle(color)
@@ -723,16 +734,21 @@ export class MineMap extends Phaser.Scene {
       paintDot(g.fillStyle(0x9affdf,.16),end.x,end.y,tunnelRadius)
       this.stroke(g,points,2,0x9ff6df)
     }
-    const terrain=terrainFor(world)
-    for(const cell of world.cells){
-      if(cell.site===null)continue
-      const type=cell.pile.findIndex(n=>n)
-      if(type<0)continue
-      const {x,y}=terrain.point(cell.site)
-      paintDot(g.fillStyle(oreColors[type]),x-4,y+4,3)
-      paintDot(g,x,y+3,4)
-      paintDot(g,x+4,y+6,3)
+  }
+  private drawPiles(world:World){
+    const active=world.cells.filter(cell=>cell.site!==null&&cell.pile.some(Boolean))
+    const signature=active.map(cell=>cell.site+':'+cell.pile.join(',')).join('/')
+    if(signature===this.pileKey)return
+    this.pileKey=signature
+    const g=this.piles.clear()
+    const sites=new Map<number,number[]>()
+    for(const {site,pile} of active){
+      const combined=sites.get(site!)
+      if(combined)pile.forEach((count,type)=>{combined[type]=(combined[type]??0)+count})
+      else sites.set(site!,[...pile])
     }
+    const terrain=terrainFor(world)
+    for(const mark of floorPileMarks(this.pileFloor,sites,id=>terrain.point(id)))drawFloorPile(g,mark)
   }
   private drawWorkers(world:World){
     const g=this.sparks.clear()

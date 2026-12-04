@@ -609,14 +609,12 @@ function forge(){
       return action
     }
     const one=canSmelt?reserve(1):null,five=canSmelt?reserve(5):null
-    const recipe=make('small','흙 '+soilPerStone+'개 → 석재 1개','forge-stone-note')
-    if(canSmelt)card.append(controls,recipe)
+    if(canSmelt)card.append(controls)
     updates.push(()=>{
       setText(soilCount,String(world.stock[buildingSoilResource]))
       setText(stoneCount,String(world.stock[4]))
       if(one&&five){
-        const {availableSoil,due,max}=stoneRecipeAvailability(world)
-        recipe.title='사용 가능 흙 '+availableSoil+'개 · 공물 흙 '+due+'개 보존'
+        const {max}=stoneRecipeAvailability(world)
         one.disabled=world.over||max<1
         five.disabled=world.over||max<5
       }
