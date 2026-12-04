@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {buildHousing,hireWorkers,housingReady,housingSurfacePlots,housingTutorialStep,housingTutorialTeam,moveWorkers} from '../src/organization.ts'
-import {stageTribute,tributeReserve} from '../src/expedition.ts'
+import {buildHousing,hireWorkers,housingReady,housingSurfacePlots,housingTutorialStep,housingTutorialTeam,housingTypes,moveWorkers} from '../src/organization.ts'
+import {advanceClock,offerEarlyTribute,stageTribute,timeRemaining,tributeReserve} from '../src/expedition.ts'
 import {readGame} from '../src/save.ts'
 import {addWorker,createCampaignWorld,soilResource} from '../src/world.ts'
 
@@ -54,4 +54,52 @@ test('skipping hides the prompt and does not make an ordinary build instant',()=
   w.tutorial='skipped'
   assert(buildHousing(w,housingSurfacePlots(w,0)[0],0))
   assert.equal(w.housing[0].progress,0)
+})
+
+test('first manual payment waits until all three housing steps, including across a reload',()=>{
+  let w=createCampaignWorld(()=>.35)
+  w.starterExpansion={};w.stock[soilResource]=42;w.stock[4]=6
+  assert.equal(offerEarlyTribute(w),false)
+  assert.equal(w.stock[soilResource],42)
+  assert(buildHousing(w,housingSurfacePlots(w,0)[0],0))
+  assert.equal(offerEarlyTribute(w),false)
+  assert(hireWorkers(w,1))
+  assert.equal(offerEarlyTribute(w),false)
+  w=readGame({getItem:()=>JSON.stringify(w)}).world!
+  assert(moveWorkers(w,null,housingTutorialTeam(w)!.id,1))
+  assert(offerEarlyTribute(w))
+  assert.equal(w.tribute,1)
+  assert.equal(w.stock[soilResource],0)
+  assert((w.recruitTickets??0)>0)
+})
+
+test('the housing lock does not block the deadline or a deliberately skipped lesson',()=>{
+  for(const skip of [true,false]){
+    const w=createCampaignWorld(()=>.35)
+    w.starterExpansion={};w.stock[soilResource]=30
+    if(skip){
+      w.tutorial='skipped'
+      assert(offerEarlyTribute(w))
+    }else{
+      assert.equal(offerEarlyTribute(w),false)
+      assert(advanceClock(w,timeRemaining(w)))
+    }
+    assert.equal(w.tribute,1)
+    assert.equal(w.over,false)
+  }
+})
+
+test('an ordinary already-built lodging can satisfy the build step without a second building',()=>{
+  const w=createCampaignWorld(()=>.35)
+  w.starterExpansion={};w.stock[soilResource]=42;w.stock[4]=5
+  assert.equal(housingTutorialStep(w),undefined)
+  assert(buildHousing(w,housingSurfacePlots(w,0)[0],0))
+  assert.equal(housingTutorialStep(w),undefined)
+  w.housing[0].progress=housingTypes[0].seconds
+  w.stock[4]=2
+  assert.equal(housingTutorialStep(w),'housing-hire')
+  assert(hireWorkers(w,1))
+  assert.equal(housingTutorialStep(w),'housing-assign')
+  assert(moveWorkers(w,null,housingTutorialTeam(w)!.id,1))
+  assert(offerEarlyTribute(w))
 })

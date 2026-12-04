@@ -135,6 +135,12 @@ export function advanceClock(world:World,dt:number,simulate?:(elapsed:number)=>v
   }
   return true
 }
+export function earlyTributeNeedsHousing(world:World){
+  return world.tribute===0&&!!world.starterExpansion&&!world.starterExpansion.assigned&&world.tutorial!=='skipped'
+}
+export function offerEarlyTribute(world:World){
+  return !earlyTributeNeedsHousing(world)&&payTribute(world)
+}
 export function payTribute(world:World){
   const costs=tributeCosts(nextTribute(world)).map(cost=>({...cost,
     inventory:cost.ingot?world.ingots:world.stock,

@@ -8,7 +8,7 @@ import {tunnelPlans} from './excavation-hit.ts'
 import './excavation-hit.css'
 import {activeDigRates,activeMiningRates,addBoreOrder,cellSize,assignMineOrder,addTunnel,cancelOrder,isDigOrder,setOrderPaused,setOrderTarget,columns,rows,createCampaignWorld,miningAccess,miningSite,singleGate,tunnelAllowed,resources,takeOreDiscoveries,teamsForOrder,tick,xAt,yAt,surface,workerToolWork,type Order,type World} from './world.ts'
 import {optionName,rarities} from './recruit.ts'
-import {acknowledgeTributePopup,altarItems,autoWorkerTools,buildAltar,craft,currentDay,hasRelic,ingotNames,legacyKey,materials,earlyTributeTickets,payTribute,relics,resurrect,setRelic,smelt,snapshot,roundDayLength,showTributePopup,spendable,timeRemaining,tributeReport,tributeWarning,upcomingTributePreview,type Legacy,type TributeReport} from './expedition.ts'
+import {acknowledgeTributePopup,altarItems,autoWorkerTools,buildAltar,craft,currentDay,hasRelic,ingotNames,legacyKey,materials,earlyTributeTickets,earlyTributeNeedsHousing,offerEarlyTribute,relics,resurrect,setRelic,smelt,snapshot,roundDayLength,showTributePopup,spendable,timeRemaining,tributeReport,tributeWarning,upcomingTributePreview,type Legacy,type TributeReport} from './expedition.ts'
 import {soilResource as buildingSoilResource} from './world.ts'
 import {availableForgePlots,buildForge,forgeAt,forgeEntries,forgeKeys,forgeName,type ForgeKey,forgeWorkstations,smeltingCoalCost,queueSmelting,cancelForgeOrder,type ForgeOrder,forgeConstructionWork,forgeLevel,forgeProductionTiming,forgeSpeed,forgeUpgrade,forgeLoad,forgeOutputFull,forgeBay,forgeLocalModel,queueStone,soilPerStone,stoneRecipeAvailability,stoneReservationIssue,forgeReady,forgeSize,forgeSizes,forgeSupplyCounts,queueLimit,requiresForgeCrew,supplyWorkers} from './facilities.ts'
 import {backupKey,readBackup,readGame,saveKey,writeRound} from './save.ts'
@@ -934,13 +934,17 @@ function refreshTributeNotice(warning:TributeReport|null){
 function refreshExpeditionTribute(card:HTMLElement,warning:TributeReport|null){
   const report=warning??tributeReport(world)
   const reward=earlyTributeTickets(world)
-  const signature=JSON.stringify([report,!!warning,reward,world.recruitTickets??0])
+  const locked=earlyTributeNeedsHousing(world)
+  const signature=JSON.stringify([report,!!warning,reward,world.recruitTickets??0,locked])
   if(card.dataset.signature===signature)return
   card.dataset.signature=signature
   card.replaceChildren(make('p',report.day+'일 차 공물'))
   if(warning)card.append(make('p',tributeWarningCopy(warning),'tribute-panel-warning'))
   card.append(tributeDetails(report))
-  if(!world.over)card.append(make('small','지금 납부 시 뽑기권 +'+reward+'장 · 보유 '+(world.recruitTickets??0)+'장','tribute-ticket-reward'))
+  const pay=body.querySelector<HTMLButtonElement>('[data-expedition-pay]')
+  if(pay)pay.disabled=locked||world.over
+  if(locked)card.append(make('small',housingTributeNote,'tribute-ticket-reward'))
+  else if(!world.over)card.append(make('small','지금 납부 시 뽑기권 +'+reward+'장 · 보유 '+(world.recruitTickets??0)+'장','tribute-ticket-reward'))
 }
 function expedition(){
   show('드래곤 공물과 탐사')
@@ -949,14 +953,16 @@ function expedition(){
   tribute.dataset.tributeLive=''
   refreshExpeditionTribute(tribute,tributeWarning(world))
   body.append(tribute)
-  row.append(button('지금 공물 납부',()=>{
+  const pay=button('지금 공물 납부',()=>{
     const reward=offerTribute()
     if(reward===undefined){
       const missing=tributeReport(world).resources.filter(item=>item.missing>0)
       feedback(missing.length?missing.map(item=>item.name+' '+item.missing+'개 부족').join(' · '):'종료된 회차에서는 공물을 납부할 수 없습니다.')
     }else panel.close()
-  },'primary'))
-  row.append(button('새로고침',expedition))
+  },'primary')
+  pay.dataset.expeditionPay=''
+  pay.disabled=earlyTributeNeedsHousing(world)||world.over
+  row.append(pay,button('새로고침',expedition))
   body.append(row,make('small','공물은 창고에서 먼저 따로 떼고, 운반팀이 제단에 쌓습니다. 마감에는 제단과 창고의 공물을 자동 납부합니다. 현장 적치물은 제외됩니다. 1배속에서 하루는 '+roundDayLength(world)+'초입니다.'))
   body.append(make('h3','탐사 기록'))
   body.append(make('small','입구 주변 150px는 흙 지대입니다. 철은 입구 아래, 석탄은 왼쪽 아래, 구리와 금은 더 오른쪽 깊은 지층을 탐사하세요.'))
@@ -1599,6 +1605,8 @@ let shownVein:number|null=null
 function refreshMiningReminder(){
   const id=miningTutorialVein(world)
   miningReminder.hidden=id===undefined||id===selectedDeposit||!discoveryNotice.hidden
+  el('ore-mine').toggleAttribute('data-first-ore-highlight',id!==undefined&&scene.mode!=='mine')
+  el('ore-discovery-open').toggleAttribute('data-first-ore-highlight',id!==undefined&&shownVein===id&&!discoveryNotice.hidden)
 }
 function openMiningLesson(id:number){
   el('ore-mine').click()
@@ -1641,7 +1649,7 @@ function showShiftResult(first:boolean,automatic:boolean,reward:number){
 }
 function offerTribute(){
   const first=world.tribute===0,tickets=world.recruitTickets??0
-  if(!payTribute(world))return
+  if(!offerEarlyTribute(world))return
   scene.focusTributeVisit()
   const reward=(world.recruitTickets??0)-tickets
   showShiftResult(first,false,reward)
@@ -1735,6 +1743,7 @@ function refreshTributeSummary(report:TributeReport){
   const nextLabel=next.resources.map(({name,required})=>name+' '+required+'개').join(', ')
   summary.setAttribute('aria-label',report.day+'일 차 공물: '+labels.join(', ')+'. 다음 '+next.day+'일 차 공물: '+nextLabel+'. 공물 현황 보기')
 }
+const housingTributeNote='숙소 짓기 → 인부 1명 모집 → 굴착팀 배치 후 미리 낼 수 있어요. 마감에는 자동으로 납부해요.'
 function refreshTributeDock(report:TributeReport){
   const dock=el('tribute-dock')
   if(dock.hidden)return
@@ -1761,11 +1770,15 @@ function refreshTributeDock(report:TributeReport){
     }))
   }
   const pay=el<HTMLButtonElement>('tribute-dock-pay')
-  pay.disabled=report.resources.some(item=>item.missing>0)
+  const lock=el('tribute-housing-lock')
+  const blocked=earlyTributeNeedsHousing(world)
+  lock.hidden=!blocked
+  if(blocked)setText(lock,housingTributeNote)
+  pay.disabled=blocked||report.resources.some(item=>item.missing>0)
 }
 function firstShiftFor(report:TributeReport){
   return firstShift({day:currentDay(world),over:world.over,tribute:world.tribute,tutorial:world.tutorial,
-    hasTunnel:world.tunnels.length>0,digging:scene.mode==='dig',report})
+    hasTunnel:world.tunnels.length>0,digging:scene.mode==='dig',report,earlyOfferLocked:earlyTributeNeedsHousing(world)})
 }
 let explainedRound:World|undefined
 let controlIndex=0
