@@ -1221,7 +1221,7 @@ export function management(api:{
       const cost=housingBuildCost(w,kind)
       const line=node('div',undefined,'group')
       line.append(node('strong',type.name+' · +'+type.beds+'명 · '+type.width+'×'+type.height),
-        node('small','흙 '+cost.soil+' · 석재 '+cost.stone+' · 철괴 '+cost.iron))
+        node('small',[cost.soil?'흙 '+cost.soil:'','석재 '+cost.stone,cost.iron?'철괴 '+cost.iron:''].filter(Boolean).join(' · ')))
       const surfaceAvailable=housingSurfacePlots(w,kind).length>0
       line.append(action(surfaceAvailable?'지도에서 '+type.name+' 자리 선택':'빈 지상 부지가 필요합니다',()=>api.placeHousing(kind),!surfaceAvailable||!canAffordHousing(w,kind)))
       if(!onSurface){

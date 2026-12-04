@@ -27,16 +27,16 @@ test('specialist lodging costs match availability and debit, preserving the occu
   const w=createCampaignWorld(()=>.35)
   const place=idAt(25,surface)
   assert.deepEqual(housingBuildCost(w,0),{soil:12,stone:4,iron:0})
-  assert.deepEqual(housingBuildCost(w,1),{soil:24,stone:8,iron:3})
-  assert.deepEqual(housingBuildCost(w,2),{soil:42,stone:14,iron:7})
-  w.stock[soilResource]=54;w.stock[4]=8;w.ingots[1]=2
+  assert.deepEqual(housingBuildCost(w,1),{soil:0,stone:12,iron:3})
+  assert.deepEqual(housingBuildCost(w,2),{soil:0,stone:21,iron:7})
+  w.stock[soilResource]=0;w.stock[4]=12;w.ingots[1]=2
   assert.equal(canAffordHousing(w,1),false)
   assert.equal(buildHousing(w,place,1),false)
-  assert.deepEqual([w.stock[soilResource],w.stock[4],w.ingots[1]],[54,8,2])
+  assert.deepEqual([w.stock[soilResource],w.stock[4],w.ingots[1]],[0,12,2])
   w.ingots[1]=3
   assert.equal(canAffordHousing(w,1),true)
   assert.equal(buildHousing(w,place,1),true)
-  assert.deepEqual([w.stock[soilResource],w.stock[4],w.ingots[1]],[30,0,0])
+  assert.deepEqual([w.stock[soilResource],w.stock[4],w.ingots[1]],[0,0,0])
   assert.equal(housingCapacity(w),10)
   w.housing[0].progress=45
   assert.equal(housingCapacity(w),18)

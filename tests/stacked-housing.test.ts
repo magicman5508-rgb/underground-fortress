@@ -6,7 +6,7 @@ import {readGame} from '../src/save.ts'
 import {createCampaignWorld,idAt,soilResource,surface,tick} from '../src/world.ts'
 
 const supply=(world:ReturnType<typeof createCampaignWorld>)=>{
-  world.stock[soilResource]=100;world.stock[4]=24;world.ingots[1]=12
+  world.stock[soilResource]=100;world.stock[4]=32;world.ingots[1]=12
 }
 test('a completed rooftop supports another rendered lodging, not an overhang, and save data preserves it',()=>{
   const world=createCampaignWorld(()=>.35)

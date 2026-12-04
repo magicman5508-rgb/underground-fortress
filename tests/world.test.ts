@@ -1,7 +1,8 @@
+import {tunnelDigReading} from '../src/production-rates.ts'
 import {newOfficer} from '../src/organization.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {addMineOrder,addRoom,addTunnel,cellCenter,createWorld,digRate,hire,idAt,neighbors,soilResource,terrainFor,tick,veinAt,xAt,yAt} from '../src/world.ts'
+import {activeTunnelRate,setOrderPaused,addMineOrder,addRoom,addTunnel,cellCenter,createWorld,digRate,hire,idAt,neighbors,soilResource,terrainFor,tick,veinAt,xAt,yAt} from '../src/world.ts'
 import {depositHit,depositLayout} from '../src/deposits.ts'
 import {depletionStage,distanceFromEntrance,entranceClearance} from '../src/geology.ts'
 import {distance,pointOn,supportFactor,trace} from '../src/tunnel.ts'
@@ -103,7 +104,17 @@ test('helpers speed up the same front with diminishing returns, and a second pat
     miners.forEach((w,i)=>{w.team=i<workers?3:null;w.at=terrain.id(coords[0])})
     assert.ok(addTunnel(world,coords,'t3'))
     advance(world,1)
-    return world.tunnels[0].opened
+    const tunnel=world.tunnels[0],sample=activeTunnelRate(world,tunnel.id)!
+    assert.equal(sample.helpers,workers-1)
+    assert.equal(sample.speed,sample.depthRate*sample.leadFactor*sample.crewFactor)
+    const reading=tunnelDigReading(world,tunnel)
+    assert.equal(reading.base,'24초/칸')
+    assert.match(reading.crew,new RegExp('^'+workers+'명'))
+    assert.ok(reading.actual)
+    assert.equal(tunnelDigReading(world,tunnel,true).actual,undefined)
+    assert.ok(setOrderPaused(world,tunnel.id,true))
+    assert.equal(tunnelDigReading(world,tunnel).actual,undefined)
+    return tunnel.opened
   }
   const solo=rate(1),pair=rate(2),trio=rate(3)
   assert.ok(pair>solo&&trio>pair)
@@ -322,4 +333,16 @@ test('nearby rock shows clues before excavation reveals the solid deposit',()=>{
   for(const [fraction,stage] of [[1,4],[.75,4],[.74,3],[.5,3],[.49,2],[.25,2],[.24,1],[.01,1],[0,0]]){
     assert.equal(depletionStage({...iron,initial:100,remaining:fraction*100}),stage)
   }
+})
+
+
+test('paused or unstaffed deep tunnels show the terrain penalty but no working rate',()=>{
+  const world=createWorld(seeded(1),2,true)
+  world.digProfile='strata'
+  const tunnel={id:900,path:trace(path([19,22],[19,24])),opened:0}
+  const info=tunnelDigReading(world,tunnel)
+  assert.equal(info.base,'24초/칸')
+  assert.match(info.depth,/^17칸 · −[0-9.]+%$/)
+  assert.equal(info.crew,'대기')
+  assert.equal(info.actual,undefined)
 })

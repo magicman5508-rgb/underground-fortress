@@ -8,7 +8,27 @@
 <title>지하 요새</title>
 </head>
 <body>
-<div id="app">
+<section id="home-screen" aria-labelledby="home-title">
+  <div class="home-frame">
+    <div class="home-brand">
+      <img src="./guild-mark.svg" alt="">
+      <h1 id="home-title">지하 요새</h1>
+      <p>땅을 파고, 요새를 세우고, 공물을 바쳐라.</p>
+    </div>
+    <div class="home-menu" aria-label="메인 메뉴">
+      <button id="home-start" class="primary" type="button">게임 시작</button>
+      <button id="home-load" type="button" disabled>불러오기</button>
+      <div class="home-secondary">
+        <button type="button" disabled>설정 <small>준비 중</small></button>
+        <button type="button" disabled>로그라이크 능력 <small>준비 중</small></button>
+      </div>
+      <p id="home-status" role="status"></p>
+      <div class="update-notice" data-update-notice hidden><button class="primary" type="button">새 버전이 있습니다. 업데이트</button><small role="status"></small></div>
+    </div>
+  </div>
+  <small class="home-version" data-build-version></small>
+</section>
+<div id="app" inert>
 <header><div class="brand-block"><div class="brand"><img src="./guild-mark.svg" alt=""> <strong>지하 요새</strong></div>
 <div class="build-info"><span id="build-label"></span><span id="save-format">저장 확인 중</span></div></div><div id="resources"></div><button id="expedition" class="tribute-clock" type="button" aria-label="공물 현황 열기" aria-controls="tribute-dock" aria-expanded="false">
 <svg viewBox="0 0 28 28" aria-hidden="true"><path d="M14 2 23 9v10l-9 7-9-7V9Z" fill="#553b37" stroke="#e4ad6d"/><path d="M14 7c3 3 1 5 4 7 3 4 1 8-4 8-5 0-7-4-4-8 0 3 2 3 2 2-1-4 2-5 2-9Z" fill="#ffba69"/><path d="M14 15c3 3 2 5 0 5s-2-2 0-5Z" fill="#fff0b7"/></svg>
@@ -27,13 +47,14 @@
     <span id="field-idle-teams"></span>
   </button>
 </aside>
-<aside id="first-shift" aria-label="첫 공물 안내" hidden>
-  <div><small id="first-shift-step"></small><strong id="first-shift-title"></strong></div>
+<aside id="first-shift" aria-label="초반 튜토리얼" hidden>
+  <div><small id="first-shift-step"></small><strong id="first-shift-title"></strong><small id="first-shift-tip"></small></div>
   <button id="first-shift-action" type="button"></button>
-  <button id="first-shift-dismiss" type="button" aria-label="첫 공물 안내 닫기">×</button>
+  <button id="first-shift-dismiss" type="button" aria-label="튜토리얼 건너뛰기">건너뛰기</button>
 </aside>
 <aside id="tribute-dock" aria-label="공물 현황" hidden>
   <div class="tribute-dock-head"><div><small id="tribute-dock-day"></small><strong>용의 제단</strong></div><button id="tribute-dock-close" type="button" aria-label="공물 현황 닫기">×</button></div>
+  <small id="tribute-guide-tip" hidden></small>
   <div id="tribute-dock-rows"></div>
   <div class="tribute-dock-actions"><button id="tribute-dock-details" type="button">탐사 기록</button><button id="tribute-dock-pay" class="primary" type="button">공물 납부</button></div>
 </aside>
@@ -67,7 +88,15 @@
     <button id="forge-place-cancel">취소</button><button id="forge-place-apply" class="primary">건설</button></div>
 </section>
 <section id="excavation-selection" aria-label="선택한 굴착 명령" hidden>
-  <div><strong>터널 굴착</strong><small id="excavation-progress"></small></div>
+  <div class="excavation-reading">
+    <div class="excavation-heading"><strong>터널 굴착</strong><small id="excavation-progress"></small><b id="excavation-current"></b></div>
+    <dl class="excavation-rates">
+      <div><dt>기본</dt><dd id="excavation-base"></dd></div>
+      <div><dt>인부</dt><dd id="excavation-crew"></dd></div>
+      <div><dt>깊이</dt><dd id="excavation-depth"></dd></div>
+      <div id="excavation-lead-row" hidden><dt>선두 효과</dt><dd id="excavation-lead"></dd></div>
+    </dl>
+  </div>
   <button id="cancel-excavation" type="button">굴착 취소</button>
   <button id="close-excavation" type="button" aria-label="굴착 선택 닫기">×</button>
 </section>

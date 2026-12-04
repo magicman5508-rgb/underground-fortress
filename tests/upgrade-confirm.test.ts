@@ -47,3 +47,24 @@ test('forge confirmation refuses a changed site or ongoing construction and pres
   assert.equal(world.stock[4],12-quote.stone)
   assert.equal(applyConfirmedUpgrade(world,quote),false)
 })
+
+test('later warehouse quotes charge only stone and spendable iron, without spending tribute iron',()=>{
+  const w=createCampaignWorld(()=>.35)
+  w.warehouseLevel=5
+  w.tribute=3
+  w.stock[soilResource]=0
+  w.stock[4]=24
+  w.ingots[1]=0
+  const quote=upgradeQuote(w,'warehouse')!
+  assert.equal(quote.soil,0)
+  assert.equal(quote.stone,24)
+  assert.equal(quote.iron,5)
+  assert.equal(quote.ironShort,5)
+  assert.equal(applyConfirmedUpgrade(w,quote),false)
+  w.ingots[1]=100
+  assert.equal(applyConfirmedUpgrade(w,quote),true)
+  assert.equal(w.ingots[1],95)
+  assert.equal(w.stock[soilResource],0)
+  assert.equal(w.stock[4],0)
+  assert.equal(applyConfirmedUpgrade(w,quote),false)
+})

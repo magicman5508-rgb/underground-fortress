@@ -849,7 +849,7 @@ export class MineMap extends Phaser.Scene {
       const role=professionOf(team?parts.get(team.part):undefined,team,worker,work?.kind==='mine')
       const {stride,facing,swing}=workerPose(world.time,worker,at,to,work)
       const tribute=carriedTribute(world,worker)
-      const cargo=worker.forgeCargo??worker.load
+      const cargo=worker.forgeCargo??worker.forgeProduct??worker.load
       const actor=this.workerActors[actorCount]??(this.workerActors[actorCount]=createWorkerActor(this,this.actorLayer))
       actorCount++
       updateWorkerActor(actor,role,x,y,stride,facing,swing,cargo?.type??tribute?.index,work?.kind==='smelt'&&work.recipe==='hammer')

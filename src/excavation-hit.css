@@ -11,3 +11,14 @@
 #cancel-excavation{color:#ffe0d1;border-color:#ad786e;background:#49333a}
 #cancel-excavation:hover{background:#5d3c42}
 #close-excavation{min-width:42px}
+#excavation-selection{max-width:calc(100% - 16px);white-space:normal}
+.excavation-heading,.excavation-rates{display:flex;align-items:baseline;gap:4px 9px;flex-wrap:wrap}
+#excavation-current{color:#f6d99a;font-variant-numeric:tabular-nums}
+.excavation-rates{margin:4px 0 0;font-size:.78rem;line-height:1.2}
+.excavation-rates div{display:flex;gap:4px;padding:3px 5px;border-radius:4px;background:#141d24a0;white-space:nowrap}
+.excavation-rates div[hidden]{display:none}
+.excavation-rates dt{color:#c1cdd6}
+.excavation-rates dd{margin:0;font-weight:650;font-variant-numeric:tabular-nums}
+#excavation-crew{color:#b1f0d5}
+#excavation-depth{color:#ffd5b1}
+#cancel-excavation,#close-excavation{flex:none}

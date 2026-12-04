@@ -6,7 +6,7 @@ import type {Part,Role,Team,Worker} from './world.ts'
 export type Profession=Role|'idle'
 
 export function professionOf(part:Part|undefined,team:Team|undefined,worker:Worker,mining:boolean):Profession{
-  if(!part)return (worker.load||worker.forgeCargo)?'haul':'idle'
+  if(!part)return (worker.load||worker.forgeCargo||worker.forgeProduct)?'haul':'idle'
   if(part.role!=='mine')return part.role
   // Older rounds used one mixed mining/digging/construction part.
   if(mining)return 'mine'

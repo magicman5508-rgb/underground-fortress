@@ -1,6 +1,7 @@
+import type {TutorialState} from './first-shift.ts'
 import {reserveAutoSmelting} from './auto-smelting.ts'
 import {undergroundWarehouseReady,undergroundWarehouseSeconds,warehouseCapacity,warehouseTarget,warehouseTotal,type UndergroundWarehouse} from './warehouse.ts'
-import {advanceSmelting,allocateForgeWorkstations,altarPlot,forgeAt,forgeBuildPace,forgeEntries,forgeName,forgeConstructionTarget,forgeOrderReady,forgeOutputFull,forgeReady,forgeSize,requiresForgeCrew,stoneRecipeType,forgeHaulInputs,teamFoundry,type Forge,type ForgeKey,type OreForgeKey,type ForgeCargo} from './facilities.ts'
+import {advanceSmelting,allocateForgeWorkstations,altarPlot,forgeAt,forgeBuildPace,forgeEntries,forgeName,forgeConstructionTarget,forgeOrderReady,forgeOutputFull,forgeReady,forgeSize,requiresForgeCrew,stoneRecipeType,forgeHaulInputs,forgeDeliveryRoom,forgeLocalModel,forgeProducts,forgeWarehouseSpace,teamFoundry,type Forge,type ForgeKey,type OreForgeKey,type ForgeCargo,type ForgeProduct} from './facilities.ts'
 import {crowdFactor,efficiency,ensureForgeSupplyOrganization,ensureSmeltingOrganization,haulCapacity,founder,teamPresets,housingReady,housingTypes,hireWorkers,oreJobs,teamCanDig,teamCanMine,teamJob,type Candidate,type Housing,type Job,type Officer,type WorkContext} from './organization.ts'
 import {generateVeins,type OreDensity,type Vein} from './geology.ts'
 import {balanceOreReserves,oreAhead,oreGround,oreUnits,solidOre} from './ore-ground.ts'
@@ -25,7 +26,7 @@ export type Role='mine'|'dig'|'haul'|'build'|'smelt'
 export type Cell={room:boolean;vein:number|null;site:number|null;pile:number[];roomProgress:number}
 export type Part={id:number;name:string;role:Role}
 export type Team={id:number;name:string;part:number;job?:Job;haulPriority?:number;foundry?:ForgeKey}
-export type Worker={id:number;name:string;team:number|null;at:number;next:number|null;step:number;load:{type:number;count:number}|null;status:string;forgeCargo?:ForgeCargo;crowd?:{vein:number;serial:number};mining?:{order:number;nav:number;work:number}}
+export type Worker={id:number;name:string;team:number|null;at:number;next:number|null;step:number;load:{type:number;count:number}|null;status:string;forgeCargo?:ForgeCargo;forgeProduct?:ForgeProduct;crowd?:{vein:number;serial:number};mining?:{order:number;nav:number;work:number}}
 type Work={id:number;target:string;paused?:boolean}
 export type DigOrder=Work&{kind:'room'|'tunnel';cells:number[];waiting?:boolean;blockedBy?:number[];blockedRoom?:number}
 export type MineOrder=Work&{kind:'mine';vein:number;excludedTeams?:number[]}
@@ -41,7 +42,7 @@ export function digPlanState(order:DigOrder,bore:undefined|Work){
 export const oreProductionSeconds=25
 export const orePileCapacity=8
 export type World={
-  version:7;starterBeds?:10;digProfile?:'strata';warehouseLevel?:number;undergroundWarehouses?:UndergroundWarehouse[];rulesVersion?:2;specializedRoles?:true;staffedSmelting?:true;forgeSupply?:true;forgeTeamSetup?:true;autoSmelt?:true;autoSmeltNext?:OreForgeKey;forge?:Forge;stoneForge?:Forge;oreForges?:Partial<Record<OreForgeKey,Forge>>;officers:Officer[];cards:Candidate[];housing:Housing[];oreMined:Record<number,number>;oreExcluded:number[];oreBaseline?:number[];oreRichness?:'lean';soilRemainder:number;stoneRemainder:number;cells:Cell[];veins:Vein[];workers:Worker[];parts:Part[];teams:Team[];orders:Order[];tunnels:Tunnel[]
+  version:7;tutorial?:TutorialState;starterBeds?:10;digProfile?:'strata';warehouseLevel?:number;undergroundWarehouses?:UndergroundWarehouse[];rulesVersion?:2;specializedRoles?:true;staffedSmelting?:true;forgeSupply?:true;forgeLocalStorage?:true;forgeTeamSetup?:true;autoStone?:true;autoSmelt?:true;autoSmeltNext?:OreForgeKey;forge?:Forge;stoneForge?:Forge;oreForges?:Partial<Record<OreForgeKey,Forge>>;officers:Officer[];cards:Candidate[];housing:Housing[];oreMined:Record<number,number>;oreExcluded:number[];oreBaseline?:number[];oreRichness?:'lean';soilRemainder:number;stoneRemainder:number;cells:Cell[];veins:Vein[];workers:Worker[];parts:Part[];teams:Team[];orders:Order[];tunnels:Tunnel[]
   stock:number[];ingots:number[];recruitTickets?:number;serial:number;time:number;tribute:number;tributeNoticeSeen?:number;tributeAltar?:TributeAltar;tributeCollected?:TributeCollection;over:boolean;tributeFailure?:TributeReport
   altar:boolean;revived:boolean;pickaxes:Pickaxe[];relics:number[];activeRelics:number[]
 }
@@ -645,7 +646,8 @@ function deliverForgeSupplies(world:World,terrain:Terrain,worker:Worker,routes:M
   }
   const ready=entries.filter(({forge})=>forgeReady(forge))
   const target=ready.flatMap(({forge})=>{
-    const order=forge.queue.find(order=>order.id!==undefined&&(order.pending??0)>(claims.get(order.id)??0))
+    const order=forge.queue.find(order=>order.id!==undefined&&(order.pending??0)>(claims.get(order.id)??0)
+      &&forgeDeliveryRoom(world,forge,order,claims)>0)
     return order&&routes.has(terrain.id(cellCenter(forge.anchor)))?[{forge,order}]:[]
   }).sort((a,b)=>a.order.id!-b.order.id!)[0]
   if(!target){worker.status=ready.length?'제련 보급 대기':'제련소 건설 대기';return}
@@ -661,10 +663,51 @@ function deliverForgeSupplies(world:World,terrain:Terrain,worker:Worker,routes:M
   const alreadyClaimed=claims.get(id)??0
   const inputs=forgeHaulInputs(order)
   const capacity=haulCapacity(world,effective(world,worker.team,{kind:'haul',ore:inputs.resource}))
-  const count=Math.min((order.pending??0)-alreadyClaimed,Math.max(1,Math.floor(capacity/inputs.units)))
+  const count=Math.min((order.pending??0)-alreadyClaimed,forgeDeliveryRoom(world,forge,order,claims),Math.max(1,Math.floor(capacity/inputs.units)))
   worker.forgeCargo={order:id,type:order.type,count}
   claims.set(id,alreadyClaimed+count)
   worker.status='제련 자재 상차 완료'
+}
+
+// Finished products live in the building until a courier physically picks them up.
+// Only free warehouse space is booked, and the worker retains goods if it fills en route.
+function returnForgeProducts(world:World,terrain:Terrain,worker:Worker,routes:Map<number,number>,outgoing:Map<number,number>){
+  const destination=terrain.id(cellCenter(depot))
+  const cargo=worker.forgeProduct
+  if(cargo){
+    if(worker.at!==destination){
+      if(routes.has(destination))move(worker,destination,routes,'제련품을 창고로 운반')
+      else worker.status='창고 경로 대기'
+      return true
+    }
+    const count=Math.min(cargo.count,forgeWarehouseSpace(world,cargo.type))
+    const inventory=cargo.type===stoneRecipeType?world.stock:world.ingots
+    inventory[cargo.type]+=count
+    outgoing.set(cargo.type,Math.max(0,(outgoing.get(cargo.type)??0)-count))
+    cargo.count-=count
+    if(!cargo.count){delete worker.forgeProduct;worker.status='제련품 하차 완료'}
+    else worker.status='창고 가득 참 · 제련품 하차 대기'
+    return true
+  }
+  if(!routes.has(destination))return false
+  const free=(type:number)=>forgeWarehouseSpace(world,type)-(outgoing.get(type)??0)
+  const stops=forgeEntries(world).flatMap(({forge})=>{
+    if(!forge.output)return []
+    const at=terrain.id(cellCenter(forge.anchor))
+    const type=forgeProducts.find(type=>(forge.output?.[type]??0)>0&&free(type)>0)
+    return type===undefined||!routes.has(at)?[]:[{forge,type,at}]
+  })
+  const pickup=stops.sort((a,b)=>routeLength(terrain,routes,a.at)-routeLength(terrain,routes,b.at))[0]
+  if(!pickup)return false
+  const {forge,type,at}=pickup
+  if(worker.at!==at){move(worker,at,routes,'제련품 수거하러 이동');return true}
+  const capacity=haulCapacity(world,effective(world,worker.team,{kind:'haul',ore:type}))
+  const count=Math.min(forge.output![type]!,free(type),capacity)
+  forge.output![type]!-=count
+  worker.forgeProduct={type,count}
+  outgoing.set(type,(outgoing.get(type)??0)+count)
+  worker.status='제련품 상차 완료'
+  return true
 }
 
 type Front={order:DigOrder;tunnel:Tunnel;lead:Worker;ready:boolean;helpers:number}
@@ -729,7 +772,7 @@ export const walkRate=(direction:WorkContext['direction'])=>direction==='vertica
 function walkContext(a:Point,b:Point,w:Worker):WorkContext{
   const ladder=Math.abs(b.y-a.y)>Math.abs(b.x-a.x)*1.5
   const slope=a.x!==b.x&&a.y!==b.y
-  return {kind:'move',direction:ladder?'vertical':slope?'slope':'horizontal',depth:Math.floor(b.y/cellSize),loaded:!!(w.load||w.forgeCargo)}
+  return {kind:'move',direction:ladder?'vertical':slope?'slope':'horizontal',depth:Math.floor(b.y/cellSize),loaded:!!(w.load||w.forgeCargo||w.forgeProduct)}
 }
 export function walkingSpeed(world:World,w:Worker){
   if(world.over||w.next===null)return undefined
@@ -910,10 +953,14 @@ const eligibleFor=(order:Order,w:Worker)=>order.target==='all'?
 type Building=Forge|Housing|UndergroundWarehouse
 type BuildSite={building:Building;name:string;seconds:number;pace:number;stands:number[];assigned:number;working:Worker[]}
 export type BuildRate={name:string;remaining:number;perSecond:number;workers:number;teams:Map<number|null,number>}
-export type DigRate={order:number;team:number|null;speed:number}
+export type DigRate={order:number;team:number|null;speed:number;depth:number;depthRate:number;leadFactor:number;helpers:number;crewFactor:number}
 const buildRates=new WeakMap<World,BuildRate[]>()
 const digRates=new WeakMap<World,DigRate[]>()
 export const activeBuildRates=(world:World)=>world.over?[]:buildRates.get(world)??[]
+export function activeTunnelRate(world:World,id:number){
+  if(world.over||!world.orders.some(o=>o.kind==='tunnel'&&o.id===id&&!o.paused&&!o.waiting))return
+  return digRates.get(world)?.find(rate=>rate.order===id)
+}
 export const activeDigRates=(world:World)=>{
   const rates=world.over?[]:digRates.get(world)??[]
   if(!rates.length)return rates
@@ -949,7 +996,7 @@ export function tick(world:World,dt:number){
   advanceClock(world,dt,elapsed=>simulateWork(world,elapsed))
 }
 function simulateWork(world:World,dt:number){
-  if(world.autoSmelt&&Math.floor(world.time+1e-8)>Math.floor(world.time-dt+1e-8))reserveAutoSmelting(world)
+  if((world.autoSmelt||world.autoStone)&&Math.floor(world.time+1e-8)>Math.floor(world.time-dt+1e-8))reserveAutoSmelting(world)
   const crewRequired=requiresForgeCrew(world),forges=forgeEntries(world).map(e=>e.forge)
   if(!crewRequired)for(const forge of forges)advanceSmelting(world,dt,forge)
   const terrain=terrainFor(world),ore=oreGround(world,terrain)
@@ -957,6 +1004,10 @@ function simulateWork(world:World,dt:number){
   const forgeSlots=new Map<number,{at:number;forge:Forge}>()
   const workingSmelters=new Map<Forge,{effort:number;workers:Worker[]}>()
   const supplyClaims=new Map<number,number>()
+  const productClaims=new Map<number,number>()
+  const localForges=forgeLocalModel(world)
+  if(localForges)for(const {forgeProduct} of world.workers)if(forgeProduct)
+    productClaims.set(forgeProduct.type,(productClaims.get(forgeProduct.type)??0)+forgeProduct.count)
   if(forges.length)for(const {forgeCargo} of world.workers)if(forgeCargo){
     supplyClaims.set(forgeCargo.order,(supplyClaims.get(forgeCargo.order)??0)+forgeCargo.count)
   }
@@ -1037,7 +1088,10 @@ function simulateWork(world:World,dt:number){
     if(advanceWorker(world,terrain,w,dt))continue
     const team=world.teams.find(t=>t.id===w.team)
     const job=teamJob(world,team)
-    if(!job&&!w.load&&!w.forgeCargo){w.status='미배치';continue}
+    if(!job&&!w.load&&!w.forgeCargo&&!w.forgeProduct){w.status='미배치';continue}
+    if(w.forgeProduct||(localForges&&job==='forgeSupply'&&!w.load&&!w.forgeCargo)){
+      if(returnForgeProducts(world,terrain,w,routesFor(terrain,w.at),productClaims))continue
+    }
     if(w.forgeCargo||job==='forgeSupply'&&!w.load){deliverForgeSupplies(world,terrain,w,routesFor(terrain,w.at),supplyClaims);continue}
     if(job==='haul'||w.load){
       const routes=routesFor(terrain,w.at)
@@ -1058,7 +1112,7 @@ function simulateWork(world:World,dt:number){
       }
       else if(!forge.queue.length)w.status='제련 예약 대기'
       else if(!forgeOrderReady(forge.queue[0]))w.status='제련 자재 도착 대기'
-      else if(forgeOutputFull(world,forge.queue[0]))w.status=forge.queue[0].type===stoneRecipeType?'창고 부족 · 석재 입고 대기':'주괴 보관 칸 가득 참 · 입고 대기'
+      else if(forgeOutputFull(world,forge.queue[0],forge))w.status=localForges?'제련소 완제품 칸 가득 참 · 수거 대기':forge.queue[0].type===stoneRecipeType?'창고 부족 · 석재 입고 대기':'주괴 보관 칸 가득 참 · 입고 대기'
       else {
         w.status='제련 중'
         const work=workingSmelters.get(forge)??{effort:0,workers:[]}
@@ -1208,7 +1262,7 @@ function simulateWork(world:World,dt:number){
   for(const [forge,{workers,effort}] of workingSmelters){
     advanceSmelting(world,dt*effort,forge)
     const order=forge.queue[0]
-    if(order&&forgeOrderReady(order)&&!forgeOutputFull(world,order)){
+    if(order&&forgeOrderReady(order)&&!forgeOutputFull(world,order,forge)){
       for(const worker of workers){
         const position=terrain.point(worker.at)
         const recipe=order.pickaxe||order.type===stoneRecipeType?'hammer':'metal'
@@ -1224,7 +1278,9 @@ function simulateWork(world:World,dt:number){
     const tip=pointOn(tunnel.path,tunnel.opened)
     const depth=yAt(soilAt(tip))
     const ahead=pointOn(tunnel.path,tunnel.opened+4)
-    const speed=digRate(depth,world.digProfile)*skill(world,lead,tip,ahead,false,-1)*supportFactor(helpers)
+    const depthRate=digRate(depth,world.digProfile)
+    const leadFactor=skill(world,lead,tip,ahead,false,-1),crewFactor=supportFactor(helpers)
+    const speed=depthRate*leadFactor*crewFactor
     const amount=dt*speed
     const blocked=tunnelBlockers(world,tunnel,amount)
     if(blocked.length){
@@ -1237,7 +1293,7 @@ function simulateWork(world:World,dt:number){
     for(let i=1;i<points.length;i++)expose(world,terrain,terrain.passage(points[i-1],points[i],nav=>!ore.tiles.has(nav)),lead,true)
     tunnel.opened=end
     if(end<tunnel.path.at(-1)!.distance){
-      cutting.push({order:order.id,team:lead.team,speed})
+      cutting.push({order:order.id,team:lead.team,speed,depth,depthRate,leadFactor,helpers,crewFactor})
       markToolWork(lead,{kind:'dig',order:order.id,aim:ahead})
     }
   }

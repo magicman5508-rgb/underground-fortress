@@ -1,8 +1,9 @@
 import {autoWorkerTools,hasRelic} from './expedition.ts'
 import {allocateForgeWorkstations,forgeEntries,forgeName,forgeUnitSeconds} from './facilities.ts'
 import {efficiency,housingTypes,previewAppointment,type Officer,type Position,type WorkContext} from './organization.ts'
-import {activeBuildRates,activeDigRates,activeMiningRates,cellSize,digRate,housingWorkPace,miningToolRate,oreProductionSeconds,walkingSpeed,walkRate,type MiningRate,type World} from './world.ts'
+import {activeBuildRates,activeDigRates,activeMiningRates,activeTunnelRate,cellSize,digRate,soilAt,surface,yAt,housingWorkPace,miningToolRate,oreProductionSeconds,walkingSpeed,walkRate,type MiningRate,type World} from './world.ts'
 
+import {pointOn,type Tunnel} from './tunnel.ts'
 import {durationText,rateNumber,secondsPerUnit} from './rate-format.ts'
 export {rateNumber,secondsPerUnit} from './rate-format.ts'
 export function miningRateText(rows:readonly MiningRate[]){
@@ -26,6 +27,23 @@ export function teamWalkingText(world:World,team:number,paused=false){
     .map(worker=>walkingSpeed(world,worker)).filter((value):value is number=>value!==undefined)
   if(speeds.length)return '이동 평균 '+rateNumber(speeds.reduce((a,b)=>a+b,0)/speeds.length/cellSize)+'칸/초'
   return '평지 기준 '+workMeasurement(world,{kind:'move',depth:5,direction:'horizontal'},efficiency(world,team,{kind:'move',depth:5,direction:'horizontal'}))
+}
+
+export function tunnelDigReading(world:World,tunnel:Tunnel,stopped=false){
+  const sample=stopped?undefined:activeTunnelRate(world,tunnel.id)
+  const baseline=digRate(surface,world.digProfile)
+  const depth=sample?.depth??yAt(soilAt(pointOn(tunnel.path,tunnel.opened)))
+  const atDepth=sample?.depthRate??digRate(depth,world.digProfile)
+  const time=(speed:number)=>rateNumber(cellSize/speed)+'초/칸'
+  const percent=(factor:number)=>rateNumber(Math.abs(factor-1)*100)+'%'
+  const slower=atDepth/baseline
+  const lead=sample?.leadFactor??1
+  return {
+    base:time(baseline),actual:sample?time(sample.speed):undefined,
+    depth:Math.max(0,depth-surface)+'칸 · '+(slower<1?'−':'')+percent(slower),
+    crew:sample?(sample.helpers+1)+'명 · +'+percent(sample.crewFactor):'대기',
+    lead:Math.abs(lead-1)>=.00005?(lead>1?'+':'−')+percent(lead):undefined,
+  }
 }
 
 export function fieldDigText(world:World,team:number){
