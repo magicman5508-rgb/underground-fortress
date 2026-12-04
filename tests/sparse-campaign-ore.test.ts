@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {bypassColumns} from '../src/geology.ts'
-import {oreAhead,oreGround,oreUnitsPerTile} from '../src/ore-ground.ts'
+import {oreAhead,oreGround,leanOreUnitsPerTile,oreUnits,oreUnitsPerTile} from '../src/ore-ground.ts'
 import {readGame} from '../src/save.ts'
 import {addTunnel,cellCenter,cellSize,createCampaignWorld,createWorld,digRate,ground,idAt,rows,terrainFor,tick,type World} from '../src/world.ts'
 
@@ -11,6 +11,7 @@ function seeded(seed:number){
   return ()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/2**32)
 }
 const oreCount=(world:World)=>world.veins.filter(vein=>vein.ore!==5).length
+const thin=(vein:World['veins'][number])=>({...vein,initial:vein.initial/10,remaining:vein.remaining/10})
 const volume=(world:World)=>world.veins.reduce((sum,vein)=>sum+vein.initial,0)
 test('new campaigns remove most veins from v0.7.10 while retaining the survey sites and full bypass width',()=>{
   let oldTotal=0,newTotal=0,oldVolume=0,newVolume=0
@@ -21,12 +22,12 @@ test('new campaigns remove most veins from v0.7.10 while retaining the survey si
     oldTotal+=oreCount(old);newTotal+=oreCount(next);oldVolume+=volume(old);newVolume+=volume(next)
     assert.ok(oreCount(next)/oreCount(old)>=.35&&oreCount(next)/oreCount(old)<=.50)
     assert.ok(next.veins.filter(v=>v.ore===3).length<=old.veins.filter(v=>v.ore===3).length/2)
-    assert.deepEqual(next.veins.slice(0,4),old.veins.slice(0,4))
+    assert.deepEqual(next.veins.slice(0,4),old.veins.slice(0,4).map(thin))
     for(const [newId,vein] of next.veins.entries()){
       const previous=old.veins.find(saved=>saved.anchor===vein.anchor)!
       assert.ok(previous)
-      assert.deepEqual(vein,{...previous,id:newId})
-      assert.equal(vein.initial%oreUnitsPerTile,0)
+      assert.deepEqual(vein,{...thin(previous),id:newId})
+      assert.equal(vein.initial%leanOreUnitsPerTile,0)
     }
     // A remaining vein never shifts to fill empty space left by a removed one.
     for(const [cellId,cell] of next.cells.entries()){
@@ -49,7 +50,7 @@ test('a rare dream vein survives thinning, and an older saved layout plus deplet
   const next=createCampaignWorld(()=>0)
   const rare=next.veins.find(vein=>vein.ore===5)
   assert.ok(rare)
-  assert.deepEqual(rare,{...old.veins.find(vein=>vein.ore===5),id:rare.id})
+  assert.deepEqual(rare,{...thin(old.veins.find(vein=>vein.ore===5)!),id:rare.id})
   const nav=oreGround(old,terrainFor(old)).veins[0][0]
   old.oreMined[nav]=9
   old.veins[0].remaining-=9
@@ -91,4 +92,27 @@ test('real tunnel fronts make progressively less progress at depth while legacy 
   assert.equal(shallow,run(8,undefined))
   assert.ok(bottom<run(31,undefined)*.5)
   assert.equal(digRate(31,'strata'),digRate(31)/(1+(31-10)*.065))
+})
+
+test('same geometry gets exactly one tenth of the ore, while prior campaigns and new depletion survive saves',()=>{
+  const old=createWorld(seeded(91),2,true,'scarce',true)
+  const fresh=createCampaignWorld(seeded(91))
+  const oldMap=oreGround(old,terrainFor(old)),freshMap=oreGround(fresh,terrainFor(fresh))
+  assert.deepEqual(freshMap.veins,oldMap.veins)
+  const all=fresh.veins.map(vein=>vein.initial)
+  assert.deepEqual(all,old.veins.map(vein=>vein.initial/10))
+  const ore=fresh.veins.find(vein=>vein.ore===3)!
+  const nav=freshMap.veins[ore.id][0]
+  fresh.oreMined[nav]=6
+  ore.remaining-=6
+  old.oreMined[nav]=76
+  old.veins[ore.id].remaining-=76
+  const copy=(w:World)=>readGame({getItem:()=>JSON.stringify(w)}).world!
+  const oldCopy=copy(old),newCopy=copy(fresh)
+  assert.equal(oldCopy.oreRichness,undefined)
+  assert.deepEqual(oldCopy.veins,old.veins)
+  assert.equal(oreUnits(oldCopy,nav,oreGround(oldCopy,terrainFor(oldCopy)).tiles.get(nav)),oreUnitsPerTile-76)
+  assert.equal(newCopy.oreRichness,'lean')
+  assert.deepEqual(newCopy.veins,fresh.veins)
+  assert.equal(oreUnits(newCopy,nav,oreGround(newCopy,terrainFor(newCopy)).tiles.get(nav)),leanOreUnitsPerTile-6)
 })

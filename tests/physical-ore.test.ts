@@ -260,3 +260,28 @@ test('previous worker saves and legacies remain separate from v7',()=>{
   data.set(saveKey,'malformed')
   assert.ok(readGame(storage).protect)
 })
+
+test('a lean 10-unit tile still takes the same time per unit and opens exactly on the last unit',()=>{
+  const world=structuredClone(fixture())
+  world.oreRichness='lean'
+  world.officers=[]
+  world.workers[1].team=null
+  world.workers[2].team=4
+  world.tribute=99
+  const terrain=terrainFor(world),ore=oreGround(world,terrain),nav=ore.veins[0][0]
+  balanceOreReserves(world,terrain)
+  assert.equal(world.veins[0].initial,10)
+  assert.ok(addTunnel(world,[entrance,cellCenter(idAt(19,10))],'t3'))
+  assert.ok(until(world,90,()=>miningTarget(world.workers[0])===nav))
+  steps(world,24.90)
+  assert.equal(world.veins[0].remaining,10)
+  steps(world,.05)
+  assert.equal(world.veins[0].remaining,9)
+  assert.equal(terrain.open[nav],0)
+  assert.ok(until(world,290,()=>world.veins[0].remaining===0))
+  assert.equal(terrain.open[nav],1)
+  assert.equal(world.oreMined[nav],10)
+  const recovered=world.stock[1]+world.cells.reduce((n,c)=>n+c.pile[1],0)
+    +world.workers.reduce((n,w)=>n+(w.load?.type===1?w.load.count:0),0)
+  assert.equal(recovered,10)
+})

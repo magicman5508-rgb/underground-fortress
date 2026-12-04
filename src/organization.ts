@@ -1,6 +1,6 @@
 import {hasRelic,pickaxeBonus,spendable} from './expedition.ts'
 import {coreOption as core,coreOptionIds,recruit,type Profile} from './recruit.ts'
-import {forgeAt,forgeCrewCapacity,forgeCrewSlots,forgeEntries,forgeName,teamFoundry,type ForgeKey,smeltingWorkers,surfaceCells,surfaceChoices,surfaceFits} from './facilities.ts'
+import {forgeAt,forgeCrewCapacity,forgeCrewSlots,forgeEntries,forgeKeys,forgeName,teamFoundry,type ForgeKey,smeltingWorkers,surfaceCells,surfaceChoices,surfaceFits} from './facilities.ts'
 import {addWorker,cancelOrder,soilResource,xAt,yAt,idAt,columns,rows,surface,type World,type Worker,type Team,type Part,type Role} from './world.ts'
 
 export const teamLimit=20
@@ -47,9 +47,18 @@ export function founder(id:number):Officer{
   return {id,name:'윤서',position:'leader',locked:false,pickaxe:null,legacy:false,
     profile:{rarity:0,perks:[{id:0,value:5},{id:8,value:8},{id:17,value:8},{id:31,value:5},{id:56,value:5}],traits:[],slot:null,attempts:0,pending:null}}
 }
+// Historic classic saves keep their original organization system.
+export const hasTeamOfficerSlots=(world:Pick<World,'rulesVersion'|'specializedRoles'>)=>!(world.rulesVersion===2&&world.specializedRoles)
 export function positions(world:World):{id:Position;name:string}[]{
-  return [{id:'leader',name:'총괄 리더'},...world.parts.map(p=>({id:`part:${p.id}` as const,name:p.name+' · 파트장'})),
-    ...world.teams.map(t=>({id:`team:${t.id}` as const,name:t.name+' · 팀장'}))]
+  return [{id:'leader',name:'사장'},...world.parts.map(p=>({id:`part:${p.id}` as const,name:p.name+' · 파트장'})),
+    ...(hasTeamOfficerSlots(world)?world.teams.map(t=>({id:`team:${t.id}` as const,name:t.name+' · 팀장'})):[])]
+}
+export function releaseFormerTeamOfficers(world:World){
+  if(hasTeamOfficerSlots(world))return
+  for(const officer of world.officers)if(typeof officer.position==='string'&&officer.position.startsWith('team:')){
+    officer.position=null
+    officer.pickaxe=null
+  }
 }
 export const officerAt=(world:World,position:Position)=>world.officers.find(o=>o.position===position)
 export const positionName=(world:World,position:Position|null)=>positions(world).find(p=>p.id===position)?.name??'미임명'
@@ -67,7 +76,7 @@ export function appoint(world:World,officer:Officer,position:Position|null){
   if(sitting){
     // An assigned officer can swap seats. A reserve officer frees a reserve
     // slot by taking the position, so the displaced incumbent is retained.
-    sitting.position=officer.position
+    sitting.position=officer.position&&positions(world).some(slot=>slot.id===officer.position)?officer.position:null
     sitting.pickaxe=null
   }
   officer.position=position
@@ -89,7 +98,7 @@ export function bulkDismiss(world:World,ids:Iterable<number>){
 export type RosterSort='assignment'|'rarity'|'newest'|'name'
 export function sortOfficers(world:World,sort:RosterSort){
   const order:Position[]=['leader',...world.parts.flatMap(part=>[
-    `part:${part.id}` as const,...world.teams.filter(team=>team.part===part.id).map(team=>`team:${team.id}` as const)
+    `part:${part.id}` as const,...(hasTeamOfficerSlots(world)?world.teams.filter(team=>team.part===part.id).map(team=>`team:${team.id}` as const):[])
   ])]
   const rank=(position:Position|null)=>{
     const i=position===null?-1:order.indexOf(position)
@@ -177,9 +186,32 @@ export function nextPartName(world:World,role:Role){
   const prefix=partPresets[role]
   return availableName(world.parts.map(p=>p.name),index=>prefix+(index?' '+letter(index):'')+'파트')
 }
+function numberedTeamName(prefix:string,index:number){
+  return prefix+'팀'+(index?' '+(index+1):'')
+}
+
+export function normalizeTeamNames(world:Pick<World,'teams'>){
+  const presets=new Set([...Object.values(teamPresets),...forgeKeys.map(forgeName)])
+  const legacy=world.teams.flatMap(team=>{
+    const match=typeof team.name==='string'?team.name.match(/^(.+) ([A-Z]+)팀$/):null
+    return match&&presets.has(match[1])?[{team,prefix:match[1],suffix:match[2]}]:[]
+  }).sort((a,b)=>a.suffix.length-b.suffix.length||a.suffix.localeCompare(b.suffix)||a.team.id-b.team.id)
+  if(!legacy.length)return
+  const affected=new Set(legacy.map(({team})=>team))
+  const used=new Set(world.teams.filter(t=>!affected.has(t)).map(t=>t.name))
+  const counters=new Map<string,number>()
+  for(const {team,prefix} of legacy){
+    let index=counters.get(prefix)??0
+    while(used.has(numberedTeamName(prefix,index)))index++
+    team.name=numberedTeamName(prefix,index)
+    counters.set(prefix,index+1)
+    used.add(team.name)
+  }
+}
+
 export function nextTeamName(world:World,job:Job,foundry?:ForgeKey,except?:Team){
   const prefix=job==='smelt'&&foundry!==undefined?forgeName(foundry):teamPresets[job]
-  return availableName(world.teams.filter(t=>t!==except).map(t=>t.name),index=>prefix+' '+letter(index)+'팀')
+  return availableName(world.teams.filter(t=>t!==except).map(t=>t.name),index=>numberedTeamName(prefix,index))
 }
 export function addPart(world:World,role:Role){
   if(world.over||!Object.hasOwn(partPresets,role))return undefined
@@ -585,7 +617,7 @@ export function matchDuty(job:Job|undefined,context:WorkContext){
 }
 export function ancestors(world:World,worker:Pick<Worker,'team'>){
   const team=world.teams.find(t=>t.id===worker.team)
-  return world.officers.filter(o=>o.position==='leader'||team&&(o.position===`part:${team.part}`||o.position===`team:${team.id}`))
+  return world.officers.filter(o=>o.position==='leader'||team&&(o.position===`part:${team.part}`||hasTeamOfficerSlots(world)&&o.position===`team:${team.id}`))
 }
 
 

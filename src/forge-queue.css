@@ -69,3 +69,7 @@
 
 .forge-fuel-cost{display:flex;align-items:center;justify-content:center;gap:2px;font-size:10px;line-height:1;color:#d9cfff;margin-top:3px}
 .forge-fuel-cost svg{width:12px;height:12px;flex:none}
+
+.forge-auto{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.forge-auto button{min-height:40px;padding:3px 9px}
+.forge-auto button[aria-pressed=true]{background:#2d4945;border-color:#80b49b;color:#e5fff3}

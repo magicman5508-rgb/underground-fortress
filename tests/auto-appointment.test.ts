@@ -22,7 +22,7 @@ test('auto appointment matches different specialists to existing vacancies and p
   assert.equal(new Set(plan.map(x=>x.position)).size,3)
   assert.equal(plan.some(x=>x.position==='leader'||x.officerId===sealed.id),false)
   for(const [person,job] of [[dig,'dig'],[iron,'iron'],[haul,'haul']] as const satisfies readonly (readonly [typeof dig,Job])[]){
-    const position='team:'+world.teams.find(team=>team.job===job)?.id
+    const position='part:'+world.teams.find(team=>team.job===job)?.part
     assert.equal(plan.find(a=>a.officerId===person.id)?.position,position)
   }
   const preview=previewAutoAppointment(world,plan)!
@@ -69,8 +69,8 @@ test('no effect does not fill a seat; a large roster still produces a distinct, 
 test('full organization swaps mismatched incumbents and keeps tied and locked positions unchanged',()=>{
   const world=setup()
   world.officers[0].locked=true
-  const digSeat='team:'+world.teams.find(t=>t.job==='dig')!.id as `team:${number}`
-  const ironSeat='team:'+world.teams.find(t=>t.job==='iron')!.id as `team:${number}`
+  const digSeat='part:'+world.teams.find(t=>t.job==='dig')!.part as `part:${number}`
+  const ironSeat='part:'+world.teams.find(t=>t.job==='iron')!.part as `part:${number}`
   for(const slot of positions(world).slice(1)){
     if(slot.id!==digSeat&&slot.id!==ironSeat)
       newOfficer(world,slot.name,profile(coreOption.walk,0),true).position=slot.id
@@ -93,7 +93,7 @@ test('full organization swaps mismatched incumbents and keeps tied and locked po
 test('a superior reserve replaces an incumbent without deleting the displaced officer',()=>{
   const world=setup()
   world.officers[0].locked=true
-  const mine='team:'+world.teams.find(t=>t.job==='iron')!.id as `team:${number}`
+  const mine='part:'+world.teams.find(t=>t.job==='iron')!.part as `part:${number}`
   const old=newOfficer(world,'기존',profile(17,8))
   old.position=mine
   const stronger=newOfficer(world,'후보',profile(17,70))

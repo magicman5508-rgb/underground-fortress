@@ -6,12 +6,13 @@ import {fieldBuildText,fieldDigText,miningRateText,rateNumber,teamWalkingText} f
 import {MineMap} from './map.ts'
 import {tunnelPlans} from './excavation-hit.ts'
 import './excavation-hit.css'
-import {activeDigRates,activeMiningRates,addBoreOrder,cellSize,assignMineOrder,addTunnel,cancelOrder,isDigOrder,setOrderPaused,setOrderTarget,columns,rows,createCampaignWorld,miningAccess,miningSite,tunnelAllowed,resources,takeOreDiscoveries,teamsForOrder,tick,xAt,yAt,surface,workerToolWork,type Order,type World} from './world.ts'
+import {activeDigRates,activeMiningRates,addBoreOrder,cellSize,assignMineOrder,addTunnel,cancelOrder,isDigOrder,setOrderPaused,setOrderTarget,columns,rows,createCampaignWorld,miningAccess,miningSite,singleGate,tunnelAllowed,resources,takeOreDiscoveries,teamsForOrder,tick,xAt,yAt,surface,workerToolWork,type Order,type World} from './world.ts'
 import {optionName,rarities} from './recruit.ts'
-import {acknowledgeTributePopup,altarItems,autoWorkerTools,buildAltar,craft,currentDay,hasRelic,ingotNames,legacyKey,materials,earlyTributeTickets,payTribute,relics,resurrect,setRelic,smelt,snapshot,roundDayLength,showTributePopup,spendable,timeRemaining,tributeReport,tributeWarning,type Legacy,type TributeReport} from './expedition.ts'
+import {acknowledgeTributePopup,altarItems,autoWorkerTools,buildAltar,craft,currentDay,hasRelic,ingotNames,legacyKey,materials,earlyTributeTickets,payTribute,relics,resurrect,setRelic,smelt,snapshot,roundDayLength,showTributePopup,spendable,timeRemaining,tributeReport,tributeWarning,upcomingTributePreview,type Legacy,type TributeReport} from './expedition.ts'
 import {soilResource as buildingSoilResource} from './world.ts'
-import {availableForgePlots,buildForge,forgeAt,forgeEntries,forgeKeys,forgeName,type ForgeKey,forgeWorkstations,smeltingCoalCost,queueSmelting,cancelForgeOrder,type ForgeOrder,forgeConstructionWork,forgeLevel,forgeProductionTiming,forgeSpeed,forgeUpgrade,forgeLoad,forgeOutputFull,queueStone,soilPerStone,stoneRecipeAvailability,forgeReady,forgeSize,forgeSizes,forgeSupplyCounts,queueLimit,requiresForgeCrew,supplyWorkers} from './facilities.ts'
+import {availableForgePlots,buildForge,forgeAt,forgeEntries,forgeKeys,forgeName,type ForgeKey,forgeWorkstations,smeltingCoalCost,queueSmelting,cancelForgeOrder,type ForgeOrder,forgeConstructionWork,forgeLevel,forgeProductionTiming,forgeSpeed,forgeUpgrade,forgeLoad,forgeOutputFull,queueStone,soilPerStone,stoneRecipeAvailability,stoneReservationIssue,forgeReady,forgeSize,forgeSizes,forgeSupplyCounts,queueLimit,requiresForgeCrew,supplyWorkers} from './facilities.ts'
 import {backupKey,readBackup,readGame,writeRound} from './save.ts'
+import {SimulationFrames} from './frame-budget.ts'
 import {collectible,management,pickDetail,pickTitle} from './management.ts'
 import './style.css'
 import './toolbar.css'
@@ -57,6 +58,8 @@ function remember(entry:Legacy){
   catch{return false}
 }
 let speed=1, paused=false, notice=0
+const simulationFrames=new SimulationFrames()
+let lastSavedWorld:World|undefined,lastSavedTime=-1
 let selectedDeposit:number|null=null
 type Placement={name:string;width:number;height:number;isForge:boolean;underground?:true;plots:number[];selected?:number;returnTo:()=>void;
   affordable:()=>boolean;valid:(anchor:number)=>boolean;build:(anchor:number)=>boolean}
@@ -82,6 +85,7 @@ function persist(show=false){
     if(show)message('브라우저 저장 공간을 사용할 수 없습니다.')
     return false
   }
+  lastSavedWorld=world;lastSavedTime=world.time
   format.textContent='저장 형식 v'+world.version
   try{localStorage.setItem(bestKey,JSON.stringify(best))}catch{/* The current run is already saved. */}
   if(show)message('이 브라우저에 저장했습니다.')
@@ -148,7 +152,7 @@ el('cancel-excavation').onclick=()=>{
 el('cancel').onclick=()=>scene.clearDraft()
 el('apply').onclick=()=>{
   const target=el<HTMLSelectElement>('target').value
-  if(!tunnelAllowed(world,scene.draft)){message('지표면이나 열린 터널에서 선을 시작하세요.');return}
+  if(!tunnelAllowed(world,scene.draft)){message(singleGate(world)?'지상에서는 기존 입구만 쓸 수 있어요. 입구나 열린 지하 터널에서 시작해 주세요.':'지표면이나 열린 터널에서 선을 시작하세요.');return}
   if(!addTunnel(world,scene.draft,target)){message('손가락으로 터널 경로를 조금 더 길게 그리세요.');return}
   scene.clearDraft()
   persist()
@@ -388,7 +392,7 @@ function forgeBuildChoice(returnTo:()=>void,key=selectedForge){
     return plots[i]>0
   }
   return buildChoiceGrid('forge',forgeSizes.map((type,i)=>({
-    name:buildSizes[i],title:type.name,tier:i,cost:soilAndStone(type.cost.soil,type.cost.stone),
+    name:buildSizes[i],title:key==='stone'?buildSizes[i]+' 석재 가공소':type.name,tier:i,cost:soilAndStone(type.cost.soil,type.cost.stone),
     available:()=>!forgeAt(world,key)&&fits(i),open:()=>startForgePlacement(i,returnTo,key),
   })))
 }
@@ -399,7 +403,7 @@ function foundryTabs(open:()=>void){
     const facility=forgeAt(world,key)
     const b=button('',()=>{selectedForge=key;open()})
     b.setAttribute('aria-pressed',String(key===selectedForge))
-    if(key!=='general')b.append(resourceIcon(key))
+    if(key!=='general')b.append(resourceIcon(key==='stone'?4:key))
     b.append(make('strong',forgeName(key)),make('small',facility?'Lv.'+forgeLevel(facility):'미건설'))
     tabs.append(b)
   }
@@ -419,9 +423,9 @@ function forgeConstruction(){
     return
   }
   const plan=forgeUpgrade(world,key),current=make('div',undefined,'building-card building-current-card')
-  current.append(buildingPicture('forge',facility.kind??0),make('strong',forgeSize(facility).name+' Lv.'+forgeLevel(facility)))
+  current.append(buildingPicture('forge',facility.kind??0),make('strong',(key==='stone'?forgeName(key):forgeSize(facility).name)+' Lv.'+forgeLevel(facility)))
   const cards=buildChoiceGrid('forge',plan?[{
-    name:plan.level<=3?plan.next.name+'로 확장':'Lv.'+plan.level+'로 업그레이드',tier:plan.kind,
+    name:plan.level<=3?(key==='stone'?buildSizes[plan.kind]+' 석재 가공소':plan.next.name)+'로 확장':'Lv.'+plan.level+'로 업그레이드',tier:plan.kind,
     cost:soilAndStone(plan.cost.soil,plan.cost.stone),
     available:()=>forgeUpgrade(world,key)?.anchor!==undefined&&forgeReady(facility),
     open:()=>upgradePrompt.open('forge',()=>commit(forge),key),
@@ -549,7 +553,23 @@ function forge(){
   show(key==='general'?'제련소와 대장간':forgeName(key))
   const surfaceForge=world.rulesVersion===2
   const facility=forgeAt(world,key)
-  if(surfaceForge)body.append(foundryTabs(forge))
+  if(surfaceForge){
+    const controls=make('div',undefined,'forge-auto')
+    const enabled=world.autoSmelt===true
+    const toggle=button(enabled?'자동 생산 켜짐':'자동 생산 꺼짐',()=>{
+      if(world.over)return
+      if(world.autoSmelt)delete world.autoSmelt
+      else world.autoSmelt=true
+      commit(forge)
+      body.querySelector<HTMLButtonElement>('.forge-auto button')?.focus({preventScroll:true})
+    })
+    toggle.disabled=world.over
+    toggle.setAttribute('aria-label','철·구리·금 자동 생산')
+    toggle.setAttribute('aria-pressed',String(enabled))
+    controls.append(make('small','철·구리·금 전용 · 순서대로 예약'),toggle)
+    body.append(foundryTabs(forge))
+    if(key!=='stone')body.append(controls)
+  }
   const canSmelt=!surfaceForge||!!facility&&forgeReady(facility)
   const notice=make('small',undefined,'forge-queue-notice')
   notice.setAttribute('role','status')
@@ -560,7 +580,8 @@ function forge(){
   coal.append(resourceIcon(3),make('span',resources[3],'forge-sr-only'),coalCount)
   coal.title=resources[3]
   const heading=make('div',undefined,'forge-queue-header')
-  heading.append(make('h3','제련 재고'),coal)
+  heading.append(make('h3',key==='stone'?'가공 재고':'제련 재고'))
+  if(key!=='stone')heading.append(coal)
   const grid=make('div',undefined,'forge-stock-grid')
   inventory.append(heading,grid)
   body.append(inventory)
@@ -618,32 +639,46 @@ function forge(){
     })
   }
   if(key!=='general')grid.classList.add('forge-stock-specialty')
-  if(surfaceForge&&key==='general'){
-    grid.classList.add('has-stone')
+  if(surfaceForge&&(key==='general'||key==='stone')){
+    const stoneWorks=key
+    if(key==='general')grid.classList.add('has-stone')
     const {card,quantity}=stockCard(warehouseFillColors[4],'forge-stock-stone')
     const soilCount=quantity('보유 흙',resourceIcon(buildingSoilResource))
     const stoneCount=quantity('보유 석재',resourceIcon(4))
     const controls=make('div',undefined,'forge-stock-actions')
     const reserve=(count:number)=>{
       const action=button('+'+count,()=>{
-        if(!queueStone(world,count)){setText(notice,'남는 흙, 석재 보관 공간, 대기열을 확인하세요.');return}
+        if(!queueStone(world,count,stoneWorks)){setText(notice,'남는 흙, 석재 보관 공간, 대기열을 확인하세요.');return}
         commit(updateForgeDisplay)
         setText(notice,'석재 '+count+'개 가공 예약')
       })
-      action.setAttribute('aria-label','석재 '+count+'개 가공 예약')
-      action.title='흙 '+(soilPerStone*count)+'개 사용'
+      const amount=soilPerStone*count
+      action.setAttribute('aria-label','석재 '+count+'개 가공 예약'+(stoneWorks==='stone'?' · 흙 '+amount+'개':''))
+      action.title='흙 '+amount+'개 사용'
+      if(stoneWorks==='stone'){
+        const cost=make('small',undefined,'forge-fuel-cost')
+        cost.append(resourceIcon(buildingSoilResource),make('span',String(amount)))
+        action.append(cost)
+      }
       controls.append(action)
       return action
     }
     const one=canSmelt?reserve(1):null,five=canSmelt?reserve(5):null
-    if(canSmelt)card.append(controls)
+    const blocked=make('small',undefined,'forge-stone-blocked')
+    blocked.setAttribute('role','status')
+    blocked.hidden=true
+    if(canSmelt)card.append(controls,blocked)
     updates.push(()=>{
       setText(soilCount,String(world.stock[buildingSoilResource]))
       setText(stoneCount,String(world.stock[4]))
       if(one&&five){
-        const {max}=stoneRecipeAvailability(world)
-        one.disabled=world.over||max<1
-        five.disabled=world.over||max<5
+        const available=stoneRecipeAvailability(world,stoneWorks)
+        one.disabled=world.over||available.max<1
+        five.disabled=world.over||available.max<5
+        const issue=world.over?'':available.max<1?stoneReservationIssue(available,1):
+          available.max<5?'+5: '+stoneReservationIssue(available,5):''
+        setText(blocked,issue)
+        blocked.hidden=!issue
       }
     })
   }
@@ -1233,7 +1268,7 @@ function loadRound(round:World){
   clearOreDiscovery()
   manage.reset()
   selectDeposit(null)
-  paused=false;speed=1;accumulator=0
+  paused=false;speed=1;simulationFrames.reset()
   el('pause').textContent='Ⅱ'
   el('pause').setAttribute('aria-label','일시정지')
   el('speed').textContent='1×'
@@ -1542,7 +1577,7 @@ function refreshTributeSummary(report:TributeReport){
   summary.hidden=world.over
   if(world.over)return
   const items=el('tribute-summary-items')
-  const signature=JSON.stringify([report.day,...report.resources.map(({name,required,missing})=>[name,required,missing])])
+  const signature=JSON.stringify([world.rulesVersion,report.day,...report.resources.map(({name,required,missing})=>[name,required,missing])])
   if(items.dataset.signature===signature)return
   items.dataset.signature=signature
   const labels:string[]=[]
@@ -1558,7 +1593,23 @@ function refreshTributeSummary(report:TributeReport){
     labels.push(label)
     return chip
   }))
-  summary.setAttribute('aria-label',report.day+'일 차 공물: '+labels.join(', ')+'. 공물 현황 보기')
+  const next=upcomingTributePreview(world)
+  const upcoming=el('tribute-summary-next-items'),nextDay=el('tribute-summary-next-day')
+  const nextSignature=JSON.stringify(next)
+  if(upcoming.dataset.signature!==nextSignature){
+    upcoming.dataset.signature=nextSignature
+    nextDay.textContent='다음 '+next.day+'일 차'
+    upcoming.replaceChildren(...next.resources.map(({name,required})=>{
+      const chip=make('span',undefined,'tribute-material tribute-summary-item')
+      chip.title=name+' '+required+'개'
+      const icon=tributeResourceIcon(name)
+      if(icon)chip.append(icon)
+      chip.append(make('b',String(required)))
+      return chip
+    }))
+  }
+  const nextLabel=next.resources.map(({name,required})=>name+' '+required+'개').join(', ')
+  summary.setAttribute('aria-label',report.day+'일 차 공물: '+labels.join(', ')+'. 다음 '+next.day+'일 차 공물: '+nextLabel+'. 공물 현황 보기')
 }
 function refreshTributeDock(report:TributeReport){
   const dock=el('tribute-dock')
@@ -1652,14 +1703,13 @@ function hud(){
 const upgradePrompt=upgradeConfirmation(()=>world,resourceIcon)
 hud()
 persist()
-let previous=performance.now(), accumulator=0
+let previous=performance.now()
 function frame(now:number){
-  const elapsed=Math.min((now-previous)/1000,.12)
+  const elapsed=(now-previous)/1000
   previous=now
   if(!paused&&!world.over){
     const previousTribute=world.tribute
-    accumulator+=elapsed*speed
-    while(accumulator>=.05&&!world.over){tick(world,.05);accumulator-=.05}
+    simulationFrames.advance(elapsed,speed,seconds=>{tick(world,seconds);return !world.over})
     if(world.over){persist();hud();gameOver()}
     else if(world.tribute!==previousTribute){
       const wasExpedition=panel.open&&el('panel-title').textContent==='드래곤 공물과 탐사'
@@ -1668,7 +1718,7 @@ function frame(now:number){
       if(wasExpedition){expedition();feedback('마감에 공물을 자동으로 납부했습니다.')}
 
     }
-  }
+  }else simulationFrames.reset()
   requestAnimationFrame(frame)
 }
 requestAnimationFrame(frame)
@@ -1676,6 +1726,17 @@ if(world.over)gameOver()
 else if(returnedSmelters)message(smelterOverflow(returnedSmelters))
 else if(startup.notice)message(startup.notice)
 window.setInterval(hud,250)
-window.setInterval(()=>persist(),5000)
+let autosaveScheduled=false
+const hasUnsavedProgress=()=>world!==lastSavedWorld||world.time!==lastSavedTime
+window.setInterval(()=>{
+  if(startup.protect||document.hidden||autosaveScheduled||!hasUnsavedProgress())return
+  autosaveScheduled=true
+  const autosave=()=>{
+    autosaveScheduled=false
+    if(!document.hidden&&hasUnsavedProgress())persist()
+  }
+  if('requestIdleCallback' in window)window.requestIdleCallback(autosave,{timeout:1200})
+  else setTimeout(autosave,0)
+},5000)
 document.addEventListener('visibilitychange',()=>{if(document.hidden)persist()})
 window.addEventListener('pagehide',()=>persist())

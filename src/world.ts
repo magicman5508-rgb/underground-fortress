@@ -1,10 +1,11 @@
+import {reserveAutoSmelting} from './auto-smelting.ts'
 import {undergroundWarehouseReady,undergroundWarehouseSeconds,warehouseCapacity,warehouseTarget,warehouseTotal,type UndergroundWarehouse} from './warehouse.ts'
 import {advanceSmelting,allocateForgeWorkstations,altarPlot,forgeAt,forgeBuildPace,forgeEntries,forgeName,forgeConstructionTarget,forgeOrderReady,forgeOutputFull,forgeReady,forgeSize,requiresForgeCrew,stoneRecipeType,forgeHaulInputs,teamFoundry,type Forge,type ForgeKey,type OreForgeKey,type ForgeCargo} from './facilities.ts'
 import {crowdFactor,efficiency,ensureForgeSupplyOrganization,ensureSmeltingOrganization,haulCapacity,founder,teamPresets,housingReady,housingTypes,hireWorkers,oreJobs,teamCanDig,teamCanMine,teamJob,type Candidate,type Housing,type Job,type Officer,type WorkContext} from './organization.ts'
 import {generateVeins,type OreDensity,type Vein} from './geology.ts'
 import {balanceOreReserves,oreAhead,oreGround,oreUnits,solidOre} from './ore-ground.ts'
 import {Terrain,gridStep} from './terrain.ts'
-import {distance,pointOn,portion,supportFactor,trace,type Point,type Tunnel} from './tunnel.ts'
+import {distance,pointOn,portion,supportFactor,trace,tunnelRadius,type Point,type Tunnel} from './tunnel.ts'
 import {advanceClock,altarItems,altarLoad,autoWorkerTools,discoverRelic,hasRelic,nextTribute,stageTribute,tributeCargoKey,toolMultiplier,type Pickaxe,type TributeAltar,type TributeCollection,type TributeReport,type TributeStack} from './expedition.ts'
 
 export const columns=86, rows=33, cellSize=36, surface=5
@@ -40,18 +41,18 @@ export function digPlanState(order:DigOrder,bore:undefined|Work){
 export const oreProductionSeconds=25
 export const orePileCapacity=8
 export type World={
-  version:7;starterBeds?:10;digProfile?:'strata';warehouseLevel?:number;undergroundWarehouses?:UndergroundWarehouse[];rulesVersion?:2;specializedRoles?:true;staffedSmelting?:true;forgeSupply?:true;forgeTeamSetup?:true;forge?:Forge;oreForges?:Partial<Record<OreForgeKey,Forge>>;officers:Officer[];cards:Candidate[];housing:Housing[];oreMined:Record<number,number>;oreExcluded:number[];oreBaseline?:number[];soilRemainder:number;stoneRemainder:number;cells:Cell[];veins:Vein[];workers:Worker[];parts:Part[];teams:Team[];orders:Order[];tunnels:Tunnel[]
+  version:7;starterBeds?:10;digProfile?:'strata';warehouseLevel?:number;undergroundWarehouses?:UndergroundWarehouse[];rulesVersion?:2;specializedRoles?:true;staffedSmelting?:true;forgeSupply?:true;forgeTeamSetup?:true;autoSmelt?:true;autoSmeltNext?:OreForgeKey;forge?:Forge;stoneForge?:Forge;oreForges?:Partial<Record<OreForgeKey,Forge>>;officers:Officer[];cards:Candidate[];housing:Housing[];oreMined:Record<number,number>;oreExcluded:number[];oreBaseline?:number[];oreRichness?:'lean';soilRemainder:number;stoneRemainder:number;cells:Cell[];veins:Vein[];workers:Worker[];parts:Part[];teams:Team[];orders:Order[];tunnels:Tunnel[]
   stock:number[];ingots:number[];recruitTickets?:number;serial:number;time:number;tribute:number;tributeNoticeSeen?:number;tributeAltar?:TributeAltar;tributeCollected?:TributeCollection;over:boolean;tributeFailure?:TributeReport
   altar:boolean;revived:boolean;pickaxes:Pickaxe[];relics:number[];activeRelics:number[]
 }
 const emptyPile=()=>resources.map(()=>0)
 export function createCampaignWorld(random=Math.random):World{
-  const world=createWorld(random,2,true,'scarce',true)
+  const world=createWorld(random,2,true,'scarce',true,'lean')
   ensureSmeltingOrganization(world)
   ensureForgeSupplyOrganization(world)
   return world
 }
-export function createWorld(random=Math.random,rulesVersion?:2,specializedRoles?:true,sparseOre:OreDensity=false,oreTeams=false):World {
+export function createWorld(random=Math.random,rulesVersion?:2,specializedRoles?:true,sparseOre:OreDensity=false,oreTeams=false,oreRichness?:World['oreRichness']):World {
   const oreSpecialists=!!specializedRoles&&oreTeams
   const {membership,veins}=generateVeins(random,sparseOre)
   const cells=Array.from({length:columns*rows},(_,id)=>({
@@ -59,15 +60,15 @@ export function createWorld(random=Math.random,rulesVersion?:2,specializedRoles?
     vein:membership.get(id)??null,pile:emptyPile(),roomProgress:0,
   }))
   const world:World={
-    version:7,...(oreSpecialists?{starterBeds:10 as const}:{}),...(sparseOre==='scarce'?{digProfile:'strata' as const}:{}),...(rulesVersion===2?{rulesVersion}:{}),...(specializedRoles?{specializedRoles}:{}),officers:[],cards:[],housing:[],oreMined:{},oreExcluded:[],soilRemainder:0,stoneRemainder:0,cells,veins,workers:[],tunnels:[],
+    version:7,...(oreRichness?{oreRichness}:{}),...(oreSpecialists?{starterBeds:10 as const}:{}),...(sparseOre==='scarce'?{digProfile:'strata' as const}:{}),...(rulesVersion===2?{rulesVersion}:{}),...(specializedRoles?{specializedRoles}:{}),officers:[],cards:[],housing:[],oreMined:{},oreExcluded:[],soilRemainder:0,stoneRemainder:0,cells,veins,workers:[],tunnels:[],
     parts:specializedRoles?[
       {id:1,name:'광산파트',role:'mine'},{id:2,name:'터널굴착파트',role:'dig'},
       {id:3,name:'운반파트',role:'haul'},{id:4,name:'건설파트',role:'build'},
     ]:[{id:1,name:'광산파트',role:'mine'},{id:2,name:'운반파트',role:'haul'}],
     teams:specializedRoles?[
-      {id:5,name:teamPresets[oreSpecialists?'iron':'mine']+' A팀',part:1,job:oreSpecialists?'iron':'mine'},{id:6,name:'터널굴착 A팀',part:2,job:'dig'},
-      {id:7,name:'운반 A팀',part:3,job:'haul'},{id:8,name:'시설건설 A팀',part:4,job:'build'},
-      ...(oreSpecialists?(['coal','copper','gold'] as const).map((job,index)=>({id:9+index,name:teamPresets[job]+' A팀',part:1,job})):[]),
+      {id:5,name:teamPresets[oreSpecialists?'iron':'mine']+'팀',part:1,job:oreSpecialists?'iron':'mine'},{id:6,name:'터널굴착팀',part:2,job:'dig'},
+      {id:7,name:'운반팀',part:3,job:'haul'},{id:8,name:'시설건설팀',part:4,job:'build'},
+      ...(oreSpecialists?(['coal','copper','gold'] as const).map((job,index)=>({id:9+index,name:teamPresets[job]+'팀',part:1,job})):[]),
     ]:[{id:3,name:'굴착팀',part:1,job:'mixed'},{id:4,name:'제1운반팀',part:2,job:'haul'}],
     orders:[],stock:[0,0,0,5,0,0,0],ingots:[0,0,0],serial:oreSpecialists?12:specializedRoles?9:5,time:0,tribute:0,over:false,
     altar:false,revived:false,pickaxes:[],relics:[],activeRelics:[],
@@ -110,10 +111,19 @@ export function neighbors(id:number) {
 export const ground=(surface+1)*cellSize
 export const cellCenter=(id:number):Point=>({x:(xAt(id)+.5)*cellSize,y:(yAt(id)+.5)*cellSize})
 export const starterPassage=[cellCenter(origin),cellCenter(idAt(xAt(origin),surface+1))] as const
+// Surface jobs still use the continuous road. Only the original gate can
+// carve through the intact layer below it, even when loading old geometry.
+export const gateX=starterPassage[0].x
+export const gateHalfWidth=tunnelRadius-5
+export const sealedSurfaceY=ground+gridStep
+export const singleGate=(world:World)=>Boolean(world.rulesVersion===2&&world.specializedRoles)
+const insideGate=(point:Point)=>Math.abs(point.x-gateX)<=gateHalfWidth
+const openUnderGate=(point:Point)=>point.y>=sealedSurfaceY||insideGate(point)
+const legalGatePath=(point:Point)=>point.y>=sealedSurfaceY||insideGate(point)
 export const soilAt=(point:Point)=>idAt(Math.floor(point.x/cellSize),Math.floor(point.y/cellSize))
 const terrains=new WeakMap<World,Terrain>()
 export function buildTerrain(world:World,physical=true){
-  const terrain=new Terrain(columns*cellSize,rows*cellSize,cellCenter(origin).y)
+  const terrain=new Terrain(columns*cellSize,rows*cellSize,cellCenter(origin).y,singleGate(world)?openUnderGate:undefined)
   const ore=physical?oreGround(world,terrain):undefined
   const free=(nav:number)=>!ore||!solidOre(world,ore,nav)
   terrain.passage(...starterPassage,free)
@@ -137,10 +147,29 @@ export function terrainFor(world:World){
   terrains.set(world,terrain)
   return terrain
 }
+export function recoverSealedEntranceWorkers(world:World){
+  if(world.over||!singleGate(world)||!world.tunnels.some(tunnel=>tunnel.opened>0&&
+    portion(tunnel.path,0,tunnel.opened).some(p=>!insideGate(p)&&p.y<sealedSurfaceY+tunnelRadius)))return 0
+  const terrain=terrainFor(world),gate=terrain.id(starterPassage[0])
+  const connected=terrain.routes(gate)
+  let returned=0
+  for(const worker of world.workers){
+    if(!connected.has(worker.at)){
+      worker.at=gate
+      worker.next=null;worker.step=0
+      delete worker.mining
+      worker.status='입구로 복귀'
+      returned++
+    }else if(worker.next!==null&&!connected.has(worker.next)){
+      worker.next=null;worker.step=0
+    }
+  }
+  return returned
+}
 export function tunnelAllowed(world:World,points:Point[]){
   if(world.over||!points.length)return false
   if(points.some(p=>!Number.isFinite(p.x)||!Number.isFinite(p.y)||p.x<0||p.x>=columns*cellSize||p.y<cellCenter(origin).y||p.y>=rows*cellSize))return false
-  return terrainFor(world).nearest(points[0],8)!==undefined
+  return (!singleGate(world)||trace(points).every(legalGatePath))&&terrainFor(world).nearest(points[0],8)!==undefined
 }
 export function addTunnel(world:World,points:Point[],target:string){
   if(!tunnelAllowed(world,points)||world.specializedRoles&&!orderTargetAllowed(world,target,'tunnel'))return false
@@ -920,6 +949,7 @@ export function tick(world:World,dt:number){
   advanceClock(world,dt,elapsed=>simulateWork(world,elapsed))
 }
 function simulateWork(world:World,dt:number){
+  if(world.autoSmelt&&Math.floor(world.time+1e-8)>Math.floor(world.time-dt+1e-8))reserveAutoSmelting(world)
   const crewRequired=requiresForgeCrew(world),forges=forgeEntries(world).map(e=>e.forge)
   if(!crewRequired)for(const forge of forges)advanceSmelting(world,dt,forge)
   const terrain=terrainFor(world),ore=oreGround(world,terrain)
