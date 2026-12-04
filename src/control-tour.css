@@ -1,0 +1,31 @@
+#control-tour{
+  position:absolute;z-index:4;bottom:12px;left:50%;transform:translateX(-50%);
+  width:min(calc(100% - 24px),490px);padding:9px 11px;
+  border:1px solid #bb9361;border-radius:10px;
+  background:linear-gradient(120deg,#383141,#1b2330 80%);
+  color:#fff1d7;box-shadow:0 5px 20px #080c17ca;display:grid;
+  grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:7px 10px;
+}
+#control-tour[hidden]{display:none}
+#control-tour-copy{display:grid;gap:2px;align-self:center}
+#control-tour-step{font-size:10px;font-variant-numeric:tabular-nums;color:#f4c98e}
+#control-tour-title{font-size:17px;line-height:1.1}
+#control-tour-tip{color:#e2dddc;font-size:12px;line-height:1.35}
+.control-tour-actions{display:flex;align-items:center;gap:4px}
+#control-tour button{min-height:42px;font-size:12px;color:#d7cbbd;border-color:#68606b;background:#2a2a34;padding-inline:8px}
+#control-tour-next{color:#f8e5c3!important}
+#app:is([data-intro-tour],[data-guide]) :is(header,main,#game-tools) button:not([data-guide-target]):not(#control-tour button):not(#first-shift-dismiss):not(#first-shift-action){
+  filter:brightness(.53) saturate(.45)
+}
+#app[data-intro-tour] #canvas{pointer-events:none}
+#app :is(button[data-guide-target],#first-shift-action[data-guide-target]){
+  border-color:#f6c782;outline:2px solid #ffe1a0;outline-offset:-2px;
+  box-shadow:inset 0 0 0 1px #774a2e,0 0 10px #fbbf755f
+}
+#app[data-guide] #first-shift-action:not([data-guide-target]){
+  background:#29303d;color:#ddd4ca;border-color:#706273
+}
+@media(max-height:300px){
+  #control-tour{bottom:5px;padding:5px 7px}
+  #control-tour-title{font-size:14px}
+}

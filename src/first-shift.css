@@ -93,7 +93,3 @@ header .tribute-clock{
 #first-shift-dismiss{padding:0 7px;color:#d5c8b9;font-size:11px;white-space:nowrap}
 #first-shift > button{flex:none}
 #tribute-guide-tip:not([hidden]){display:block;padding:5px 0;color:#ffe0a9}
-#app[data-guide=dig] #dig,#app[data-guide=aim] #dig,
-#app[data-guide=check] #tribute-summary,#app[data-guide=offer] #tribute-summary{
-  outline:2px solid #f7cd86;outline-offset:-2px;
-}
