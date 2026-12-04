@@ -1,5 +1,8 @@
+import {createRecruitFilm} from './recruit-film.ts'
+import {firstTicketDrawHint} from './tutorial-ticket-draw.ts'
+import {appointmentChartSeats} from './appointment-chart.ts'
 import {ensureOfficerTutorialTicket,finishOfficerTutorial,officerTutorialStep,tutorialOfficerId} from './tutorial-officer.ts'
-import {recruitRevealTimeline,recruitmentChest,type RevealPhase} from './recruit-cinematic.ts'
+import {recruitRevealTimeline,type RevealPhase} from './recruit-cinematic.ts'
 import {forgeAt,forgeCrewCapacity,forgeCrewSlots,forgeKeys,forgeName,teamFoundry,type ForgeKey,smeltingWorkers} from './facilities.ts'
 import {applyAutoAppointment,autoAppointmentEffects,planAutoAppointment,previewAutoAppointment} from './auto-appointment.ts'
 import {organizationArt} from './organization-art.ts'
@@ -8,7 +11,7 @@ import {appointmentProduction,compareProduction,miningRateText,rateNumber,workMe
 import {officerPortrait} from './officer-portrait.ts'
 import {coreOption,optionName,rarities,train,trainingCost,trainingResource,resolveTraining,type Profile} from './recruit.ts'
 import {autoWorkerTools,equipmentOptions,equip,ingotNames,materials,spendable,snapshot,type Legacy,type Pickaxe} from './expedition.ts'
-import {activeMiningRates,resources,xAt,yAt,type World} from './world.ts'
+import {activeMiningRates,resources,xAt,yAt,type Part,type World} from './world.ts'
 import {addTeam,changeTeamFoundry,hasTeamOfficerSlots,changeTeamJob,applyStarterRoster,planStarterRoster,nextTeamName,shownTeamEffects,teamCategories,teamPresets,appoint,appointmentImpact,batchSizes,bulkDismiss,canBulkDismiss,buildHousing,cardsMissing,comparisons,discardCards,dismiss,hireWorkers,housingTutorialStep,housingTutorialTeam,recruitToRoster,officerSlots,storePendingCards,
   canAffordHousing,canRemoveHousing,housingBuildCost,housingCapacity,housingFits,housingOccupancy,housingPlot,housingReady,housingSurfacePlots,housingTypes,jobNames,jobsFor,keepCard,moveWorkers,
   officerAt,optionActive,positionName,positions,recommendPosition,removeHousing,removePart,removeTeam,reserveCount,
@@ -76,6 +79,62 @@ function organizationSlot(role:string,officer?:Officer){
   card.style.setProperty('--guild-rarity',tier.color)
   card.append(officerPortrait(officer.id),details)
   return card
+}
+
+function organizationBranches(count:number){
+  const branches=node('div',undefined,'org-chart-branches')
+  branches.style.setProperty('--org-columns',String(Math.max(1,count)))
+  if(count===1)branches.classList.add('org-chart-single')
+  if(count>5)branches.classList.add('org-chart-many')
+  if(!count)branches.append(node('p','표시할 파트가 없어요.','org-empty'))
+  return branches
+}
+
+function organizationLeaderCard(card:HTMLElement,officer?:Officer){
+  card.classList.add('org-chart-leader','org-team-toggle')
+  card.append(organizationSlot('사장',officer))
+  if(!officer)card.append(node('span','사장','org-chart-leader-label'))
+}
+function organizationPartCard(card:HTMLElement,part:Part,officer?:Officer,count?:string){
+  card.classList.add('org-chart-part','org-team-toggle')
+  const symbol=organizationArt(part.role)
+  symbol.classList.add('org-chart-symbol')
+  card.append(symbol,node('strong',part.name,'org-chart-part-name'))
+  if(count!==undefined)card.append(node('small',count,'org-chart-part-count'))
+  card.append(organizationSlot('파트장',officer))
+}
+
+function automaticOrganizationChart(before:World,after:World){
+  const chart=node('section',undefined,'org-chart org-auto-chart')
+  chart.setAttribute('aria-label','사장과 파트장 조직도')
+  const root=node('div',undefined,'org-chart-root')
+  const branches=organizationBranches(after.parts.length)
+  const seats=appointmentChartSeats(before,after)
+  type Seat=typeof seats.leader
+  const describe=(card:HTMLElement,seat:Seat,name:string)=>{
+    card.dataset.appointmentSeat=seat.position
+    card.setAttribute('role','group')
+    card.setAttribute('aria-label',name+' · '+displayName(seat.officer)+(seat.changed?' · 변경':''))
+    if(seat.changed){
+      card.dataset.changed='true'
+      card.append(node('span','변경','org-auto-changed-badge'))
+    }
+  }
+  const boss=node('div')
+  organizationLeaderCard(boss,seats.leader.officer)
+  describe(boss,seats.leader,'사장')
+  root.append(boss)
+  for(const seat of seats.parts){
+    const branch=node('section',undefined,'org-chart-branch org-role-'+seat.part.role)
+    branch.setAttribute('aria-label',seat.part.name)
+    const card=node('div')
+    organizationPartCard(card,seat.part,seat.officer)
+    describe(card,seat,seat.part.name+' 파트장')
+    branch.append(card)
+    branches.append(branch)
+  }
+  chart.append(root,branches)
+  return chart
 }
 
 function staffIcons(count:number,label:string){
@@ -276,25 +335,19 @@ export function management(api:{
       return wrapper
     }
     const chart=node('section',undefined,'org-chart')
-    chart.setAttribute('aria-label','사장와 소속 파트')
+    chart.setAttribute('aria-label','사장과 소속 파트')
     const root=node('div',undefined,'org-chart-root')
     const rootToggle=toolToggle('','org-chart-leader',orgLeaderOpen,()=>{orgLeaderOpen=!orgLeaderOpen})
-    rootToggle.classList.add('org-chart-leader','org-team-toggle')
     const general=officerAt(w,'leader')
     rootToggle.setAttribute('aria-label','사장 · '+displayName(general))
-    rootToggle.append(organizationSlot('사장',general))
-    if(!general)rootToggle.append(node('span','사장','org-chart-leader-label'))
+    organizationLeaderCard(rootToggle,general)
     const leaderPanel=node('div',undefined,'org-chart-leader-panel')
     leaderPanel.id='org-chart-leader';leaderPanel.hidden=!orgLeaderOpen
     if(!candidate&&orgLeaderOpen)leaderPanel.append(assignment('leader','사장'))
     choosePosition(rootToggle,'leader')
     root.append(rootToggle)
     if(!candidate)root.append(leaderPanel)
-    const hierarchy=node('div',undefined,'org-chart-branches')
-    hierarchy.style.setProperty('--org-columns',String(Math.max(1,w.parts.length)))
-    if(w.parts.length===1)hierarchy.classList.add('org-chart-single')
-    if(w.parts.length>5)hierarchy.classList.add('org-chart-many')
-    if(!w.parts.length)hierarchy.append(node('p','표시할 파트가 없어요.','org-empty'))
+    const hierarchy=organizationBranches(w.parts.length)
     chart.append(root,hierarchy)
     dashboard.append(chart)
     if(!w.parts.some(part=>part.id===openedPart))openedPart=undefined
@@ -329,14 +382,9 @@ export function management(api:{
         revealSettingsOnRender=!active
       })
       partToggle.dataset.orgFocus='part-'+part.id
-      partToggle.classList.add('org-chart-part','org-team-toggle')
       partToggle.setAttribute('aria-label',part.name+' 설정 · '+displayName(partLeader)+' · '+teams.length+'팀 · '+total+'명')
-      const symbol=organizationArt(part.role)
-      symbol.classList.add('org-chart-symbol')
-      const partName=node('strong',part.name,'org-chart-part-name')
-      const showForgeSeats=part.role==='smelt'
-      const partCount=node('small',showForgeSeats?'제련소 '+smelters+'/'+smithSeats+'명':teams.length+'팀 · '+total+'명','org-chart-part-count')
-      partToggle.append(symbol,partName,partCount,organizationSlot('파트장',partLeader))
+      const count=part.role==='smelt'?'제련소 '+smelters+'/'+smithSeats+'명':teams.length+'팀 · '+total+'명'
+      organizationPartCard(partToggle,part,partLeader,count)
       choosePosition(partToggle,`part:${part.id}`)
       branch.append(partToggle)
       hierarchy.append(branch)
@@ -588,8 +636,11 @@ export function management(api:{
     show('직책자 자동 임명')
     const panel=node('section',undefined,'org-auto-preview stack')
     panel.setAttribute('aria-label','직책자 자동 임명 미리보기')
+    const intro=node('p',preview?'추천 조직도입니다. 사장과 파트장 중 바뀌는 자리에만 표시했어요.':'현재 사장·파트장 배치입니다.','org-auto-intro')
+    intro.setAttribute('role','status')
     const nav=node('div',undefined,'org-compare-actions')
-    nav.append(action('돌아가기',back))
+    const exit=action('돌아가기',back)
+    nav.append(exit)
     if(preview){
       const confirmAuto=action('재배치 확정',()=>{
         if(world()!==w||!applyAutoAppointment(w,plan,recruit)){
@@ -597,13 +648,22 @@ export function management(api:{
           feedback('조직이 바뀌었어요. 추천을 다시 확인해 주세요.')
           return
         }
-        commit(back);feedback('직책자 '+plan.length+'명 배치 변경 완료')
+        commit(()=>{
+          // The proposal is now the live organization. Keep its chart,
+          // old-vs-new highlights and measured effects on screen to review.
+          panel.setAttribute('aria-label','직책자 자동 임명 완료')
+          panel.dataset.applied='true'
+          intro.textContent='재배치 완료 · 직책자 '+plan.length+'명. 바뀐 자리를 조직도에서 확인하세요.'
+          confirmAuto.remove()
+          exit.focus({preventScroll:true})
+        })
       })
       confirmAuto.classList.add('primary')
       if(recruit!==undefined)confirmAuto.dataset.officerTutorial='appoint'
       nav.append(confirmAuto)
     }
-    panel.append(node('small',recruit!==undefined?'새 직책자가 맡을 자리와 배치 효과를 보고 재배치를 확정하세요. 잠긴 직책자는 그대로예요.':'현재 임명자와 예비 직책자를 함께 비교해요. 잠긴 직책자는 그대로예요.'),nav)
+    panel.append(intro,nav,automaticOrganizationChart(w,preview??w))
+    if(preview)panel.append(node('small','변경 표시가 없는 자리는 그대로입니다. 잠긴 직책자는 이동하지 않아요.'))
     body.append(panel)
     body.closest('dialog')?.scrollTo(0,0)
     if(!preview){
@@ -615,18 +675,6 @@ export function management(api:{
       }
       return
     }
-    const candidates=new Map(w.officers.map(o=>[o.id,o]))
-    const names=new Map(positions(w).map(slot=>[slot.id,slot.name]))
-    const seatName=(slot:Position|null)=>slot?names.get(slot)??'미임명':'미임명'
-    const seats=node('div',undefined,'org-auto-seats')
-    for(const {position,officerId,from} of plan){
-      const person=candidates.get(officerId)!
-      const line=node('div',undefined,'org-auto-seat')
-      line.append(node('strong',person.name+' · '+rarities[person.profile.rarity].name),
-        node('small',seatName(from)+' → '+seatName(position)))
-      seats.append(line)
-    }
-    panel.append(seats)
     const effects=node('div',undefined,'org-compare-effects')
     const row=(label:string,before:string,after:string,delta:number,caption?:string)=>{
       const item=node('div',undefined,'org-compare-effect')
@@ -990,6 +1038,9 @@ export function management(api:{
     stage.style.setProperty('--reveal-color',tier.color)
     const viewport=node('div',undefined,'reveal-vault')
     viewport.setAttribute('aria-hidden','true')
+    const reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const film=createRecruitFilm(!reduced)
+    viewport.append(film.scene)
     const aura=node('div',undefined,'vault-aura')
     const rings=node('div',undefined,'vault-rings')
     rings.append(node('i'),node('i'),node('i'))
@@ -1004,8 +1055,6 @@ export function management(api:{
       spark.style.setProperty('--spark-size',(i%4+2)+'px')
       sparks.append(spark)
     }
-    const chest=node('div',undefined,'vault-reliquary')
-    chest.append(recruitmentChest())
     const portrait=node('div',undefined,'vault-feature')
     const turn=node('div',undefined,'vault-feature-turn')
     const cardBack=node('div',undefined,'vault-feature-back')
@@ -1015,8 +1064,8 @@ export function management(api:{
     cardFace.append(grade,officerPortrait(featured.id),node('strong',featured.name,'vault-feature-name'))
     turn.append(cardBack,cardFace)
     portrait.append(turn)
-    viewport.append(aura,rings,beam,chest,sparks,portrait)
-    const title=node('p','길드 금고가 모습을 드러냅니다','reveal-status')
+    viewport.append(aura,rings,beam,sparks,portrait)
+    const title=node('p','지하 길드 금고','reveal-status')
     title.setAttribute('role','status')
     const heading=node('div',undefined,'vault-reveal-header')
     const badge=node('span',batch.length+'장 모집','vault-round')
@@ -1057,11 +1106,14 @@ export function management(api:{
     const repeat=node('section',undefined,'reveal-repeat')
     repeat.setAttribute('aria-label','연속 모집')
     results.append(counts,cards,actions,repeat)
-    const timeline=recruitRevealTimeline(highest,batch.length,window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+    const timeline=recruitRevealTimeline(highest,batch.length,reduced)
     const total=timeline.at(-1)!.at
     stage.style.setProperty('--reveal-duration',total+'ms')
     const timers:number[]=[]
-    const clear=()=>timers.splice(0).forEach(id=>window.clearTimeout(id))
+    const clear=()=>{
+      timers.splice(0).forEach(id=>window.clearTimeout(id))
+      if(!film.video.paused)film.video.pause()
+    }
     const finish=(quick:boolean)=>{
       clear()
       if(!stage.isConnected||!dialog?.open||!results.hidden)return
@@ -1082,16 +1134,30 @@ export function management(api:{
     if(!total){finish(true);return}
     skip.focus({preventScroll:true})
     const captions:Partial<Record<RevealPhase,string>>={
-      awaken:'봉인이 빛나기 시작합니다',open:'금고의 봉인이 풀렸습니다',portrait:tier.name+' 직책자 등장',
+      awaken:'봉인 해제',open:'열리는 금고',portrait:tier.name+' 직책자 등장',
     }
-    for(const {phase,at} of timeline.slice(1)){
-      timers.push(window.setTimeout(()=>{
-        if(!stage.isConnected||!dialog?.open){clear();return}
-        if(phase==='results'){finish(false);return}
-        stage.dataset.phase=phase
-        if(captions[phase])title.textContent=captions[phase]!
-      },at))
+    let started=false
+    const begin=(hasFilm:boolean)=>{
+      if(!stage.isConnected||!dialog?.open||!results.hidden){clear();return}
+      if(started)return
+      started=true
+      stage.classList.add('vault-clock-started')
+      if(hasFilm)stage.dataset.film='playing'
+      else film.video.pause()
+      for(const {phase,at} of timeline.slice(1)){
+        timers.push(window.setTimeout(()=>{
+          if(!stage.isConnected||!dialog?.open){clear();return}
+          if(phase==='results'){finish(false);return}
+          stage.dataset.phase=phase
+          if(captions[phase])title.textContent=captions[phase]!
+        },at))
+      }
     }
+    timers.push(window.setTimeout(()=>begin(false),650))
+    film.video.play().then(()=>{
+      if(started){film.video.pause();return}
+      begin(true)
+    },()=>begin(false))
   }
 
   function recruitChip(icon:SVGSVGElement,amount:number,label:string,short=false){
@@ -1101,7 +1167,11 @@ export function management(api:{
     return wrap
   }
 
-  function officerDrawControls(w:World){
+  function officerDrawControls(w:World,firstTicket=false){
+    // A tutorial defaults to tickets for this panel only. Normal recruitment
+    // remembers the player's choice independently of this guided draw.
+    let guidedPayment:RecruitPayment='tickets'
+    const payment=()=>firstTicket?guidedPayment:recruitPayment
     const panel=node('div',undefined,'officer-draw-controls')
     const methods=node('div',undefined,'recruit-payment')
     methods.setAttribute('aria-label','모집 재료')
@@ -1112,56 +1182,76 @@ export function management(api:{
     const draws=node('div',undefined,'recruit-art-actions')
     const buttons=new Map<RecruitPayment,HTMLButtonElement>()
     for(const method of ['ingots','tickets'] as const){
-      const choose=action('',()=>{recruitPayment=method;refresh()})
+      const choose=action('',()=>{if(firstTicket)guidedPayment=method;else recruitPayment=method;refresh()})
       buttons.set(method,choose)
       methods.append(choose)
     }
     const batchButtons=batchSizes.map(count=>{
       const button=action('',()=>{
-        const batch=recruitToRoster(w,count,recruitPayment)
+        const batch=recruitToRoster(w,count,payment())
         if(batch)commit(()=>revealRecruitment(batch))
         else{refresh();feedback('명부 자리 또는 모집 재료를 확인하세요.')}
       })
       const recipe=node('span',undefined,'recruit-art-costs')
-      button.append(node('strong',count+'장'),recipe)
+      const label=node('strong',count+'장')
+      button.append(label,recipe)
       draws.append(button)
-      return {count,button,recipe}
+      return {count,button,recipe,label}
     })
-    if(officerTutorialStep(w)==='officer-draw')
-      panel.append(node('small','직책자 카드 1장을 모집하세요. 모집한 직책자는 명부에 바로 들어가요.','officer-tutorial-tip'))
+    const tutorialTitle=node('strong')
+    const tutorialCopy=node('span')
+    if(firstTicket){
+      panel.dataset.guidedDraw='true'
+      const lesson=node('div',undefined,'first-ticket-draw')
+      lesson.setAttribute('aria-label','첫 직책자 모집 안내')
+      lesson.append(node('small','첫 직책자 모집'),tutorialTitle,tutorialCopy)
+      const firstDraw=batchButtons.find(entry=>entry.count===1)!.button
+      firstDraw.classList.add('first-ticket-action')
+      // Keep the only guided action above the fold on short landscape phones.
+      panel.append(lesson,firstDraw)
+    }
     panel.append(methods,summary,draws)
     let signature=''
     function refresh(){
       const tickets=w.recruitTickets??0,room=officerSlots(w),money=ingotNames.map((_,i)=>spendable(w,i,true))
-      const key=[recruitPayment,tickets,room,w.officers.length,w.over,w.cards.length,...money].join('/')
+      const selectedPayment=payment()
+      const key=[selectedPayment,tickets,room,w.officers.length,w.over,w.cards.length,...money].join('/')
       if(signature===key)return
       signature=key
-      const byTicket=recruitPayment==='tickets'
+      const byTicket=selectedPayment==='tickets'
+      if(firstTicket){
+        const hint=firstTicketDrawHint({tickets,room,pending:w.cards.length>0,usingTickets:byTicket})
+        tutorialTitle.textContent=hint.title
+        tutorialCopy.textContent=hint.tip
+      }
       buttons.get('ingots')!.textContent='주괴'
       buttons.get('tickets')!.textContent='뽑기권 '+tickets+'장'
-      for(const [method,button] of buttons)button.setAttribute('aria-pressed',String(recruitPayment===method))
+      for(const [method,button] of buttons)button.setAttribute('aria-pressed',String(selectedPayment===method))
       capacity.textContent='명부 '+w.officers.length+' / '+officerLimit+'명'+(room?'':' · 가득 참')
       stock.replaceChildren(...(!byTicket?money.map((amount,i)=>recruitChip(ingotIcon(i),amount,ingotNames[i]+' '+amount+'개')):[]))
       stock.hidden=byTicket
-      for(const {count,button,recipe} of batchButtons){
+      for(const {count,button,recipe,label} of batchButtons){
         const missing=cardsMissing(w,count)
         const shortage=byTicket?tickets<count:missing.some(Boolean)
-        const reason=room<count?' · 명부 자리 '+(count-room)+'개 부족':byTicket
+        const reason=w.cards.length?' · 대기 카드 먼저 처리':room<count?' · 명부 자리 '+(count-room)+'개 부족':byTicket
           ?shortage?' · 뽑기권 '+(count-tickets)+'장 부족':' · 뽑기권 '+count+'장'
           :shortage?' · 부족 '+missing.flatMap((n,i)=>n?[ingotNames[i]+' '+n]:[]).join(', '):''
-        const title=count+'장 모집'+reason
+        const ticketStep=firstTicket&&byTicket&&count===1
+        const activeStep=ticketStep&&!w.over&&!w.cards.length&&room>=1&&!shortage
+        const title=ticketStep?'뽑기권 1장으로 뽑기'+(activeStep?'':reason):count+'장 모집'+reason
+        label.textContent=ticketStep?'뽑기권 1장으로 뽑기':count+'장'
         button.setAttribute('aria-label',title)
         button.title=title
         button.disabled=w.over||w.cards.length>0||room<count||shortage
-        if(officerTutorialStep(w)==='officer-draw'&&count===1){
-          button.classList.add('primary')
-          button.dataset.officerTutorial='draw'
-        }
-        if(byTicket){
+        button.classList.toggle('primary',activeStep)
+        if(activeStep)button.dataset.officerTutorial='draw'
+        else delete button.dataset.officerTutorial
+        if(byTicket&&!ticketStep){
           const ticket=node('span',undefined,'recruit-art-chip recruit-ticket-chip'+(shortage?' is-short':''))
           ticket.append(node('span','🎟'),node('b',String(count)))
           recipe.replaceChildren(ticket)
-        }else recipe.replaceChildren(...ingotNames.map((name,i)=>recruitChip(ingotIcon(i),count,name+' '+count+'개'+(missing[i]?' · '+missing[i]+'개 부족':''),!!missing[i])))
+        }else if(ticketStep)recipe.replaceChildren()
+        else recipe.replaceChildren(...ingotNames.map((name,i)=>recruitChip(ingotIcon(i),count,name+' '+count+'개'+(missing[i]?' · '+missing[i]+'개 부족':''),!!missing[i])))
       }
     }
     refresh()
@@ -1175,8 +1265,16 @@ export function management(api:{
   }
 
   function recruitment(focusDetail=false){
+    const w=world(),firstTicket=officerTutorialStep(w)==='officer-draw'
+    const pendingTicketCheck=firstTicket&&w.officerTutorial?.step==='draw'&&!w.officerTutorial.ticketEnsured
+    if(pendingTicketCheck){
+      ensureOfficerTutorialTicket(w)
+      // Save the once-only check even if an existing ticket was sufficient.
+      commit(()=>recruitment(focusDetail))
+      return
+    }
     show('모집')
-    const w=world(),beds=Math.max(0,housingCapacity(w)-w.workers.length)
+    const beds=Math.max(0,housingCapacity(w)-w.workers.length)
     const controls=node('div',undefined,'recruit-art-grid')
     const section=(title:string,icon:'worker'|'officer')=>{
       const card=node('section',undefined,'recruit-art-card')
@@ -1209,8 +1307,8 @@ export function management(api:{
     labor.append(crew)
     const officers=section('직책자 카드','officer')
     const room=officerSlots(w)
-    officers.append(officerDrawControls(w))
-    controls.append(labor,officers)
+    officers.append(officerDrawControls(w,firstTicket))
+    controls.append(...(firstTicket?[officers,labor]:[labor,officers]))
     const links=node('div',undefined,'row')
     links.append(action('직책자 명부',()=>openRecruitRoster()),action('조직으로',org))
     body.append(links)
@@ -1324,13 +1422,7 @@ export function management(api:{
       body.append(line)
     }
   }
-  function tutorialOfficerRecruitment(){
-    const w=world()
-    const gainedTicket=ensureOfficerTutorialTicket(w)
-    if((w.recruitTickets??0)>0)recruitPayment='tickets'
-    if(gainedTicket)commit(recruitment)
-    else recruitment()
-  }
+  function tutorialOfficerRecruitment(){recruitment()}
   function tutorialOfficerAppointment(){
     automaticAppointment(officers,true)
   }

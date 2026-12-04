@@ -193,14 +193,29 @@
 .org-auto-preview{gap:8px}
 .org-auto-preview>.org-compare-actions{justify-content:space-between}
 .org-auto-preview button,.org-auto-appoint{min-height:40px}
-.org-auto-seats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr));gap:4px}
-.org-auto-seat{
-  display:flex;gap:6px;justify-content:space-between;align-items:center;flex-wrap:wrap;
-  padding:5px 8px;border:1px solid #716254;border-radius:5px;background:#2d2a38;
+#panel:has(.org-auto-preview){width:min(854px,96vw)}
+.org-auto-intro{font-size:13px;color:#e8dfd0}
+.org-auto-chart{--org-text:#fff3e4;--org-accent:#f6c785;padding-block:2px}
+.org-auto-chart .org-chart-branch{color:var(--org-text)}
+.org-auto-chart .org-team-toggle::after{content:none}
+.org-auto-chart .org-chart-branch>.org-chart-part{flex:1}
+.org-auto-chart .org-chart-part{position:relative;grid-template-columns:minmax(0,1fr) auto;text-align:left}
+.org-auto-chart .org-chart-leader{position:relative;padding-inline:9px;flex-wrap:wrap}
+.org-auto-chart [data-changed=true]{
+  border-color:#f7cb83;box-shadow:0 0 0 1px #f7cb8370;background:#40352f
 }
-.org-auto-seat span{color:#efddc7;font-size:12px}
-.org-auto-seat strong{color:#aee5cf;font-size:13px}
+.org-auto-changed-badge{
+  width:max-content;align-self:center;padding:2px 5px;border:1px solid #bd945b;
+  border-radius:4px;background:#3c2a20;color:#ffdfa3;font-size:10px;font-weight:800;white-space:nowrap
+}
+.org-auto-chart .org-chart-part .org-auto-changed-badge{grid-row:1;grid-column:2;justify-self:end}
+.org-auto-preview[data-applied=true]>.org-auto-intro{color:#aee5cf}
 .org-auto-preview .org-compare-effect{align-items:start}
-.org-auto-seat small{flex-basis:100%;font-size:11px}
+@media(max-width:599px){
+  .org-auto-chart .org-chart-part.org-team-toggle{grid-template-columns:34px minmax(0,1fr) minmax(82px,112px) auto}
+  .org-auto-chart .org-chart-part .org-auto-changed-badge{grid-column:4}
+}
+.org-auto-chart:has(.org-chart-many) .org-chart-part.org-team-toggle{grid-template-columns:34px minmax(0,1fr) minmax(82px,112px) auto}
+.org-auto-chart:has(.org-chart-many) .org-chart-part .org-auto-changed-badge{grid-column:4}
 
 .org-foundry-count{font-size:10px;color:#f7c4ad;text-align:left;line-height:1.25}
