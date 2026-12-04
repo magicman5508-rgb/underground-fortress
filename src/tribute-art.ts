@@ -22,7 +22,7 @@ export const tributeTop=108
 const tributeShelf=46
 function drawBrazier(g:Phaser.GameObjects.Graphics,x:number,y:number,time:number,phase:number){
   const lift=Math.sin(time*7+phase)*3, sway=Math.sin(time*5+phase)*2
-  g.fillStyle(0xffa354,.17).fillEllipse(x,y-7,23,23)
+  g.fillStyle(0xffa354,.17).fillEllipse(x,y-7,23,23,20)
   g.fillStyle(0xef6f52,.92).fillPoints([{x:x-6,y},{x:x-7,y:y-6},{x:x-2,y:y-11},{x:x+sway,y:y-19+lift},
     {x:x+4,y:y-9},{x:x+6,y:y-13-lift/2},{x:x+7,y:y-5},{x:x+4,y}],true)
   g.fillStyle(0xffbc66).fillTriangle(x-4,y,x+sway,y-13+lift,x+5,y)
@@ -30,7 +30,7 @@ function drawBrazier(g:Phaser.GameObjects.Graphics,x:number,y:number,time:number
   for(let i=0;i<3;i++){
     const progress=(time*.53+i*.31+phase*.09)%1
     const dx=Math.sin(progress*5+i)*5
-    g.fillStyle(i===1?0xffe1a1:0xffab65,(1-progress)*.68).fillCircle(x+dx,y-11-progress*25,1.1-progress*.45)
+    g.fillStyle(i===1?0xffe1a1:0xffab65,(1-progress)*.68).fillEllipse(x+dx,y-11-progress*25,2.2-progress*.9,2.2-progress*.9,8)
   }
 }
 export function drawTribute(g:Phaser.GameObjects.Graphics,world:World,x:number,y:number,width:number,motion?:DragonPose){
