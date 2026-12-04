@@ -3,16 +3,7 @@ import {altarItems,tributeAltarStatus,type TributeStack} from './expedition.ts'
 import {warehouseFillColors,warehouseIngotColors} from './warehouse.ts'
 import type {World} from './world.ts'
 
-export function tributeFlight(elapsed:number){
-  if(elapsed<0||elapsed>=3.6)return undefined
-  if(elapsed<1.5){
-    const t=elapsed/1.5
-    return {x:246*(1-t),y:-29-123*(1-t)**2,facing:-1,picked:false}
-  }
-  if(elapsed<1.9)return {x:0,y:-29,facing:-1,picked:false}
-  const t=(elapsed-1.9)/1.7
-  return {x:246*t,y:-29-124*t**.8,facing:1,picked:true}
-}
+import {dragonArrival,dragonCollects,dragonDeparture,type DragonPose} from './dragon-visit.ts'
 
 function drawStack(g:Phaser.GameObjects.Graphics,items:TributeStack[],x:number,y:number){
   const represented=items.flatMap(item=>Array.from({length:Math.min(5,Math.ceil(item.count/5))},()=>item)).slice(0,12)
@@ -42,25 +33,52 @@ function drawBrazier(g:Phaser.GameObjects.Graphics,x:number,y:number,time:number
     g.fillStyle(i===1?0xffe1a1:0xffab65,(1-progress)*.68).fillCircle(x+dx,y-11-progress*25,1.1-progress*.45)
   }
 }
-export function drawTribute(g:Phaser.GameObjects.Graphics,world:World,x:number,y:number,width:number){
+export function drawTribute(g:Phaser.GameObjects.Graphics,world:World,x:number,y:number,width:number,motion?:DragonPose){
   const sx=width/144
   if(width>=72){
     drawBrazier(g,x-54*sx,y-37,world.time,0)
     drawBrazier(g,x+54*sx,y-37,world.time,2)
   }
-  const past=world.tributeCollected,elapsed=past?world.time-past.at:Infinity,motion=tributeFlight(elapsed)
+  const past=world.tributeCollected
   drawStack(g,past&&motion&&!motion.picked?past.items:altarItems(world),x,y-tributeShelf)
-  if(!past||!motion)return
-  const px=x+motion.x,py=y+motion.y-34,f=motion.facing
-  const flap=(1+Math.sin(elapsed*20))/2,wing=13+flap*18
-  g.fillStyle(0x472737).fillTriangle(px-f*28,py-4,px-f*4,py+2,px-f*11,py+5)
-  g.fillStyle(0x913c44).fillEllipse(px,py,35,13)
-  g.fillStyle(0x592d41).fillTriangle(px+f*3,py-1,px-f*10,py-wing,px-f*21,py+5)
-  g.fillStyle(0xc86858).fillTriangle(px,py-3,px-f*9,py-wing+5,px-f*15,py+2)
-  g.fillStyle(0x72383d).fillEllipse(px+f*17,py-6,17,10)
-  g.fillStyle(0x72383d).fillRoundedRect(px+(f===1?19:-29),py-5,10,6,2)
-  g.fillStyle(0xffd79b).fillTriangle(px+f*13,py-9,px+f*9,py-17,px+f*19,py-9).fillCircle(px+f*19,py-7,1.4)
-  if(motion.picked)drawStack(g,past.items,px+f*4,py+13)
+}
+
+export function drawDragonGround(g:Phaser.GameObjects.Graphics,x:number,y:number,motion:DragonPose,elapsed:number,reduced:boolean){
+  const shadowX=x-150+motion.x*.76
+  const nearness=Math.max(0,1+motion.y/170)
+  g.fillStyle(0x130f1c,.22*nearness).fillEllipse(shadowX,y,324,22)
+    .fillStyle(0x171018,.43*nearness).fillEllipse(shadowX+27,y-1,242,9)
+  if(reduced)return
+  for(const event of [dragonArrival,dragonDeparture]){
+    const dt=elapsed-event
+    if(dt<0||dt>=.8)continue
+    const t=dt/.8
+    for(let i=0;i<14;i++){
+      const dir=i%2?1:-1,ripple=i%7
+      const px=x-126+dir*(26+ripple*9+t*(55+ripple*4))
+      const py=y-2-Math.sin(t*Math.PI*.82)*(5+ripple*1.7)
+      g.fillStyle(i%3?0xba7659:0xf2c890,(1-t)*.18)
+        .fillEllipse(px,py,17+t*26+ripple*2,5+t*12)
+    }
+  }
+}
+
+export function drawDragonOffering(g:Phaser.GameObjects.Graphics,items:TributeStack[],x:number,y:number,motion:DragonPose,elapsed:number,reduced:boolean){
+  if(!motion.picked||reduced)return
+  const n=Math.min(1,(elapsed-dragonCollects)/.62)
+  const lift=n*n*(3-2*n)
+  const px=x+motion.x+28*lift
+  const py=y-tributeShelf+motion.y+33*lift-20*Math.sin(Math.PI*lift)
+  const glow=1-n
+  if(glow>0){
+    g.fillStyle(0xffa057,.27*glow).fillEllipse(px,py,49,38)
+      .fillStyle(0xffdd85,.37*glow).fillEllipse(px,py,26,22)
+    for(let i=0;i<8;i++){
+      const a=i*2.4
+      g.fillStyle(0xffd886,.76*glow).fillEllipse(px+Math.cos(a)*(12+28*n),py+Math.sin(a)*(10+19*n),2.5,2.5)
+    }
+  }
+  drawStack(g,items,px,py)
 }
 
 // Red is a true overall shortage. Amber can already be supplied by the warehouse.

@@ -819,7 +819,7 @@ function expedition(){
     if(reward===undefined){
       const missing=tributeReport(world).resources.filter(item=>item.missing>0)
       feedback(missing.length?missing.map(item=>item.name+' '+item.missing+'개 부족').join(' · '):'종료된 회차에서는 공물을 납부할 수 없습니다.')
-    }else {expedition();feedback(reward?'공물 납부 · 직책자 뽑기권 +'+reward+'장':'공물을 납부했습니다.')}
+    }else panel.close()
   },'primary'))
   row.append(button('새로고침',expedition))
   body.append(row,make('small','공물은 창고에서 먼저 따로 떼고, 운반팀이 제단에 쌓습니다. 마감에는 제단과 창고의 공물을 자동 납부합니다. 현장 적치물은 제외됩니다. 1배속에서 하루는 '+roundDayLength(world)+'초입니다.'))
@@ -1420,6 +1420,7 @@ function showShiftResult(first:boolean,automatic:boolean,reward:number){
 function offerTribute(){
   const first=world.tribute===0,tickets=world.recruitTickets??0
   if(!payTribute(world))return
+  scene.focusTributeVisit()
   const reward=(world.recruitTickets??0)-tickets
   showShiftResult(first,false,reward)
   persist();hud()
