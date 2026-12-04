@@ -18,10 +18,11 @@ export const tributeSchedule:TributeDue[]=[
   {day:20, soil:0, ingots:[5,30,25]},
 ]
 export const ingotNames=['금괴','철괴','구리괴']
-export function nextTribute(world:World):TributeDue{
-  if(world.rulesVersion===2&&world.tribute===1)return {day:8,soil:50,ironOre:5,ingots:[0,0,0]}
-  if(world.tribute<tributeSchedule.length)return tributeSchedule[world.tribute]
-  const step=world.tribute-(tributeSchedule.length-1)
+export function nextTribute(world:Pick<World,'rulesVersion'|'tribute'>,offset=0):TributeDue{
+  const stage=world.tribute+offset
+  if(world.rulesVersion===2&&stage===1)return {day:8,soil:50,ironOre:5,ingots:[0,0,0]}
+  if(stage<tributeSchedule.length)return tributeSchedule[stage]
+  const step=stage-(tributeSchedule.length-1)
   return {day:20+step*3,soil:0,ingots:[5+2*step,30+10*step,25+8*step]}
 }
 const tributeDeadline=(world:World)=>(nextTribute(world).day-1)*roundDayLength(world)
@@ -38,6 +39,10 @@ function tributeCosts(due:TributeDue):TributeCost[]{
     {index:1,ingot:false,name:resources[1],required:due.ironOre??0},
     ...due.ingots.map((required,index)=>({index,ingot:true,name:ingotNames[index],required})),
   ].filter(item=>item.required>0)
+}
+export function upcomingTributePreview(world:Pick<World,'rulesVersion'|'tribute'>){
+  const due=nextTribute(world,1)
+  return {day:due.day,resources:tributeCosts(due)}
 }
 export function altarItems(world:World){
   return world.tributeAltar?.stage===world.tribute?world.tributeAltar.items:[]

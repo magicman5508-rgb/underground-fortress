@@ -33,7 +33,7 @@ test('one staffed station takes 30 game seconds, and an old saved partial job ke
 test('live estimates use physically arrived smiths, appointment bonuses and forge upgrades, not travelers',()=>{
   const world=createCampaignWorld(()=>.35)
   const team=world.teams.find(t=>t.job==='smelt')!
-  world.officers[0].position=`team:${team.id}`
+  world.officers[0].position=`part:${team.part}`
   world.officers[0].profile.perks=[{id:coreOption.smelt,value:40}]
   world.forge={kind:2,level:4,anchor:idAt(22,5),progress:35,queue:[{type:1,count:2,pending:0}],work:3}
   const [first,second,traveler]=world.workers
@@ -41,12 +41,12 @@ test('live estimates use physically arrived smiths, appointment bonuses and forg
   const [a,b,c]=forgeWorkstations(world)
   first.at=a.at;second.at=b.at;traveler.at=c.at
   traveler.next=c.at+1
-  const exact=30/(2.4*1.15)
+  const exact=30/(2.24*1.15)
   const timing=forgeProductionTiming(world)!
   assert.ok(Math.abs(timing.secondsPerUnit-exact)<1e-8)
   assert.ok(Math.abs(timing.nextSeconds-exact*.8)<1e-8)
   tick(world,1)
-  assert.ok(Math.abs(world.forge.work-(3+2.4*1.15/2))<1e-8)
+  assert.ok(Math.abs(world.forge.work-(3+2.24*1.15/2))<1e-8)
   assert.equal(forgeProductionTiming(world,true),undefined)
   world.forge.queue[0].pending=2
   assert.equal(forgeProductionTiming(world),undefined)

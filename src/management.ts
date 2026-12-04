@@ -7,7 +7,7 @@ import {officerPortrait} from './officer-portrait.ts'
 import {coreOption,optionName,rarities,train,trainingCost,trainingResource,resolveTraining,type Profile} from './recruit.ts'
 import {autoWorkerTools,equipmentOptions,equip,ingotNames,materials,spendable,snapshot,type Legacy,type Pickaxe} from './expedition.ts'
 import {activeMiningRates,resources,xAt,yAt,type World} from './world.ts'
-import {addTeam,changeTeamFoundry,changeTeamJob,applyStarterRoster,planStarterRoster,nextTeamName,shownTeamEffects,teamCategories,teamPresets,appoint,appointmentImpact,batchSizes,bulkDismiss,canBulkDismiss,buildHousing,cardsMissing,comparisons,discardCards,dismiss,hireWorkers,recruitToRoster,officerSlots,storePendingCards,
+import {addTeam,changeTeamFoundry,hasTeamOfficerSlots,changeTeamJob,applyStarterRoster,planStarterRoster,nextTeamName,shownTeamEffects,teamCategories,teamPresets,appoint,appointmentImpact,batchSizes,bulkDismiss,canBulkDismiss,buildHousing,cardsMissing,comparisons,discardCards,dismiss,hireWorkers,recruitToRoster,officerSlots,storePendingCards,
   canAffordHousing,canRemoveHousing,housingBuildCost,housingCapacity,housingFits,housingOccupancy,housingPlot,housingReady,housingSurfacePlots,housingTypes,jobNames,jobsFor,keepCard,moveWorkers,
   officerAt,optionActive,positionName,positions,recommendPosition,removeHousing,removePart,removeTeam,reserveCount,
   officerLimit,sortOfficers,teamCanDig,teamCanMine,teamJob,teamLimit,teamSize,traitActive,workerHireCost,workerSlotsAvailable,type Officer,type Position,type Job,type RecruitPayment,type RosterSort} from './organization.ts'
@@ -272,17 +272,17 @@ export function management(api:{
       return wrapper
     }
     const chart=node('section',undefined,'org-chart')
-    chart.setAttribute('aria-label','총괄 리더와 소속 파트')
+    chart.setAttribute('aria-label','사장와 소속 파트')
     const root=node('div',undefined,'org-chart-root')
     const rootToggle=toolToggle('','org-chart-leader',orgLeaderOpen,()=>{orgLeaderOpen=!orgLeaderOpen})
     rootToggle.classList.add('org-chart-leader','org-team-toggle')
     const general=officerAt(w,'leader')
-    rootToggle.setAttribute('aria-label','총괄 리더 · '+displayName(general))
-    rootToggle.append(organizationSlot('총괄 리더',general))
-    if(!general)rootToggle.append(node('span','총괄 리더','org-chart-leader-label'))
+    rootToggle.setAttribute('aria-label','사장 · '+displayName(general))
+    rootToggle.append(organizationSlot('사장',general))
+    if(!general)rootToggle.append(node('span','사장','org-chart-leader-label'))
     const leaderPanel=node('div',undefined,'org-chart-leader-panel')
     leaderPanel.id='org-chart-leader';leaderPanel.hidden=!orgLeaderOpen
-    if(!candidate&&orgLeaderOpen)leaderPanel.append(assignment('leader','총괄 리더'))
+    if(!candidate&&orgLeaderOpen)leaderPanel.append(assignment('leader','사장'))
     choosePosition(rootToggle,'leader')
     root.append(rootToggle)
     if(!candidate)root.append(leaderPanel)
@@ -310,6 +310,7 @@ export function management(api:{
     const foundryChoices:[string,string][]=[['','자동 배치'],...forgeKeys.map((key):[string,string]=>
       [String(key),forgeName(key)+(forgeAt(w,key)?'':' · 미건설')])]
     const parseFoundry=(value:string):ForgeKey|undefined=>forgeKeys.find(key=>String(key)===value)
+    const teamLeaders=hasTeamOfficerSlots(w)
     const smelters=smeltingWorkers(w).length,smithSeats=forgeCrewCapacity(w)
     for(const part of w.parts){
       const teams=w.teams.filter(t=>t.part===part.id)
@@ -373,7 +374,7 @@ export function management(api:{
       if(!teams.length)group.append(node('p','등록된 팀 없음','org-empty'))
       for(const {team,effects} of groups){
         const members=teamSize(w,team.id),jobId=teamJob(w,team)??jobsFor(part.role,w.specializedRoles)[0]
-        const leader=officerAt(w,`team:${team.id}`)
+        const leader=teamLeaders?officerAt(w,`team:${team.id}`):undefined
         const smithTeam=jobId==='smelt'
         const foundry=teamFoundry(team)
         const building=foundry===undefined?undefined:forgeAt(w,foundry)
@@ -389,15 +390,16 @@ export function management(api:{
           }
         })
         toggle.classList.add('org-team-toggle','org-chart-team-toggle')
-        toggle.setAttribute('aria-label',team.name+' 상세 · '+displayName(leader))
+        toggle.setAttribute('aria-label',team.name+' 상세'+(teamLeaders?' · '+displayName(leader):''))
         toggle.dataset.orgFocus='team-'+team.id
         const title=node('span',undefined,'org-team-title')
         title.append(organizationArt(jobId),node('strong',team.name))
         toggle.append(title)
         if(smithTeam)toggle.append(node('small',(foundry===undefined?'자동 배치':forgeName(foundry))+' · '+assigned+'/'+capacity+'명','org-foundry-count'))
-        toggle.append(organizationSlot('팀장',leader))
+        if(teamLeaders)toggle.append(organizationSlot('팀장',leader))
         if(candidate){
-          choosePosition(toggle,`team:${team.id}`)
+          if(teamLeaders)choosePosition(toggle,`team:${team.id}`)
+          else toggle.disabled=true
           detail.append(toggle,staffIcons(members,team.name+' 인부 '+members+'명'))
           group.append(detail)
           continue
@@ -443,7 +445,8 @@ export function management(api:{
         })
         deleteTeam.classList.add('org-danger')
         actions.append(deleteTeam)
-        manage.append(assignment(`team:${team.id}`,'팀장'),renderEffects(effects,false))
+        if(teamLeaders)manage.append(assignment(`team:${team.id}`,'팀장'))
+        manage.append(renderEffects(effects,false))
         const miningPace=api.paused?.()?'':miningRateText(activeMiningRates(w).filter(row=>row.team===team.id))
         if(miningPace)manage.prepend(node('strong','팀 채굴 · '+miningPace,'org-rate-label'))
 

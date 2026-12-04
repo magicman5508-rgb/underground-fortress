@@ -41,18 +41,18 @@ export function digPlanState(order:DigOrder,bore:undefined|Work){
 export const oreProductionSeconds=25
 export const orePileCapacity=8
 export type World={
-  version:7;starterBeds?:10;digProfile?:'strata';warehouseLevel?:number;undergroundWarehouses?:UndergroundWarehouse[];rulesVersion?:2;specializedRoles?:true;staffedSmelting?:true;forgeSupply?:true;forgeTeamSetup?:true;autoSmelt?:true;autoSmeltNext?:OreForgeKey;forge?:Forge;stoneForge?:Forge;oreForges?:Partial<Record<OreForgeKey,Forge>>;officers:Officer[];cards:Candidate[];housing:Housing[];oreMined:Record<number,number>;oreExcluded:number[];oreBaseline?:number[];soilRemainder:number;stoneRemainder:number;cells:Cell[];veins:Vein[];workers:Worker[];parts:Part[];teams:Team[];orders:Order[];tunnels:Tunnel[]
+  version:7;starterBeds?:10;digProfile?:'strata';warehouseLevel?:number;undergroundWarehouses?:UndergroundWarehouse[];rulesVersion?:2;specializedRoles?:true;staffedSmelting?:true;forgeSupply?:true;forgeTeamSetup?:true;autoSmelt?:true;autoSmeltNext?:OreForgeKey;forge?:Forge;stoneForge?:Forge;oreForges?:Partial<Record<OreForgeKey,Forge>>;officers:Officer[];cards:Candidate[];housing:Housing[];oreMined:Record<number,number>;oreExcluded:number[];oreBaseline?:number[];oreRichness?:'lean';soilRemainder:number;stoneRemainder:number;cells:Cell[];veins:Vein[];workers:Worker[];parts:Part[];teams:Team[];orders:Order[];tunnels:Tunnel[]
   stock:number[];ingots:number[];recruitTickets?:number;serial:number;time:number;tribute:number;tributeNoticeSeen?:number;tributeAltar?:TributeAltar;tributeCollected?:TributeCollection;over:boolean;tributeFailure?:TributeReport
   altar:boolean;revived:boolean;pickaxes:Pickaxe[];relics:number[];activeRelics:number[]
 }
 const emptyPile=()=>resources.map(()=>0)
 export function createCampaignWorld(random=Math.random):World{
-  const world=createWorld(random,2,true,'scarce',true)
+  const world=createWorld(random,2,true,'scarce',true,'lean')
   ensureSmeltingOrganization(world)
   ensureForgeSupplyOrganization(world)
   return world
 }
-export function createWorld(random=Math.random,rulesVersion?:2,specializedRoles?:true,sparseOre:OreDensity=false,oreTeams=false):World {
+export function createWorld(random=Math.random,rulesVersion?:2,specializedRoles?:true,sparseOre:OreDensity=false,oreTeams=false,oreRichness?:World['oreRichness']):World {
   const oreSpecialists=!!specializedRoles&&oreTeams
   const {membership,veins}=generateVeins(random,sparseOre)
   const cells=Array.from({length:columns*rows},(_,id)=>({
@@ -60,7 +60,7 @@ export function createWorld(random=Math.random,rulesVersion?:2,specializedRoles?
     vein:membership.get(id)??null,pile:emptyPile(),roomProgress:0,
   }))
   const world:World={
-    version:7,...(oreSpecialists?{starterBeds:10 as const}:{}),...(sparseOre==='scarce'?{digProfile:'strata' as const}:{}),...(rulesVersion===2?{rulesVersion}:{}),...(specializedRoles?{specializedRoles}:{}),officers:[],cards:[],housing:[],oreMined:{},oreExcluded:[],soilRemainder:0,stoneRemainder:0,cells,veins,workers:[],tunnels:[],
+    version:7,...(oreRichness?{oreRichness}:{}),...(oreSpecialists?{starterBeds:10 as const}:{}),...(sparseOre==='scarce'?{digProfile:'strata' as const}:{}),...(rulesVersion===2?{rulesVersion}:{}),...(specializedRoles?{specializedRoles}:{}),officers:[],cards:[],housing:[],oreMined:{},oreExcluded:[],soilRemainder:0,stoneRemainder:0,cells,veins,workers:[],tunnels:[],
     parts:specializedRoles?[
       {id:1,name:'광산파트',role:'mine'},{id:2,name:'터널굴착파트',role:'dig'},
       {id:3,name:'운반파트',role:'haul'},{id:4,name:'건설파트',role:'build'},

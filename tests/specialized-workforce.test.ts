@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {addBoreOrder,addMineOrder,addRoom,addTunnel,cellCenter,createCampaignWorld,createWorld,idAt,isDigOrder,setOrderTarget,soilResource,surface,teamsForOrder,terrainFor,tick,type World} from '../src/world.ts'
 import {addTeam,buildHousing,changeTeamJob,housingCapacity,housingOccupancy,housingReady,teamSize} from '../src/organization.ts'
-import {balanceOreReserves,oreGround} from '../src/ore-ground.ts'
+import {balanceOreReserves,oreGround,tileReserve} from '../src/ore-ground.ts'
 import {readGame} from '../src/save.ts'
 
 const advance=(w:World,max:number,done=()=>false)=>{
@@ -92,9 +92,9 @@ test('when a digger finds ore, only mining crews remove it and the same tunnel c
   assert.equal(w.tunnels[0].opened,opened)
   assert.ok(w.workers.some(worker=>worker.team===5&&worker.status.includes('채굴')))
   // Simulate near exhaustion of the blocking material so the handoff can
-  // be exercised without a long 100-unit production simulation.
+  // be exercised without running a full production simulation.
   const tiles=oreGround(w,terrainFor(w)).veins[0]
-  for(const tile of tiles)w.oreMined[tile]=99
+  for(const tile of tiles)w.oreMined[tile]=tileReserve(w)-1
   w.veins[0].remaining=tiles.length
   advance(w,170,()=>w.tunnels[0].opened>opened+6)
   assert.ok(w.tunnels[0].opened>opened+6)

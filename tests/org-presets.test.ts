@@ -61,7 +61,7 @@ test('existing preset names migrate without changing ids, organization assignmen
   const custom=addTeam(w,a.part,'haul')!
   custom.name='야간 A팀'
   const officer=w.officers[0]
-  officer.position=`team:${a.id}`
+  officer.position=`part:${a.part}`
   const loaded=readGame({getItem:()=>JSON.stringify(w)}).world!
   assert.deepEqual(loaded.teams.filter(t=>t.job==='haul').map(t=>[t.id,t.name]),[[a.id,'운반팀'],[b.id,'운반팀 2'],[custom.id,'야간 A팀']])
   assert.equal(loaded.officers[0].position,officer.position)

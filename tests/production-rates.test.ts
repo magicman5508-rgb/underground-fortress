@@ -44,12 +44,12 @@ test('live mining speed matches per-step work, and stops on paused orders and fu
 })
 
 test('preview shows the actual current crew mining pace before/after without applying the appointment',()=>{
-  const {w,team}=activeMine(), target=`team:${team.id}` as const
+  const {w,team}=activeMine(), target=`part:${team.part}` as const
   const officer=newOfficer(w,'철 담당',{rarity:2,perks:[{id:17,value:30}],traits:[],slot:null,attempts:0,pending:null})
   const result=appointmentProduction(w,officer,target)
   assert.equal(result.length,1)
   assert.equal(result[0].before,'1개 / 25초')
-  assert.equal(result[0].after,secondsPerUnit(25/1.15))
+  assert.equal(result[0].after,secondsPerUnit(25/1.09))
   assert.equal(result[0].assumption,'채굴 중 1명 기준')
   assert.equal(officer.position,null)
   assert.equal(officerAt(w,target),undefined)
@@ -76,7 +76,7 @@ test('construction reports remaining time from the actual builder count and worl
   assert.ok(reading.remaining/reading.perSecond>20)
   assert.match(fieldBuildText(w,team.id)[0],/약 [\d.]+초 남음 · [12]명 작업/)
   const lead=newOfficer(w,'건설 담당',{rarity:2,perks:[{id:73,value:30}],traits:[],slot:null,attempts:0,pending:null})
-  assert.ok(appointmentProduction(w,lead,`team:${team.id}`).some(row=>row.label==='숙소 · 완공까지'&&row.delta>0))
+  assert.ok(appointmentProduction(w,lead,`part:${team.part}`).some(row=>row.label==='숙소 · 완공까지'&&row.delta>0))
 })
 
 test('excavation reports active tunnel speed and walking uses real terrain and frame, not haul throughput',()=>{

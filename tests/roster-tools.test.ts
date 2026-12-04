@@ -10,8 +10,8 @@ test('roster sorts without rewriting recruitment order and groups appointed offi
   const w=createCampaignWorld()
   const recent=newOfficer(w,'가람 5',blank())
   const rare=newOfficer(w,'가람 2',{...blank(),rarity:3})
-  const team=newOfficer(w,'팀장',blank())
-  assert.ok(appoint(w,team,`team:${w.teams[0].id}`))
+  const team=newOfficer(w,'파트장',blank())
+  assert.ok(appoint(w,team,`part:${w.teams[0].part}`))
   assert.equal(sortOfficers(w,'assignment')[0].position,'leader')
   assert.equal(sortOfficers(w,'assignment')[1],team)
   assert.equal(sortOfficers(w,'rarity')[0],rare)
@@ -41,7 +41,7 @@ test('recommended chart position uses actual team job and ignores unavailable se
   const no=newOfficer(w,'농업',{...blank(),perks:[{id:46,value:40}]})
   assert.equal(recommendPosition(w,no),undefined)
   const rec=recommendPosition(w,iron)!
-  assert.equal(rec.slot.id,`team:${best.id}`)
+  assert.equal(rec.slot.id,`part:${best.part}`)
   const incumbent=newOfficer(w,'잠금 철',blank())
   assert.ok(appoint(w,incumbent,rec.slot.id))
   incumbent.locked=true
@@ -77,4 +77,27 @@ test('each compact ability applies to at least one live context, without changin
   const lead={...blank(),perks:[{id:coreOption.leadership,value:20}]}
   assert.equal(profileEffect(lead,{kind:'move'}),0)
   assert.equal(profileEffect(lead,{kind:'dig'}),.2)
+})
+
+test('the CEO and part leads are the only allowed posts; saved team leads return to reserve without losing their cards',()=>{
+  const w=createCampaignWorld(()=>.2)
+  const chief=w.officers[0],team=w.teams[0],partSlot=`part:${team.part}` as const
+  const former=newOfficer(w,'옛 팀장',{...blank(),perks:[{id:17,value:40}]},true)
+  const part=newOfficer(w,'기존 파트장',blank())
+  const banned=`team:${team.id}` as const
+  assert(!appoint(w,former,banned))
+  assert(appoint(w,part,partSlot))
+  assert.equal(positions(w)[0].name,'사장')
+  assert(positions(w).every(p=>!p.id.startsWith('team:')))
+  // Simulate a pre-update save with a protected officer and an active team.
+  former.position=banned
+  const loaded=readGame({getItem:()=>JSON.stringify(w)}).world!
+  const reserve=loaded.officers.find(o=>o.id===former.id)!
+  assert.equal(reserve.position,null)
+  assert.equal(reserve.locked,true)
+  assert.deepEqual(reserve.profile,former.profile)
+  assert.equal(loaded.officers.find(o=>o.id===chief.id)?.position,'leader')
+  assert.equal(loaded.officers.find(o=>o.id===part.id)?.position,partSlot)
+  assert.deepEqual(loaded.workers.map(p=>p.team),w.workers.map(p=>p.team))
+  assert(!appoint(loaded,reserve,banned))
 })

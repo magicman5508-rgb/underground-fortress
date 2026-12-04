@@ -67,14 +67,19 @@ header .tribute-clock{
 
 /* Required materials at a glance without covering the mine entrance. */
 #tribute-summary:not([hidden]){
-  position:absolute;left:8px;top:8px;display:flex;align-items:center;gap:6px;
+  position:absolute;left:8px;top:8px;display:grid;gap:3px;justify-items:start;
   min-height:42px;max-width:calc(100% - 131px);padding:4px 7px;
   border:1px solid #a47f5d;border-radius:8px;
   background:linear-gradient(145deg,#352b3af5,#212631f5);color:#ffe5ba;
   box-shadow:0 2px 8px #10121b9c,inset 0 1px #efc58d24;
 }
 #tribute-summary strong{font-size:12px;flex:none}
-#tribute-summary-items{display:flex;flex-wrap:wrap;gap:4px;min-width:0}
+.tribute-summary-row{display:flex;align-items:center;gap:5px;min-width:0;width:100%}
+#tribute-summary-items,#tribute-summary-next-items{display:flex;flex-wrap:wrap;gap:4px;min-width:0}
+.tribute-summary-next{border-top:1px solid #b18d6347;padding-top:3px;color:#dcc7a8}
+#tribute-summary-next-day{font-size:10px;flex:none}
+#tribute-summary .tribute-summary-next .tribute-summary-item{padding:1px 3px;font-size:10px;color:#e8d7bf;border-color:#8e79604d;background:#312b31}
+#tribute-summary .tribute-summary-next svg{width:12px;height:12px}
 #tribute-summary .tribute-summary-item{
   padding:2px 5px;border:1px solid #9b725b;border-radius:4px;background:#29232d;
   color:#ffdbb9;font-size:12px;font-variant-numeric:tabular-nums;line-height:1.15;

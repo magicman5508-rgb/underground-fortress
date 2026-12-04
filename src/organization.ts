@@ -47,9 +47,18 @@ export function founder(id:number):Officer{
   return {id,name:'윤서',position:'leader',locked:false,pickaxe:null,legacy:false,
     profile:{rarity:0,perks:[{id:0,value:5},{id:8,value:8},{id:17,value:8},{id:31,value:5},{id:56,value:5}],traits:[],slot:null,attempts:0,pending:null}}
 }
+// Historic classic saves keep their original organization system.
+export const hasTeamOfficerSlots=(world:Pick<World,'rulesVersion'|'specializedRoles'>)=>!(world.rulesVersion===2&&world.specializedRoles)
 export function positions(world:World):{id:Position;name:string}[]{
-  return [{id:'leader',name:'총괄 리더'},...world.parts.map(p=>({id:`part:${p.id}` as const,name:p.name+' · 파트장'})),
-    ...world.teams.map(t=>({id:`team:${t.id}` as const,name:t.name+' · 팀장'}))]
+  return [{id:'leader',name:'사장'},...world.parts.map(p=>({id:`part:${p.id}` as const,name:p.name+' · 파트장'})),
+    ...(hasTeamOfficerSlots(world)?world.teams.map(t=>({id:`team:${t.id}` as const,name:t.name+' · 팀장'})):[])]
+}
+export function releaseFormerTeamOfficers(world:World){
+  if(hasTeamOfficerSlots(world))return
+  for(const officer of world.officers)if(typeof officer.position==='string'&&officer.position.startsWith('team:')){
+    officer.position=null
+    officer.pickaxe=null
+  }
 }
 export const officerAt=(world:World,position:Position)=>world.officers.find(o=>o.position===position)
 export const positionName=(world:World,position:Position|null)=>positions(world).find(p=>p.id===position)?.name??'미임명'
@@ -67,7 +76,7 @@ export function appoint(world:World,officer:Officer,position:Position|null){
   if(sitting){
     // An assigned officer can swap seats. A reserve officer frees a reserve
     // slot by taking the position, so the displaced incumbent is retained.
-    sitting.position=officer.position
+    sitting.position=officer.position&&positions(world).some(slot=>slot.id===officer.position)?officer.position:null
     sitting.pickaxe=null
   }
   officer.position=position
@@ -89,7 +98,7 @@ export function bulkDismiss(world:World,ids:Iterable<number>){
 export type RosterSort='assignment'|'rarity'|'newest'|'name'
 export function sortOfficers(world:World,sort:RosterSort){
   const order:Position[]=['leader',...world.parts.flatMap(part=>[
-    `part:${part.id}` as const,...world.teams.filter(team=>team.part===part.id).map(team=>`team:${team.id}` as const)
+    `part:${part.id}` as const,...(hasTeamOfficerSlots(world)?world.teams.filter(team=>team.part===part.id).map(team=>`team:${team.id}` as const):[])
   ])]
   const rank=(position:Position|null)=>{
     const i=position===null?-1:order.indexOf(position)
@@ -608,7 +617,7 @@ export function matchDuty(job:Job|undefined,context:WorkContext){
 }
 export function ancestors(world:World,worker:Pick<Worker,'team'>){
   const team=world.teams.find(t=>t.id===worker.team)
-  return world.officers.filter(o=>o.position==='leader'||team&&(o.position===`part:${team.part}`||o.position===`team:${team.id}`))
+  return world.officers.filter(o=>o.position==='leader'||team&&(o.position===`part:${team.part}`||hasTeamOfficerSlots(world)&&o.position===`team:${team.id}`))
 }
 
 

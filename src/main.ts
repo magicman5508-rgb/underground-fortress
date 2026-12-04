@@ -8,10 +8,11 @@ import {tunnelPlans} from './excavation-hit.ts'
 import './excavation-hit.css'
 import {activeDigRates,activeMiningRates,addBoreOrder,cellSize,assignMineOrder,addTunnel,cancelOrder,isDigOrder,setOrderPaused,setOrderTarget,columns,rows,createCampaignWorld,miningAccess,miningSite,singleGate,tunnelAllowed,resources,takeOreDiscoveries,teamsForOrder,tick,xAt,yAt,surface,workerToolWork,type Order,type World} from './world.ts'
 import {optionName,rarities} from './recruit.ts'
-import {acknowledgeTributePopup,altarItems,autoWorkerTools,buildAltar,craft,currentDay,hasRelic,ingotNames,legacyKey,materials,earlyTributeTickets,payTribute,relics,resurrect,setRelic,smelt,snapshot,roundDayLength,showTributePopup,spendable,timeRemaining,tributeReport,tributeWarning,type Legacy,type TributeReport} from './expedition.ts'
+import {acknowledgeTributePopup,altarItems,autoWorkerTools,buildAltar,craft,currentDay,hasRelic,ingotNames,legacyKey,materials,earlyTributeTickets,payTribute,relics,resurrect,setRelic,smelt,snapshot,roundDayLength,showTributePopup,spendable,timeRemaining,tributeReport,tributeWarning,upcomingTributePreview,type Legacy,type TributeReport} from './expedition.ts'
 import {soilResource as buildingSoilResource} from './world.ts'
 import {availableForgePlots,buildForge,forgeAt,forgeEntries,forgeKeys,forgeName,type ForgeKey,forgeWorkstations,smeltingCoalCost,queueSmelting,cancelForgeOrder,type ForgeOrder,forgeConstructionWork,forgeLevel,forgeProductionTiming,forgeSpeed,forgeUpgrade,forgeLoad,forgeOutputFull,queueStone,soilPerStone,stoneRecipeAvailability,stoneReservationIssue,forgeReady,forgeSize,forgeSizes,forgeSupplyCounts,queueLimit,requiresForgeCrew,supplyWorkers} from './facilities.ts'
 import {backupKey,readBackup,readGame,writeRound} from './save.ts'
+import {SimulationFrames} from './frame-budget.ts'
 import {collectible,management,pickDetail,pickTitle} from './management.ts'
 import './style.css'
 import './toolbar.css'
@@ -57,6 +58,8 @@ function remember(entry:Legacy){
   catch{return false}
 }
 let speed=1, paused=false, notice=0
+const simulationFrames=new SimulationFrames()
+let lastSavedWorld:World|undefined,lastSavedTime=-1
 let selectedDeposit:number|null=null
 type Placement={name:string;width:number;height:number;isForge:boolean;underground?:true;plots:number[];selected?:number;returnTo:()=>void;
   affordable:()=>boolean;valid:(anchor:number)=>boolean;build:(anchor:number)=>boolean}
@@ -82,6 +85,7 @@ function persist(show=false){
     if(show)message('브라우저 저장 공간을 사용할 수 없습니다.')
     return false
   }
+  lastSavedWorld=world;lastSavedTime=world.time
   format.textContent='저장 형식 v'+world.version
   try{localStorage.setItem(bestKey,JSON.stringify(best))}catch{/* The current run is already saved. */}
   if(show)message('이 브라우저에 저장했습니다.')
@@ -1264,7 +1268,7 @@ function loadRound(round:World){
   clearOreDiscovery()
   manage.reset()
   selectDeposit(null)
-  paused=false;speed=1;accumulator=0
+  paused=false;speed=1;simulationFrames.reset()
   el('pause').textContent='Ⅱ'
   el('pause').setAttribute('aria-label','일시정지')
   el('speed').textContent='1×'
@@ -1573,7 +1577,7 @@ function refreshTributeSummary(report:TributeReport){
   summary.hidden=world.over
   if(world.over)return
   const items=el('tribute-summary-items')
-  const signature=JSON.stringify([report.day,...report.resources.map(({name,required,missing})=>[name,required,missing])])
+  const signature=JSON.stringify([world.rulesVersion,report.day,...report.resources.map(({name,required,missing})=>[name,required,missing])])
   if(items.dataset.signature===signature)return
   items.dataset.signature=signature
   const labels:string[]=[]
@@ -1589,7 +1593,23 @@ function refreshTributeSummary(report:TributeReport){
     labels.push(label)
     return chip
   }))
-  summary.setAttribute('aria-label',report.day+'일 차 공물: '+labels.join(', ')+'. 공물 현황 보기')
+  const next=upcomingTributePreview(world)
+  const upcoming=el('tribute-summary-next-items'),nextDay=el('tribute-summary-next-day')
+  const nextSignature=JSON.stringify(next)
+  if(upcoming.dataset.signature!==nextSignature){
+    upcoming.dataset.signature=nextSignature
+    nextDay.textContent='다음 '+next.day+'일 차'
+    upcoming.replaceChildren(...next.resources.map(({name,required})=>{
+      const chip=make('span',undefined,'tribute-material tribute-summary-item')
+      chip.title=name+' '+required+'개'
+      const icon=tributeResourceIcon(name)
+      if(icon)chip.append(icon)
+      chip.append(make('b',String(required)))
+      return chip
+    }))
+  }
+  const nextLabel=next.resources.map(({name,required})=>name+' '+required+'개').join(', ')
+  summary.setAttribute('aria-label',report.day+'일 차 공물: '+labels.join(', ')+'. 다음 '+next.day+'일 차 공물: '+nextLabel+'. 공물 현황 보기')
 }
 function refreshTributeDock(report:TributeReport){
   const dock=el('tribute-dock')
@@ -1683,14 +1703,13 @@ function hud(){
 const upgradePrompt=upgradeConfirmation(()=>world,resourceIcon)
 hud()
 persist()
-let previous=performance.now(), accumulator=0
+let previous=performance.now()
 function frame(now:number){
-  const elapsed=Math.min((now-previous)/1000,.12)
+  const elapsed=(now-previous)/1000
   previous=now
   if(!paused&&!world.over){
     const previousTribute=world.tribute
-    accumulator+=elapsed*speed
-    while(accumulator>=.05&&!world.over){tick(world,.05);accumulator-=.05}
+    simulationFrames.advance(elapsed,speed,seconds=>{tick(world,seconds);return !world.over})
     if(world.over){persist();hud();gameOver()}
     else if(world.tribute!==previousTribute){
       const wasExpedition=panel.open&&el('panel-title').textContent==='드래곤 공물과 탐사'
@@ -1699,7 +1718,7 @@ function frame(now:number){
       if(wasExpedition){expedition();feedback('마감에 공물을 자동으로 납부했습니다.')}
 
     }
-  }
+  }else simulationFrames.reset()
   requestAnimationFrame(frame)
 }
 requestAnimationFrame(frame)
@@ -1707,6 +1726,17 @@ if(world.over)gameOver()
 else if(returnedSmelters)message(smelterOverflow(returnedSmelters))
 else if(startup.notice)message(startup.notice)
 window.setInterval(hud,250)
-window.setInterval(()=>persist(),5000)
+let autosaveScheduled=false
+const hasUnsavedProgress=()=>world!==lastSavedWorld||world.time!==lastSavedTime
+window.setInterval(()=>{
+  if(startup.protect||document.hidden||autosaveScheduled||!hasUnsavedProgress())return
+  autosaveScheduled=true
+  const autosave=()=>{
+    autosaveScheduled=false
+    if(!document.hidden&&hasUnsavedProgress())persist()
+  }
+  if('requestIdleCallback' in window)window.requestIdleCallback(autosave,{timeout:1200})
+  else setTimeout(autosave,0)
+},5000)
 document.addEventListener('visibilitychange',()=>{if(document.hidden)persist()})
 window.addEventListener('pagehide',()=>persist())
