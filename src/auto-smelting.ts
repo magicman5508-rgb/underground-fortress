@@ -23,7 +23,7 @@ export function reserveAutoSmelting(world:World){
     const index=(start+i)%schedule.length,key=schedule[index]
     const forge=forgeAt(world,key)
     if(!forge||!forgeReady(forge)||(!available.has(undefined)&&!available.has(key))
-      ||forgeLoad(forge)>=autoQueueLimit||forgeOutputFull(world,{type:key,count:1}))continue
+      ||forgeLoad(forge)>=autoQueueLimit||forgeOutputFull(world,{type:key,count:1},forge))continue
     // The manual reservation path checks spendable stock and uses the normal
     // transport and production queue, so activation cannot spend tribute twice.
     if(!queueSmelting(world,key,1,key))continue

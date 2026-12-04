@@ -19,7 +19,7 @@ export function workerHireCost(world:Pick<World,'workers'|'specializedRoles'>,co
 export const batchSizes=[1,5,10] as const
 export type BatchSize=typeof batchSizes[number]
 export type Job='mixed'|'dig'|'mine'|'iron'|'copper'|'gold'|'coal'|'haul'|'build'|'smelt'|'forgeSupply'
-export const jobNames:Record<Job,string>={mixed:'굴착·채굴·시공',dig:'흙 굴착',mine:'광석 채굴',iron:'철광석 채굴',copper:'구리광석 채굴',gold:'금광석 채굴',coal:'석탄 채굴',haul:'운반',build:'시설 건설',smelt:'광석 제련',forgeSupply:'창고에서 제련소로 광석·석탄 운반'}
+export const jobNames:Record<Job,string>={mixed:'굴착·채굴·시공',dig:'흙 굴착',mine:'광석 채굴',iron:'철광석 채굴',copper:'구리광석 채굴',gold:'금광석 채굴',coal:'석탄 채굴',haul:'운반',build:'시설 건설',smelt:'광석 제련',forgeSupply:'제련 자재 보급·완제품 회수'}
 export const oreJobs:Partial<Record<Job,number>>={gold:0,iron:1,copper:2,coal:3}
 export type Position='leader'|`part:${number}`|`team:${number}`
 export type Officer={id:number;name:string;profile:Profile;position:Position|null;locked:boolean;pickaxe:number|null;legacy:boolean}
@@ -318,7 +318,7 @@ export function releaseExcessSmeltingWorkers(world:World){
   if(smiths.length<=capacity)return 0
   // Keep the workers who can already occupy workstations in roster order.
   // Any worker finishing a delivery keeps their cargo when unassigned.
-  const available=(worker:Worker)=>!worker.load&&!worker.forgeCargo
+  const available=(worker:Worker)=>!worker.load&&!worker.forgeCargo&&!worker.forgeProduct
   const keep=new Set([...smiths.filter(available),...smiths.filter(w=>!available(w))].slice(0,capacity))
   for(const worker of smiths)if(!keep.has(worker)){
     worker.team=null

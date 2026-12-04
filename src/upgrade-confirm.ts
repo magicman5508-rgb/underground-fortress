@@ -1,5 +1,5 @@
 import {spendable} from './expedition.ts'
-import {forgeAt,forgeName,type ForgeKey,forgeLevel,forgeReady,forgeCrewSlots,forgeSpeed,forgeUpgrade,upgradeForge} from './facilities.ts'
+import {forgeAt,forgeBayCapacity,forgeLocalModel,forgeName,type ForgeKey,forgeLevel,forgeReady,forgeCrewSlots,forgeSpeed,forgeUpgrade,upgradeForge} from './facilities.ts'
 import {warehouseCombinedCapacity,warehouseLevel,warehouseUpgradeCost,upgradeWarehouse} from './warehouse.ts'
 import {soilResource,type World} from './world.ts'
 
@@ -27,7 +27,8 @@ export function upgradeQuote(world:World,kind:UpgradeKind,foundry:ForgeKey='gene
   const next={...forge,kind:plan.kind,level:plan.level}
   const before=forgeSpeed(forge),after=forgeSpeed(next)
   const effect='최대 작업 인원 '+forgeCrewSlots(forge)+'명 → '+forgeCrewSlots(next)+'명'+
-    (after>before?' · 제작 속도 '+before.toFixed(2)+'배 → '+after.toFixed(2)+'배':'')
+    (after>before?' · 제작 속도 '+before.toFixed(2)+'배 → '+after.toFixed(2)+'배':'')+
+    (forgeLocalModel(world)?(foundry==='stone'?' · 가공':' · 제련')+' 보관 '+forgeBayCapacity(forge)+'개 → '+forgeBayCapacity(next)+'개':'')
   return {kind,foundry,key:[foundry,plan.level,forge.anchor,plan.anchor,plan.cost.soil,plan.cost.stone].join('/'),
     label:(foundry==='general'?'제련소':forgeName(foundry))+' Lv.'+forgeLevel(forge)+' → Lv.'+plan.level,effect,
     note:(plan.relocates?'제련소를 전용 부지로 옮겨요. ':'')+'제작 대기열과 진행률은 그대로예요.',

@@ -10,8 +10,8 @@ import {activeDigRates,activeMiningRates,addBoreOrder,cellSize,assignMineOrder,a
 import {optionName,rarities} from './recruit.ts'
 import {acknowledgeTributePopup,altarItems,autoWorkerTools,buildAltar,craft,currentDay,hasRelic,ingotNames,legacyKey,materials,earlyTributeTickets,payTribute,relics,resurrect,setRelic,smelt,snapshot,roundDayLength,showTributePopup,spendable,timeRemaining,tributeReport,tributeWarning,upcomingTributePreview,type Legacy,type TributeReport} from './expedition.ts'
 import {soilResource as buildingSoilResource} from './world.ts'
-import {availableForgePlots,buildForge,forgeAt,forgeEntries,forgeKeys,forgeName,type ForgeKey,forgeWorkstations,smeltingCoalCost,queueSmelting,cancelForgeOrder,type ForgeOrder,forgeConstructionWork,forgeLevel,forgeProductionTiming,forgeSpeed,forgeUpgrade,forgeLoad,forgeOutputFull,queueStone,soilPerStone,stoneRecipeAvailability,stoneReservationIssue,forgeReady,forgeSize,forgeSizes,forgeSupplyCounts,queueLimit,requiresForgeCrew,supplyWorkers} from './facilities.ts'
-import {backupKey,readBackup,readGame,writeRound} from './save.ts'
+import {availableForgePlots,buildForge,forgeAt,forgeEntries,forgeKeys,forgeName,type ForgeKey,forgeWorkstations,smeltingCoalCost,queueSmelting,cancelForgeOrder,type ForgeOrder,forgeConstructionWork,forgeLevel,forgeProductionTiming,forgeSpeed,forgeUpgrade,forgeLoad,forgeOutputFull,forgeBay,forgeLocalModel,queueStone,soilPerStone,stoneRecipeAvailability,stoneReservationIssue,forgeReady,forgeSize,forgeSizes,forgeSupplyCounts,queueLimit,requiresForgeCrew,supplyWorkers} from './facilities.ts'
+import {backupKey,readBackup,readGame,saveKey,writeRound} from './save.ts'
 import {SimulationFrames} from './frame-budget.ts'
 import {collectible,management,pickDetail,pickTitle} from './management.ts'
 import './style.css'
@@ -33,6 +33,7 @@ import './building-cards.css'
 import {stockPercent,warehouseIngotSpace,warehouseFillColors,warehouseCapacity,warehouseCombinedCapacity,warehouseIngotCapacity,warehouseLevel,warehouseStored,warehouseTarget,warehouseUpgradeCost,canAffordWarehouseUpgrade,buildUndergroundWarehouse,canAffordUndergroundWarehouse,undergroundWarehouseCost,undergroundWarehouseCount,undergroundWarehousePlots} from './warehouse.ts'
 import './typography.css'
 import './guild-theme.css'
+import './home-screen.css'
 import './first-shift.css'
 import {firstShift, type FirstShift} from './first-shift.ts'
 import {upgradeConfirmation} from './upgrade-confirm.ts'
@@ -44,12 +45,13 @@ function stored<T>(id:string):T|null{
   try{return JSON.parse(localStorage.getItem(id)??'null') as T|null}
   catch{return null}
 }
+let homeOpen=true
 const startup=readGame(localStorage)
 let world=startup.world??createCampaignWorld()
 ensureSmeltingOrganization(world)
 ensureForgeSupplyOrganization(world)
+if(world.specializedRoles&&world.forgeSupply)world.forgeLocalStorage=true
 initializeFoundryTeams(world)
-const returnedSmelters=releaseExcessSmeltingWorkers(world)
 const smelterOverflow=(n:number)=>'제련소 정원을 넘은 인부 '+n+'명을 미배치로 돌렸어요.'
 let legacy=stored<Legacy>(legacyKey)
 let best=stored<number>(bestKey)??0
@@ -72,6 +74,7 @@ const message=(text:string)=>{
   notice=window.setTimeout(()=>{el('message').textContent=''},4400)
 }
 function persist(show=false){
+  if(homeOpen)return true
   const format=el('save-format')
   if(startup.protect){
     format.textContent='기존 저장 보호 중'
@@ -287,7 +290,7 @@ function refreshWarehouse(){
 }
 const buildSizes=['소형','중형','대형']
 type BuildCost={index:number;amount:number;ingot?:true}
-type BuildChoice={name:string;title?:string;tier:number;cost:BuildCost[];open:()=>void;available?:()=>boolean}
+type BuildChoice={name:string;title?:string;tier:number;beds?:number;cost:BuildCost[];open:()=>void;available?:()=>boolean}
 const soilAndStone=(soil:number,stone:number):BuildCost[]=>[{index:buildingSoilResource,amount:soil},{index:4,amount:stone}]
 const buildMaterials=(cost:{soil:number;stone:number;iron:number}):BuildCost[]=>[
   ...soilAndStone(cost.soil,cost.stone),{index:1,amount:cost.iron,ingot:true},
@@ -298,6 +301,11 @@ function buildChoiceGrid(kind:BuildingPicture,choices:BuildChoice[]){
     const card=button('',choice.open,'building-card building-size-card')
     const label=make('strong',choice.name)
     card.append(buildingPicture(kind,choice.tier),label)
+    if(choice.beds){
+      const badge=make('span',undefined,'building-beds')
+      badge.append(housingCapacityIcon(),make('b','+'+choice.beds+'명'))
+      card.append(badge)
+    }
     const materials=make('span',undefined,'building-materials')
     const chips=choice.cost.filter(item=>item.amount>0).map(item=>{
       const chip=make('span',undefined,'building-material')
@@ -322,7 +330,7 @@ function buildChoiceGrid(kind:BuildingPicture,choices:BuildChoice[]){
       const place=choice.available?.()??true
       card.disabled=world.over||!enough||!place
       card.classList.toggle('place-unavailable',!place)
-      card.setAttribute('aria-label',[choice.title??choice.name,...copies,...(!place?['설치할 자리 없음']:[])].join(', '))
+      card.setAttribute('aria-label',[choice.title??choice.name,...(choice.beds?['완공 시 정원 +'+choice.beds+'명']:[]),...copies,...(!place?['설치할 자리 없음']:[])].join(', '))
       card.title=!place?'설치할 자리 없음':copies.join(' · ')
     }
   })
@@ -383,7 +391,7 @@ function housingConstruction(){
   const cards=buildChoiceGrid('housing',housingTypes.map((type,i)=>{
     const cost=housingBuildCost(world,i)
     return {
-      name:buildSizes[i],title:type.name,tier:i,
+      name:buildSizes[i],title:type.name,tier:i,beds:type.beds,
       cost:buildMaterials(cost),
       available:()=>isAvailable(i),open:()=>startHousingPlacement(i,housingConstruction),
     }
@@ -581,6 +589,7 @@ function forge(){
     body.append(foundryTabs(forge))
     if(key!=='stone'||facility)body.append(controls)
   }
+  const local=!!facility&&forgeLocalModel(world)
   const canSmelt=!surfaceForge||!!facility&&forgeReady(facility)
   const notice=make('small',undefined,'forge-queue-notice')
   notice.setAttribute('role','status')
@@ -591,7 +600,8 @@ function forge(){
   coal.append(resourceIcon(3),make('span',resources[3],'forge-sr-only'),coalCount)
   coal.title=resources[3]
   const heading=make('div',undefined,'forge-queue-header')
-  heading.append(make('h3',key==='stone'?'가공 재고':'제련 재고'))
+  heading.append(make('h3',local?'현장 재고':key==='stone'?'가공 재고':'제련 재고'))
+  if(local)heading.append(make('small','보유량 / 한도','forge-storage-caption'))
   if(key!=='stone')heading.append(coal)
   const grid=make('div',undefined,'forge-stock-grid')
   inventory.append(heading,grid)
@@ -603,7 +613,7 @@ function forge(){
   const stockCard=(tone:number,kind?:string)=>{
     const card=make('div',undefined,'forge-stock-card'+(kind?' '+kind:''))
     card.style.setProperty('--forge-metal','#'+tone.toString(16).padStart(6,'0'))
-    const counts=make('dl',undefined,'forge-stock-counts')
+    const counts=make('dl',undefined,'forge-stock-counts'+(local?' forge-local-counts':''))
     const quantity=(label:string,icon:SVGSVGElement)=>{
       const item=make('div')
       const value=make('dd')
@@ -613,7 +623,19 @@ function forge(){
       term.append(make('span',label,'forge-sr-only'),icon)
       item.append(term,value)
       counts.append(item)
-      return value
+      if(!local)return (warehouse:number)=>setText(value,String(warehouse))
+      const meter=make('progress',undefined,'forge-bay-fill')
+      meter.setAttribute('aria-label',label+' 현장 보관량')
+      item.classList.add('forge-bay')
+      const store=make('small',undefined,'forge-warehouse-count')
+      item.append(meter,store)
+      return (warehouse:number,field=0,cap=1)=>{
+        setText(value,field+' / '+cap)
+        setText(store,'창고 '+warehouse)
+        if(meter.max!==cap)meter.max=cap
+        if(meter.value!==Math.min(field,cap))meter.value=Math.min(field,cap)
+        item.classList.toggle('is-full',field>=cap)
+      }
     }
     card.append(counts)
     grid.append(card)
@@ -642,8 +664,9 @@ function forge(){
     const one=canSmelt?reserve(1):null,five=canSmelt?reserve(5):null
     if(canSmelt)card.append(controls)
     updates.push(()=>{
-      setText(oreCount,String(world.stock[i]))
-      setText(ingotCount,String(world.ingots[i]))
+      const bay=local&&facility?forgeBay(facility,i):undefined
+      oreCount(world.stock[i],bay?.input,bay?.inputCap)
+      ingotCount(world.ingots[i],bay?.output,bay?.outputCap)
       const disabled=(count:number)=>world.over||spendable(world,i)<count||spendable(world,3)<smeltingCoalCost(count)||(surfaceForge?!!facility&&forgeLoad(facility)+count>queueLimit:warehouseIngotSpace(world,i)<count)
       if(one)one.disabled=disabled(1)
       if(five)five.disabled=disabled(5)
@@ -654,8 +677,8 @@ function forge(){
     const stoneWorks=key
     if(key==='general')grid.classList.add('has-stone')
     const {card,quantity}=stockCard(warehouseFillColors[4],'forge-stock-stone')
-    const soilCount=quantity('보유 흙',resourceIcon(buildingSoilResource))
-    const stoneCount=quantity('보유 석재',resourceIcon(4))
+    const soilCount=quantity('흙',resourceIcon(buildingSoilResource))
+    const stoneCount=quantity('석재',resourceIcon(4))
     const controls=make('div',undefined,'forge-stock-actions')
     const reserve=(count:number)=>{
       const action=button('+'+count,()=>{
@@ -680,8 +703,9 @@ function forge(){
     blocked.hidden=true
     if(canSmelt)card.append(controls,blocked)
     updates.push(()=>{
-      setText(soilCount,String(world.stock[buildingSoilResource]))
-      setText(stoneCount,String(world.stock[4]))
+      const bay=local&&facility?forgeBay(facility,4):undefined
+      soilCount(world.stock[buildingSoilResource],bay?.input,bay?.inputCap)
+      stoneCount(world.stock[4],bay?.output,bay?.outputCap)
       if(one&&five){
         const available=stoneRecipeAvailability(world,stoneWorks)
         one.disabled=world.over||available.max<1
@@ -759,9 +783,12 @@ function forge(){
       if(crew)setText(crew,'제련팀 배치 '+workers.length+'명 · 제작 '+Math.round(forgeSpeed(facility)*100)+'%')
       const couriers=supply?supplyWorkers(world).length:0
       const cargo=forgeSupplyCounts(world,facility)
-      if(supply)setText(supply,'제련보급팀 '+couriers+'명 · 창고 대기 '+cargo.waiting+'묶음 · 운반 중 '+cargo.inTransit+'묶음 · 도착 '+cargo.delivered+'묶음')
+      if(supply)setText(supply,'제련보급팀 '+couriers+'명 · 창고 대기 '+cargo.waiting+'묶음 · 운반 중 '+cargo.inTransit+'묶음 · 도착 '+cargo.delivered+'묶음'+
+        (local?' · 완제품은 창고로 회수':''))
+      if(local&&!couriers&&Object.values(facility.output??{}).some(count=>(count??0)>0))
+        setText(notice,'완제품을 창고로 옮기려면 제련보급팀에 인부를 배치하세요.')
       const active=facility.queue[0]
-      const storageFull=!!active&&forgeOutputFull(world,active)
+      const storageFull=!!active&&forgeOutputFull(world,active,facility)
       queue.update(facility,{workers:workers.length,onSite,couriers,inTransit:cargo.inTransit,staffed:!!crew,over:world.over,paused,storageFull,timing:forgeProductionTiming(world,paused,facility)})
     }
   }
@@ -1274,6 +1301,7 @@ function loadRound(round:World){
   el('shift-result').hidden=true
   ensureSmeltingOrganization(world)
   ensureForgeSupplyOrganization(world)
+  if(world.specializedRoles&&world.forgeSupply)world.forgeLocalStorage=true
   const updatedFoundryTeams=initializeFoundryTeams(world)
   const released=releaseExcessSmeltingWorkers(world)
   clearOreDiscovery()
@@ -1284,7 +1312,7 @@ function loadRound(round:World){
   el('pause').setAttribute('aria-label','일시정지')
   el('speed').textContent='1×'
   el('pan').click()
-  scene.resetView()
+  if(scene.cameras?.main)scene.resetView()
   hud()
   if(world.over)gameOver()
   else panel.close()
@@ -1336,7 +1364,11 @@ el('saveMenu').onclick=()=>{
   }),button('새 회차 시작',()=>{
     if(confirm('현재 회차를 백업하고 새 지하 요새를 시작할까요?'))startNewRound()
   }))
-  body.append(make('p',(el('build-label').textContent||'개발 빌드')+' · 저장 형식 v'+world.version+' · 최고 생존 '+formatTime(best)),current,backup)
+  const goHome=button('홈 화면으로',()=>{
+    if(persist(true)){panel.close();renderHome(true)}
+    else feedback('저장하지 못했어요. 홈으로 돌아가기 전에 저장 공간을 확인하세요.')
+  })
+  body.append(make('p',(el('build-label').textContent||'개발 빌드')+' · 저장 형식 v'+world.version+' · 최고 생존 '+formatTime(best)),current,backup,goHome)
   if(startup.notice)body.append(make('small',startup.notice))
 }
 // Match the silhouettes used in the warehouse cutaway. Shape and color
@@ -1712,13 +1744,60 @@ function hud(){
   refreshIdleHud()
 }
 const upgradePrompt=upgradeConfirmation(()=>world,resourceIcon,ingotIcon)
+const home=el('home-screen'),homeStatus=el('home-status')
+const homeStart=el<HTMLButtonElement>('home-start'),homeLoad=el<HTMLButtonElement>('home-load')
+function renderHome(focus=false){
+  homeOpen=true
+  simulationFrames.reset()
+  el('app').inert=true
+  home.hidden=false
+  const saved=readGame(localStorage)
+  homeLoad.disabled=!saved.world
+  homeStatus.textContent=saved.world?(saved.world.over?'종료된 회차':'저장됨 · '+currentDay(saved.world)+'일 차'):
+    saved.protect?'기존 저장을 읽을 수 없어 보호 중이에요.':'아직 저장한 게임이 없어요.'
+  const version=el('build-label').textContent
+  if(version)home.querySelector('.home-version')!.textContent=version
+  if(focus)(homeLoad.disabled?homeStart:homeLoad).focus({preventScroll:true})
+}
+function enterHomeRound(round:World){
+  homeOpen=false
+  home.hidden=true
+  el('app').inert=false
+  const released=loadRound(round)
+  if(!persist()&&!startup.protect)message('이 브라우저에 진행을 저장할 수 없어요.')
+  else if(released)message(smelterOverflow(released))
+  if(!world.over)el('pan').focus({preventScroll:true})
+}
+homeLoad.onclick=()=>{
+  const loaded=readGame(localStorage)
+  if(loaded.world)enterHomeRound(loaded.world)
+  else renderHome(true)
+}
+homeStart.onclick=()=>{
+  const saved=readGame(localStorage)
+  if(saved.protect){homeStatus.textContent='기존 저장을 보호하기 위해 새 회차로 덮어쓰지 않았어요.';return}
+  const next=createCampaignWorld()
+  try{
+    if(saved.world){
+      const raw=localStorage.getItem(saveKey)
+      const hasBackup=localStorage.getItem(backupKey)!==null
+      if(!confirm(hasBackup?'현재 회차를 백업으로 옮기고 새 게임을 시작할까요? 이전 백업은 교체돼요.':'현재 회차를 백업하고 새 게임을 시작할까요?'))return
+      if(raw===null){homeStatus.textContent='기존 회차가 바뀌었어요. 다시 시도해 주세요.';return}
+      localStorage.setItem(backupKey,raw)
+    }
+    writeRound(localStorage,next)
+  }catch{homeStatus.textContent='새 회차를 저장할 수 없어요. 기존 회차는 덮어쓰지 않았어요.';return}
+  enterHomeRound(next)
+}
 hud()
-persist()
+renderHome()
+new MutationObserver(()=>{const target=home.querySelector('.home-version')!;target.textContent=el('build-label').textContent})
+  .observe(el('build-label'),{childList:true,characterData:true,subtree:true})
 let previous=performance.now()
 function frame(now:number){
   const elapsed=(now-previous)/1000
   previous=now
-  if(!paused&&!world.over){
+  if(!homeOpen&&!paused&&!world.over){
     const previousTribute=world.tribute
     simulationFrames.advance(elapsed,speed,seconds=>{tick(world,seconds);return !world.over})
     if(world.over){persist();hud();gameOver()}
@@ -1733,14 +1812,11 @@ function frame(now:number){
   requestAnimationFrame(frame)
 }
 requestAnimationFrame(frame)
-if(world.over)gameOver()
-else if(returnedSmelters)message(smelterOverflow(returnedSmelters))
-else if(startup.notice)message(startup.notice)
-window.setInterval(hud,250)
+window.setInterval(()=>{if(!homeOpen)hud()},250)
 let autosaveScheduled=false
 const hasUnsavedProgress=()=>world!==lastSavedWorld||world.time!==lastSavedTime
 window.setInterval(()=>{
-  if(startup.protect||document.hidden||autosaveScheduled||!hasUnsavedProgress())return
+  if(homeOpen||startup.protect||document.hidden||autosaveScheduled||!hasUnsavedProgress())return
   autosaveScheduled=true
   const autosave=()=>{
     autosaveScheduled=false

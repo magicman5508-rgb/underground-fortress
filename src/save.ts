@@ -1,6 +1,6 @@
 import {normalizeTeamNames,releaseFormerTeamOfficers} from './organization.ts'
 import {validAutoSmeltCursor} from './auto-smelting.ts'
-import {forgeSize,stoneRecipeType,surfaceCells,type Forge} from './facilities.ts'
+import {forgeEntries,forgeProducts,forgeSize,stoneRecipeType,surfaceCells,type Forge} from './facilities.ts'
 import {isWarehouseLevel,validUndergroundWarehouseAnchor,undergroundWarehouseSeconds} from './warehouse.ts'
 import {columns,recoverSealedEntranceWorkers,rows,type World} from './world.ts'
 
@@ -64,6 +64,14 @@ function currentWorld(raw:string|null):World|null{
   if(world.oreRichness!=='lean')delete world.oreRichness
   normalizeTeamNames(world)
   releaseFormerTeamOfficers(world)
+  if(world.forgeLocalStorage!==true)delete world.forgeLocalStorage
+  const productType=(type:number)=>forgeProducts.some(valid=>valid===type)
+  for(const {key,forge} of forgeEntries(world))if(forge.output!==undefined){
+    if(!forge.output||typeof forge.output!=='object'||Array.isArray(forge.output)||
+      Object.entries(forge.output).some(([type,count])=>!productType(Number(type))||String(Number(type))!==type||
+        (key!=='general'&&Number(type)!==(key==='stone'?stoneRecipeType:key))||!Number.isSafeInteger(count)||(count??-1)<0))return null
+  }
+  if(world.workers.some(({forgeProduct:p})=>p!==undefined&&(!p||!productType(p.type)||!Number.isSafeInteger(p.count)||p.count<1)))return null
   if(world.autoStone!==true)delete world.autoStone
   if(world.autoSmelt!==true)delete world.autoSmelt
   if(!validAutoSmeltCursor(world.autoSmeltNext))delete world.autoSmeltNext

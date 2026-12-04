@@ -30,3 +30,5 @@ button.building-card:not(:disabled):hover,button.building-card:focus-visible{bor
   .forge-build-options .building-picture{max-height:88px}
   .building-card{padding:4px 5px 7px}
 }
+.building-beds{display:inline-flex;align-items:center;gap:5px;color:#b9efdc;font-size:.9rem;line-height:1.1;font-variant-numeric:tabular-nums}
+.building-beds svg{width:1.15em;height:1.15em}

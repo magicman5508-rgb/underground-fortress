@@ -1,0 +1,22 @@
+#home-screen{
+  position:fixed;z-index:12;inset:0;display:grid;place-items:center;overflow:auto;
+  color:#f9eed9;background:linear-gradient(93deg,#101520b9,#15131fb0),url('./art/first-shift-horizon.webp') center 48%/cover;
+  padding:max(14px,env(safe-area-inset-top)) max(20px,env(safe-area-inset-right)) max(20px,env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left))
+}
+#home-screen[hidden]{display:none}
+.home-frame{display:grid;grid-template-columns:minmax(190px,1.15fr) minmax(200px,1fr);align-items:center;gap:clamp(20px,6vw,70px);width:min(100%,770px)}
+.home-brand{text-align:center;text-shadow:0 2px 8px #081018}
+.home-brand img{width:clamp(44px,14vh,90px);height:auto;filter:drop-shadow(0 4px 13px #100f16)}
+.home-brand h1{font-family:var(--font-display);font-size:clamp(38px,8vw,82px);line-height:1.06;margin:4px 0 8px;letter-spacing:-.06em;color:#ffe5b5}
+.home-brand p{margin:0;font-size:clamp(11px,2vw,16px);color:#fff0d5}
+.home-menu{display:grid;gap:8px;padding:clamp(12px,3vw,26px);border:1px solid #a48565;border-radius:15px;background:#17202cf4;box-shadow:0 10px 34px #09091391}
+.home-menu button{min-height:44px;font-size:clamp(12px,2vw,19px);font-weight:760}
+.home-secondary{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.home-secondary button{font-size:clamp(10px,1.7vw,14px);padding:5px 3px}
+.home-secondary button:disabled{opacity:1;color:#ded4c5;border-color:#635e62;background:#242a36}
+.home-secondary small{display:block;font-size:.75em;color:#ead1a9}
+#home-status{margin:0;text-align:center;color:#e3d6bf;font-size:12px;min-height:1.3em}
+.home-version{position:absolute;bottom:max(5px,env(safe-area-inset-bottom));right:max(10px,env(safe-area-inset-right));color:#efe0c8;text-shadow:0 1px 4px #0c121a}
+#home-screen .update-notice{position:static;transform:none;width:auto}
+@media(orientation:portrait){.home-frame{grid-template-columns:1fr;width:min(100%,420px);gap:22px;margin:auto}.home-brand h1{font-size:clamp(42px,12vw,76px)}}
+@media(max-height:330px) and (orientation:landscape){.home-brand img{width:48px}.home-menu{padding:10px;gap:4px}.home-menu button{min-height:42px}}
