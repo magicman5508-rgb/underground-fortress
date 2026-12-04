@@ -202,3 +202,5 @@
 .org-auto-seat strong{color:#aee5cf;font-size:13px}
 .org-auto-preview .org-compare-effect{align-items:start}
 .org-auto-seat small{flex-basis:100%;font-size:11px}
+
+.org-foundry-count{font-size:10px;color:#f7c4ad;text-align:left;line-height:1.25}

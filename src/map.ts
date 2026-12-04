@@ -57,6 +57,12 @@ export class MineMap extends Phaser.Scene {
   private pileFloor!:PileFloor
   private pileKey:string|undefined
   private plans!:Phaser.GameObjects.Graphics
+  private planKey=""
+  private altarEffects!:Phaser.GameObjects.Graphics
+  private altarEffectsKey=""
+  private lastBuildingPreview?:MineMap["buildingPreview"]
+  private lastPlanDraft?:Point[]
+  private lastPileTime?:number
   private constructionLabels:Phaser.GameObjects.Text[]=[]
   private facilityArt=new Map<string,Phaser.GameObjects.Image>()
   private facilityLayer!:Phaser.GameObjects.Container
@@ -95,7 +101,11 @@ export class MineMap extends Phaser.Scene {
     this.altarArt=this.add.image(0,0,'dragon-altar').setOrigin(.5,1).setVisible(false)
     this.facilityLayer=this.add.container()
     this.facilityArt.clear()
+    this.altarEffects=this.add.graphics()
+    this.altarEffectsKey=""
     this.plans=this.add.graphics()
+    this.planKey=""
+    this.lastPileTime=undefined
     this.actorLayer=this.add.container()
     this.workerActors=[]
     this.constructionLabels=[]
@@ -313,10 +323,11 @@ export class MineMap extends Phaser.Scene {
       this.drawExcavation(world);this.terrainKey=key
     }
     this.drawWarehouse(world)
-    this.lastWorld=world
-    this.drawPlans(world,dragon)
+    this.drawAltarEffects(world,dragon)
+    this.updatePlans(world,key)
     this.drawWorkers(world)
     this.drawPiles(world)
+    this.lastWorld=world
     this.drawDragon(world,elapsed,reduced,dragon)
     this.drawForgeBadge(world)
     if(dragon)this.altarHud?.container.setVisible(false)
@@ -448,6 +459,7 @@ export class MineMap extends Phaser.Scene {
       x:xAt(id)*size+inset,y:yAt(id)*size+inset,width:size-2*inset,height:size-2*inset,
     })),ground)
     this.pileKey=undefined
+    this.lastPileTime=undefined
     for(const [radius,color] of [[tunnelRadius+2.4,0x936a60],[tunnelRadius,0x292637],[visibleTunnelCore,0x191c2a]]){
       for(const path of passages)this.stroke(g,path,radius,color)
       const margin=radius-tunnelRadius
@@ -503,6 +515,11 @@ export class MineMap extends Phaser.Scene {
     const forge=forgeAt(world,foundry)
     let badge=this.forgeBadges.get(foundry)
     if(!forge||!forgeReady(forge)){badge?.container.setVisible(false);return}
+    const shape=forgeSize(forge),worldX=(xAt(forge.anchor)+shape.width/2)*size,worldY=ground-shape.height*size-9
+    const view=this.cameras.main.worldView,margin=140/this.cameras.main.zoom
+    if(worldX<view.left-margin||worldX>view.right+margin||worldY<view.top-margin||worldY>view.bottom+margin){
+      badge?.container.setVisible(false);return
+    }
     const state=forgeMapActivity(world,this.paused(),forge)
     if(!state&&foundry==='general'){badge?.container.setVisible(false);return}
     if(!badge){
@@ -511,8 +528,8 @@ export class MineMap extends Phaser.Scene {
       badge={container:this.add.container(0,0,[icon,text]).setDepth(2),icon,text,key:''}
       this.forgeBadges.set(foundry,badge)
     }
-    const {container,icon,text}=badge,shape=forgeSize(forge)
-    container.setPosition((xAt(forge.anchor)+shape.width/2)*size,ground-shape.height*size-9)
+    const {container,icon,text}=badge
+    container.setPosition(worldX,worldY)
       .setScale(Math.max(.8,1/this.cameras.main.zoom)).setVisible(true)
     if(!state){
       if(badge.key!=='named'){
@@ -622,14 +639,53 @@ export class MineMap extends Phaser.Scene {
     drawDragonGround(this.dragonGround.clear(),x,ground,pose,elapsed,reduced)
     drawDragonOffering(this.dragonOffering.clear(),collection.items,x,ground,pose,elapsed,reduced)
   }
-  private drawPlans(world:World,dragon?:DragonPose){
+  private drawAltarEffects(world:World,dragon?:DragonPose){
+    const camera=this.cameras.main
+    if(!world.specializedRoles){
+      this.altarArt?.setVisible(false)
+      this.altarEffects.setVisible(false)
+      return
+    }
+    const {anchor,width}=altarSite(world),x=(xAt(anchor)+width/2)*size
+    this.altarArt?.setPosition(x,ground).setDisplaySize(width*size,tributeTop).setVisible(true)
+    const view=camera.worldView,margin=width*size/2+30
+    const visible=x>=view.left-margin&&x<=view.right+margin&&ground>=view.top-30&&ground-tributeTop<=view.bottom+30
+    this.altarEffects.setVisible(visible)
+    if(!visible)return
+    const items=world.tributeCollected&&dragon&&!dragon.picked?world.tributeCollected.items:
+      world.tributeAltar?.stage===world.tribute?world.tributeAltar.items:[]
+    // The small flame effects do not need the display refresh rate; the dragon still does.
+    const t=Math.floor(world.time*20)
+    const key=anchor+'|'+width+'|'+t+'|'+items.map(i=>i.index+':'+i.count+':'+Number(i.ingot)).join(',')
+    if(world===this.lastWorld&&key===this.altarEffectsKey)return
+    this.altarEffectsKey=key
+    drawTribute(this.altarEffects.clear(),world,x,ground,width*size,dragon)
+  }
+  private updatePlans(world:World,terrainKey:string){
+    const percent=(progress:number,seconds:number)=>Math.floor(progress/seconds*100)
+    const forges=forgeEntries(world).map(({forge})=>{
+      const ready=forgeReady(forge),work=forgeConstructionWork(forge)
+      return [forge.anchor,forge.kind,ready,ready?0:percent(work.progress,work.seconds)].join(',')
+    }).join(';')
+    const housing=world.housing.map(h=>{
+      const ready=housingReady(h)
+      return [h.anchor,h.kind,h.surface,h.level,ready,ready?0:percent(h.progress,housingTypes[h.kind].seconds)].join(',')
+    }).join(';')
+    const warehouses=world.undergroundWarehouses?.map(site=>[site.anchor,undergroundWarehouseReady(site),
+      percent(site.progress,undergroundWarehouseSeconds)].join(',')).join(';')
+    const orders=world.orders.flatMap(order=>order.kind==='bore'?[['b',order.digId,order.paused].join(',')]:
+      order.kind==='room'||order.kind==='tunnel'?[[order.kind,order.id,order.paused,order.waiting,
+        order.kind==='room'?order.cells.join(','):''].join(',')]:[]).join(';')
+    const key=[this.cameras.main.zoom,terrainKey,this.mode,this.excavationSelection,forges,housing,warehouses,orders].join('|')
+    if(world===this.lastWorld&&key===this.planKey&&this.buildingPreview===this.lastBuildingPreview&&this.planned===this.lastPlanDraft)return
+    this.planKey=key
+    this.lastBuildingPreview=this.buildingPreview
+    this.lastPlanDraft=this.planned
+    this.drawPlans(world)
+  }
+  private drawPlans(world:World){
     this.visibleFacilities.clear()
     const g=this.plans.clear()
-    if(world.specializedRoles){
-      const {anchor,width}=altarSite(world),x=(xAt(anchor)+width/2)*size
-      this.altarArt?.setPosition(x,ground).setDisplaySize(width*size,tributeTop).setVisible(true)
-      drawTribute(g,world,x,ground,width*size,dragon)
-    }else this.altarArt?.setVisible(false)
     let labelIndex=0
     const showProgress=(anchor:number,width:number,top:number,progress:number,seconds:number)=>{
       let label=this.constructionLabels[labelIndex]
@@ -751,6 +807,8 @@ export class MineMap extends Phaser.Scene {
     }
   }
   private drawPiles(world:World){
+    if(world===this.lastWorld&&world.time===this.lastPileTime)return
+    this.lastPileTime=world.time
     const active=world.cells.filter(cell=>cell.site!==null&&cell.pile.some(Boolean))
     const signature=active.map(cell=>cell.site+':'+cell.pile.join(',')).join('/')
     if(signature===this.pileKey)return

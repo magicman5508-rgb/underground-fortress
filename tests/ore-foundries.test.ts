@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {addWorker,createCampaignWorld,soilResource,tick,type World} from '../src/world.ts'
-import {allocateForgeWorkstations,availableForgePlots,buildForge,cancelForgeOrder,forgeAt,forgeCrewCapacity,forgeEntries,forgeLotWidth,forgeProductionTiming,forgeReady,forgeSizes,forgeSupplyCounts,queueSmelting,surfaceCells,surfaceFits,type OreForgeKey} from '../src/facilities.ts'
-import {moveWorkers} from '../src/organization.ts'
+import {allocateForgeWorkstations,availableForgePlots,buildForge,cancelForgeOrder,forgeAt,forgeCrewCapacity,forgeEntries,forgeLotWidth,forgeProductionTiming,forgeReady,forgeSizes,forgeSupplyCounts,queueSmelting,queueStone,smeltingCoalCost,surfaceCells,surfaceFits,type OreForgeKey} from '../src/facilities.ts'
+import {addTeam,changeTeamFoundry,initializeFoundryTeams,moveWorkers,workerSlotsAvailable} from '../src/organization.ts'
 import {altarItems} from '../src/expedition.ts'
 import {readGame} from '../src/save.ts'
 import {applyConfirmedUpgrade,upgradeQuote} from '../src/upgrade-confirm.ts'
@@ -88,4 +88,60 @@ test('saving, cancellations and upgrades on dedicated foundries do not touch the
   assert.deepEqual(common,old)
   delete w.oreForges
   assert.deepEqual(readGame({getItem:()=>JSON.stringify(w)}).world!.forge,old)
+})
+
+test('dedicated smiths stay at their own foundry and only flex crews can fill other seats',()=>{
+  const w=funded(),common=construct(w,'general'),iron=construct(w,1),copper=construct(w,2)
+  for(const forge of [common,iron,copper])forge.progress=forgeSizes[0].seconds
+  const team=(key:'general'|0|1|2|undefined)=>w.teams.find(t=>t.job==='smelt'&&t.foundry===key)!
+  const fixedIron=team(1),fixedCopper=team(2),flex=team(undefined),fixedCommon=team('general')
+  for(let i=0;i<4;i++)addWorker(w,null)
+  assert(moveWorkers(w,null,fixedIron.id,1))
+  assert(moveWorkers(w,null,fixedCopper.id,1))
+  assert(moveWorkers(w,null,flex.id,1))
+  assert(!moveWorkers(w,null,fixedIron.id,1))
+  assert(!moveWorkers(w,fixedCopper.id,fixedIron.id,1))
+  assert.equal(workerSlotsAvailable(w,fixedIron.id,flex.id),0)
+  const ironTeamB=addTeam(w,fixedIron.part,'smelt',1)!
+  assert(moveWorkers(w,fixedIron.id,ironTeamB.id,1))
+  assert(!changeTeamFoundry(w,ironTeamB,2))
+  assert.equal(ironTeamB.foundry,1)
+  assert(queueSmelting(w,1,2,1))
+  let assigned=allocateForgeWorkstations(w)
+  assert.equal(assigned.get(iron)![0].worker!.team,ironTeamB.id)
+  assert.equal(assigned.get(copper)![0].worker!.team,fixedCopper.id)
+  assert.equal(assigned.get(common)![0].worker!.team,flex.id)
+  assert(moveWorkers(w,flex.id,fixedCommon.id,1))
+  assert(changeTeamFoundry(w,fixedCommon,undefined))
+  assert(!changeTeamFoundry(w,fixedCommon,0))
+  const loaded=readGame({getItem:()=>JSON.stringify(w)}).world!
+  assigned=allocateForgeWorkstations(loaded)
+  assert.equal(assigned.get(forgeAt(loaded,1)!)![0].worker!.team,ironTeamB.id)
+})
+
+test('migration adds missing dedicated team cards once without moving old workers',()=>{
+  const w=funded()
+  construct(w,'general');construct(w,1)
+  const flex=w.teams.find(t=>t.job==='smelt'&&t.foundry===undefined)!
+  const existing=addWorker(w,flex.id)
+  w.teams=w.teams.filter(t=>t.foundry===undefined)
+  assert(initializeFoundryTeams(w))
+  assert.equal(w.teams.filter(t=>t.foundry!==undefined).length,2)
+  assert.equal(existing.team,flex.id)
+  assert(!initializeFoundryTeams(w))
+})
+
+test('shown coal cost is identical to the amount reserved and refunded; stone uses no coal',()=>{
+  const w=funded(),common=construct(w,'general'),iron=construct(w,1)
+  for(const f of [common,iron])f.progress=forgeSizes[0].seconds
+  const start=w.stock[3]
+  assert(queueSmelting(w,1,1,1))
+  assert.equal(w.stock[3],start-smeltingCoalCost(1))
+  assert(queueSmelting(w,2,5))
+  assert.equal(w.stock[3],start-smeltingCoalCost(1)-smeltingCoalCost(5))
+  assert(cancelForgeOrder(w,common.queue[0]))
+  assert.equal(w.stock[3],start-smeltingCoalCost(1))
+  w.stock[4]=0
+  assert(queueStone(w,1))
+  assert.equal(w.stock[3],start-smeltingCoalCost(1))
 })

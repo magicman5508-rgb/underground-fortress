@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import {buildHousing,canAffordHousing,housingBuildCost,housingCapacity,ensureForgeSupplyOrganization,ensureSmeltingOrganization,housingFits,housingSurfacePlots,housingTypes,releaseExcessSmeltingWorkers,teamSize} from './organization.ts'
+import {buildHousing,canAffordHousing,housingBuildCost,housingCapacity,ensureForgeSupplyOrganization,ensureSmeltingOrganization,initializeFoundryTeams,housingFits,housingSurfacePlots,housingTypes,releaseExcessSmeltingWorkers,teamSize} from './organization.ts'
 import Phaser from 'phaser'
 import {idleActivity,teamActivity,waitingTeamsFirst} from './team-activity.ts'
 import {fieldBuildText,fieldDigText,miningRateText,rateNumber,teamWalkingText} from './production-rates.ts'
@@ -10,9 +10,9 @@ import {activeDigRates,activeMiningRates,addBoreOrder,cellSize,assignMineOrder,a
 import {optionName,rarities} from './recruit.ts'
 import {acknowledgeTributePopup,altarItems,autoWorkerTools,buildAltar,craft,currentDay,hasRelic,ingotNames,legacyKey,materials,earlyTributeTickets,payTribute,relics,resurrect,setRelic,smelt,snapshot,roundDayLength,showTributePopup,spendable,timeRemaining,tributeReport,tributeWarning,type Legacy,type TributeReport} from './expedition.ts'
 import {soilResource as buildingSoilResource} from './world.ts'
-import {availableForgePlots,buildForge,forgeAt,forgeEntries,forgeKeys,forgeName,type ForgeKey,forgeWorkstations,queueSmelting,cancelForgeOrder,type ForgeOrder,forgeConstructionWork,forgeLevel,forgeProductionTiming,forgeSpeed,forgeUpgrade,forgeLoad,forgeOutputFull,queueStone,soilPerStone,stoneRecipeAvailability,forgeReady,forgeSize,forgeSizes,forgeSupplyCounts,queueLimit,requiresForgeCrew,supplyWorkers} from './facilities.ts'
+import {availableForgePlots,buildForge,forgeAt,forgeEntries,forgeKeys,forgeName,type ForgeKey,forgeWorkstations,smeltingCoalCost,queueSmelting,cancelForgeOrder,type ForgeOrder,forgeConstructionWork,forgeLevel,forgeProductionTiming,forgeSpeed,forgeUpgrade,forgeLoad,forgeOutputFull,queueStone,soilPerStone,stoneRecipeAvailability,forgeReady,forgeSize,forgeSizes,forgeSupplyCounts,queueLimit,requiresForgeCrew,supplyWorkers} from './facilities.ts'
 import {backupKey,readBackup,readGame,writeRound} from './save.ts'
-import {management,pickDetail,pickTitle} from './management.ts'
+import {collectible,management,pickDetail,pickTitle} from './management.ts'
 import './style.css'
 import './toolbar.css'
 import {paintToolbar} from './toolbar-art.ts'
@@ -47,6 +47,7 @@ const startup=readGame(localStorage)
 let world=startup.world??createCampaignWorld()
 ensureSmeltingOrganization(world)
 ensureForgeSupplyOrganization(world)
+initializeFoundryTeams(world)
 const returnedSmelters=releaseExcessSmeltingWorkers(world)
 const smelterOverflow=(n:number)=>'제련소 정원을 넘은 인부 '+n+'명을 미배치로 돌렸어요.'
 let legacy=stored<Legacy>(legacyKey)
@@ -598,7 +599,11 @@ function forge(){
         commit(updateForgeDisplay)
         if(surfaceForge)setText(notice,name+' '+count+'개 예약')
       })
-      action.setAttribute('aria-label',name+' '+label)
+      const fuel=smeltingCoalCost(count),cost=make('small',undefined,'forge-fuel-cost')
+      cost.append(resourceIcon(3),make('span',String(fuel)))
+      action.append(cost)
+      action.setAttribute('aria-label',name+' '+label+' · 석탄 '+fuel+'개')
+      action.title='석탄 '+fuel+'개 사용'
       controls.append(action)
       return action
     }
@@ -607,7 +612,7 @@ function forge(){
     updates.push(()=>{
       setText(oreCount,String(world.stock[i]))
       setText(ingotCount,String(world.ingots[i]))
-      const disabled=(count:number)=>world.over||spendable(world,i)<count||spendable(world,3)<count||(surfaceForge?!!facility&&forgeLoad(facility)+count>queueLimit:warehouseIngotSpace(world,i)<count)
+      const disabled=(count:number)=>world.over||spendable(world,i)<count||spendable(world,3)<smeltingCoalCost(count)||(surfaceForge?!!facility&&forgeLoad(facility)+count>queueLimit:warehouseIngotSpace(world,i)<count)
       if(one)one.disabled=disabled(1)
       if(five)five.disabled=disabled(5)
     })
@@ -695,7 +700,7 @@ function forge(){
   if(crew||supply){
     const staff=make('details',undefined,'forge-staff')
     staff.append(make('summary','인부·운반 현황'))
-    if(crew)staff.append(crew,make('small','대장장이는 생산 가능한 제련소에 우선 배치돼요.'))
+    if(crew)staff.append(crew,make('small','전담팀은 지정한 제련소에서, 자동 배치팀은 남은 자리에서 일해요.'))
     if(supply)staff.append(supply)
     staff.append(button('조직에서 인부 배치',manage.org))
     body.append(staff)
@@ -781,8 +786,9 @@ function forge(){
 }
 const formatTime=(seconds:number)=>Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')
 function legacyCard(entry:Legacy){
-  const card=make('div',undefined,'group')
-  card.append(make('strong',entry.name+' · '+rarities[entry.profile.rarity].name))
+  const card=make('div',undefined,'group legacy-card')
+  const id=Number.isSafeInteger(entry.portraitId)?entry.portraitId!:Array.from(entry.name).reduce((n,c)=>(n*31+c.charCodeAt(0))>>>0,0)
+  card.append(collectible({...entry,id},'','detail'))
   card.append(make('small',entry.profile.perks.map(perk=>optionName(perk.id)+' +'+perk.value+'%').join(' · ')))
   if(entry.profile.traits.length)card.append(make('small',entry.profile.traits.join(' · ')))
   card.append(make('small','재훈련 '+entry.profile.attempts+'회'+(entry.profile.slot===null?'':' · 슬롯 '+(entry.profile.slot+1))))
@@ -1140,7 +1146,7 @@ function workOrders(openId?:number){
   if(openId!==undefined)board.querySelector('[data-order-id="'+openId+'"]')?.scrollIntoView({block:'nearest'})
 }
 
-function gameOver(candidate?:number){
+function gameOver(){
   show('게임오버 · 드래곤 공물 미납')
   const failure=world.tributeFailure
   const report=failure??tributeReport(world)
@@ -1153,21 +1159,52 @@ function gameOver(candidate?:number){
   body.append(tributeDetails(report))
   body.append(make('h3','영구 계승 명부'))
   body.append(legacy?legacyCard(legacy):make('small','등록된 직책자가 없습니다.'))
-  const candidates=make('select')
-  candidates.setAttribute('aria-label','계승 후보')
-  candidates.add(new Option('후보를 선택하세요',''))
-  for(const w of world.officers)candidates.add(new Option(w.name+' · '+rarities[w.profile.rarity].name,String(w.id)))
-  candidates.value=candidate===undefined?'':String(candidate)
-  candidates.onchange=()=>gameOver(candidates.value?Number(candidates.value):undefined)
-  body.append(candidates)
-  const officer=world.officers.find(o=>o.id===candidate)
-  if(officer){
+  const candidates=world.officers.slice().sort((a,b)=>b.profile.rarity-a.profile.rarity||a.id-b.id)
+  const section=make('section',undefined,'legacy-picker')
+  section.setAttribute('aria-label','계승 후보')
+  const gallery=make('div',undefined,'legacy-gallery')
+  const pages=make('div',undefined,'legacy-pages')
+  const detail=make('div',undefined,'legacy-picker-detail')
+  let page=0,selected:number|undefined
+  const pageSize=8
+  const total=Math.ceil(candidates.length/pageSize)
+  function renderSelection(){
+    const officer=candidates.find(o=>o.id===selected)
+    for(const card of gallery.querySelectorAll<HTMLButtonElement>('button'))
+      card.setAttribute('aria-pressed',String(Number(card.dataset.officer)===selected))
+    detail.replaceChildren()
+    if(!officer)return
     const entry=snapshot(officer)
-    body.append(legacyCard(entry),button(legacy?'기존 계승 직책자 교체':'이 직책자를 계승',()=>{
+    const apply=button(legacy?'기존 계승 직책자 교체':'이 직책자를 계승',()=>{
       if(legacy&&!confirm('기존 명부 직책자 '+legacy.name+'의 기록이 영구 소멸합니다. 교체할까요?'))return
       if(!remember(entry)){feedback('계승 명부를 저장할 수 없습니다.');return}
       gameOver();feedback('계승 직책자를 저장했습니다.')
+    })
+    detail.append(legacyCard(entry),apply)
+  }
+  function renderPage(){
+    gallery.replaceChildren(...candidates.slice(page*pageSize,(page+1)*pageSize).map(officer=>{
+      const card=button('',()=>{selected=officer.id;renderSelection();detail.scrollIntoView({block:'nearest'})},'legacy-choice')
+      card.dataset.officer=String(officer.id)
+      card.setAttribute('aria-pressed',String(officer.id===selected))
+      card.append(collectible(officer,'','roster'))
+      return card
     }))
+    previousPage.disabled=page===0
+    nextPage.disabled=page+1>=total
+    pageNumber.textContent=(page+1)+' / '+total
+  }
+  const previousPage=button('이전',()=>{page--;renderPage()})
+  const nextPage=button('다음',()=>{page++;renderPage()})
+  const pageNumber=make('small')
+  pageNumber.setAttribute('aria-live','polite')
+  pages.append(previousPage,pageNumber,nextPage)
+  if(candidates.length){
+    section.append(make('h3','계승 후보'),gallery)
+    if(total>1)section.append(pages)
+    section.append(detail)
+    renderPage()
+    body.append(section)
   }
   body.append(button(legacy?'계승 직책자를 유지하고 새 회차 시작':'새 회차 시작',startNewRound,'primary'))
 }
@@ -1191,6 +1228,7 @@ function loadRound(round:World){
   el('shift-result').hidden=true
   ensureSmeltingOrganization(world)
   ensureForgeSupplyOrganization(world)
+  const updatedFoundryTeams=initializeFoundryTeams(world)
   const released=releaseExcessSmeltingWorkers(world)
   clearOreDiscovery()
   manage.reset()
@@ -1204,7 +1242,7 @@ function loadRound(round:World){
   hud()
   if(world.over)gameOver()
   else panel.close()
-  if(released)persist()
+  if(released||updatedFoundryTeams)persist()
   return released
 }
 

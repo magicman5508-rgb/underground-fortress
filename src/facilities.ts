@@ -1,7 +1,7 @@
 import {materials,nextTribute,rollPickaxe,spendable,tributeReserve,type Pickaxe} from './expedition.ts'
 import {warehouseCapacity,warehouseIngotSpace} from './warehouse.ts'
-import {efficiency,housingTypes,teamJob} from './organization.ts'
-import {cellCenter,cellSize,columns,depot,idAt,origin,soilResource,surface,terrainFor,tributeAltarAnchor,xAt,yAt,type Worker,type World} from './world.ts'
+import {efficiency,ensureFoundryTeam,housingTypes,teamJob} from './organization.ts'
+import {cellCenter,cellSize,columns,depot,idAt,origin,soilResource,surface,terrainFor,tributeAltarAnchor,xAt,yAt,type Team,type Worker,type World} from './world.ts'
 
 export const forgeSizes=[
   {name:'소형 제련소',width:2,height:1,crew:1,cost:{soil:8,stone:2},seconds:25},
@@ -25,48 +25,65 @@ export const oreForgeKeys=[0,1,2] as const
 export type OreForgeKey=typeof oreForgeKeys[number]
 export type ForgeKey='general'|OreForgeKey
 export const forgeKeys=['general',1,2,0] as const satisfies readonly ForgeKey[]
+export const teamFoundry=(team:Pick<Team,'foundry'>|undefined)=>team&&forgeKeys.some(key=>key===team.foundry)?team.foundry:undefined
 export const forgeName=(key:ForgeKey)=>key==='general'?'공용 제련소':['금 제련소','철 제련소','구리 제련소'][key]
 export const forgeAt=(world:Pick<World,'forge'|'oreForges'>,key:ForgeKey='general')=>key==='general'?world.forge:world.oreForges?.[key]
 export const forgeEntries=(world:Pick<World,'forge'|'oreForges'>)=>forgeKeys.flatMap(key=>{
   const forge=forgeAt(world,key)
   return forge?[{key,forge}]:[]
 })
-export const forgeCrewCapacity=(world:Pick<World,'forge'|'oreForges'>)=>forgeEntries(world).reduce((n,{forge})=>n+forgeSize(forge).crew,0)
+export const forgeCrewCapacity=(world:Pick<World,'forge'|'oreForges'>)=>forgeEntries(world).reduce((n,{forge})=>n+forgeCrewSlots(forge),0)
 
 export function requiresForgeCrew(world:World){
   return Boolean(world.staffedSmelting||world.specializedRoles||world.parts.some(part=>part.role==='smelt'))
 }
 
-export function smeltingWorkers(world:World){
-  const teamIds=new Set(world.teams.filter(team=>teamJob(world,team)==='smelt').map(team=>team.id))
-  return world.workers.filter(worker=>worker.team!==null&&teamIds.has(worker.team))
+function smeltingTeams(world:World){
+  return new Map(world.teams.filter(team=>teamJob(world,team)==='smelt').map(team=>[team.id,team]))
+}
+
+export function smeltingWorkers(world:World,foundry?:ForgeKey,exceptTeam?:number){
+  const teams=smeltingTeams(world)
+  return world.workers.filter(({team})=>team!==null&&team!==exceptTeam&&teams.has(team)
+    &&(foundry===undefined||teamFoundry(teams.get(team))===foundry))
 }
 
 type ForgeStation={at:number;worker:Worker|undefined}
 export function allocateForgeWorkstations(world:World,terrain=terrainFor(world)){
   const result=new Map<Forge,ForgeStation[]>()
   if(!requiresForgeCrew(world))return result
-  const ready=forgeEntries(world).map(({forge})=>forge).filter(forgeReady)
+  const ready=forgeEntries(world).filter(({forge})=>forgeReady(forge))
   if(!ready.length)return result
-  const workers=smeltingWorkers(world).filter(worker=>worker.load===null&&!worker.forgeCargo)
-  const ranks=new Map(ready.map(forge=>[forge,forge.queue[0]?
-    (forgeOrderReady(forge.queue[0])&&!forgeOutputFull(world,forge.queue[0])?2:1):0]))
-  ready.sort((a,b)=>ranks.get(b)!-ranks.get(a)!)
-  const stations=ready.map(forge=>{
-    const type=forgeSize(forge),center=cellCenter(forge.anchor)
-    const positions:Array<ForgeStation>=Array.from({length:type.crew},(_,index)=>({
-      at:terrain.id({x:center.x-cellSize/2+(index+.5)*type.width*cellSize/type.crew,y:center.y}),worker:undefined,
+  const teams=smeltingTeams(world)
+  const shared:Worker[]=[]
+  const dedicated=new Map<ForgeKey,Worker[]>()
+  for(const worker of world.workers){
+    const team=worker.team===null?undefined:teams.get(worker.team)
+    if(!team||worker.load||worker.forgeCargo)continue
+    const key=teamFoundry(team)
+    if(key===undefined){shared.push(worker);continue}
+    const group=dedicated.get(key)
+    if(group)group.push(worker)
+    else dedicated.set(key,[worker])
+  }
+  const stations=ready.map(({key,forge})=>{
+    const type=forgeSize(forge),center=cellCenter(forge.anchor),assigned=dedicated.get(key)??[]
+    const count=Math.min(forgeCrewSlots(forge),Math.max(4,assigned.length+shared.length))
+    const positions:Array<ForgeStation>=Array.from({length:count},(_,index)=>({
+      at:terrain.id({x:center.x-cellSize/2+(index+.5)*type.width*cellSize/count,y:center.y}),worker:assigned[index],
     }))
     result.set(forge,positions)
-    return {positions,rank:ranks.get(forge)!}
+    const rank=forge.queue[0]?(forgeOrderReady(forge.queue[0])&&!forgeOutputFull(world,forge.queue[0])?2:1):0
+    return {positions,rank}
   })
-  let assigned=0
-  // Give producing facilities one worker each before filling their remaining
-  // stations. Idle facilities get only the crew that is truly left over.
-  for(const rank of [2,1,0])for(let seat=0;seat<4&&assigned<workers.length;seat++){
+  let picked=0
+  // Site-specific crews keep their seats. Flex crews fill uncovered stations,
+  // with ready production prioritized and the first seats filled in parallel.
+  const maxSeats=Math.max(...stations.map(({positions})=>positions.length))
+  for(const rank of [2,1,0])for(let seat=0;seat<maxSeats&&picked<shared.length;seat++){
     for(const {positions,rank:priority} of stations){
-      if(priority!==rank||!positions[seat]||assigned>=workers.length)continue
-      positions[seat].worker=workers[assigned++]
+      if(priority!==rank||!positions[seat]||positions[seat].worker||picked>=shared.length)continue
+      positions[seat].worker=shared[picked++]
     }
   }
   return result
@@ -152,6 +169,7 @@ export function surfaceFits(world:World,anchor:number,width:number){
 }
 
 export const forgeLevel=(forge:Forge)=>Math.max((forge.kind??0)+1,Number.isSafeInteger(forge.level)?forge.level!:1)
+export const forgeCrewSlots=(forge:Forge)=>forgeSize(forge).crew+Math.max(0,forgeLevel(forge)-3)
 export const forgeSpeed=(forge:Forge)=>1+Math.max(0,forgeLevel(forge)-3)*.15
 export const forgeBuildPace=(world:World)=>world.specializedRoles?0.5:1
 const forgeProductionPace=(world:World)=>world.specializedRoles?0.5:1
@@ -227,6 +245,7 @@ export function buildForge(world:World,anchor:number,kind=0,key:ForgeKey='genera
   const forge:Forge={...(kind?{kind}:{}),anchor,progress:0,queue:[],work:0}
   if(key==='general')world.forge=forge
   else (world.oreForges??={})[key]=forge
+  ensureFoundryTeam(world,key)
   return true
 }
 
@@ -258,12 +277,14 @@ export function forgeConstructionWork(forge:Forge){
   return {progress:forge.progress-baseline,seconds:forgeConstructionTarget(forge)-baseline}
 }
 
+export const smeltingCoalCost=(count:number)=>count
+
 export function queueSmelting(world:World,type:number,count:number,key:ForgeKey='general'){
   const forge=forgeAt(world,key)
   if(world.over||(key!=='general'&&key!==type)||!forge||!forgeReady(forge)||!Number.isInteger(type)||type<0||type>2||!Number.isSafeInteger(count)||count<1
-    ||spendable(world,type)<count||spendable(world,3)<count||forgeLoad(forge)+count>queueLimit)return false
+    ||spendable(world,type)<count||spendable(world,3)<smeltingCoalCost(count)||forgeLoad(forge)+count>queueLimit)return false
   world.stock[type]-=count
-  world.stock[3]-=count
+  world.stock[3]-=smeltingCoalCost(count)
   enqueueForgeOrder(world,forge,type,count)
   return true
 }
@@ -300,7 +321,7 @@ export function cancelForgeOrder(world:World,order:ForgeOrder){
   }else if(order.type===stoneRecipeType)world.stock[soilResource]+=soilPerStone*order.count
   else {
     world.stock[order.type]+=order.count
-    world.stock[3]+=order.count
+    world.stock[3]+=smeltingCoalCost(order.count)
   }
   if(order.id!==undefined)for(const worker of world.workers){
     if(worker.forgeCargo?.order===order.id)delete worker.forgeCargo
