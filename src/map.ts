@@ -1,5 +1,5 @@
 import {stockFraction,undergroundWarehouseReady,undergroundWarehouseSeconds,visibleWarehouseFloors,warehouseBaseHeight,warehouseCapacity,warehouseCombinedCapacity,warehouseFillColors,warehouseFloorHeight,warehouseHeight,warehouseIngotCapacity,warehouseIngotColors,warehouseLevel,warehouseRoofHeight,warehouseStored,warehouseTargetRatio} from './warehouse.ts'
-import {altarSite,forgeConstructionWork,forgeLot,forgeLotWidth,forgeMapActivity,forgeReady,forgeSize,stoneRecipeType} from './facilities.ts'
+import {altarSite,forgeAt,forgeEntries,forgeKeys,forgeName,type ForgeKey,forgeConstructionWork,forgeLot,forgeLotWidth,forgeMapActivity,forgeReady,forgeSize,stoneRecipeType} from './facilities.ts'
 import paintedStrata from './art/first-shift-strata.webp?url'
 import paintedHorizon from './art/first-shift-horizon.webp?url'
 import mineGate from './art/mine-gate.svg?url&no-inline'
@@ -69,12 +69,12 @@ export class MineMap extends Phaser.Scene {
   private dragonOffering!:Phaser.GameObjects.Graphics
   private altarArt?:Phaser.GameObjects.Image
   private altarHud?:{container:Phaser.GameObjects.Container;ink:Phaser.GameObjects.Graphics;labels:Phaser.GameObjects.Text[];key:string;width:number}
-  private forgeBadge?:{container:Phaser.GameObjects.Container;icon:Phaser.GameObjects.Graphics;text:Phaser.GameObjects.Text;key:string}
+  private forgeBadges=new Map<ForgeKey,{container:Phaser.GameObjects.Container;icon:Phaser.GameObjects.Graphics;text:Phaser.GameObjects.Text;key:string}>()
   private terrainKey=''
   private depositKey=''
   private lastWorld?:World
   private buildingPreview?:{plots:ReadonlySet<number>;selected?:number;width:number;height:number;isForge:boolean;underground:boolean}
-  constructor(private world:()=>World,private changed:()=>void,private selectDeposit:(id:number|null)=>void,private inspectHousing:(anchor:number)=>void,private inspectForge:()=>void=()=>{},private chooseBuildingPlot:(anchor:number)=>void=()=>{},private inspectWarehouse:()=>void=()=>{},private paused:()=>boolean=()=>false,private inspectTribute:()=>void=()=>{},private selectExcavation:(id:number|undefined)=>void=()=>{}){super('mine')}
+  constructor(private world:()=>World,private changed:()=>void,private selectDeposit:(id:number|null)=>void,private inspectHousing:(anchor:number)=>void,private inspectForge:(key:ForgeKey)=>void=()=>{},private chooseBuildingPlot:(anchor:number)=>void=()=>{},private inspectWarehouse:()=>void=()=>{},private paused:()=>boolean=()=>false,private inspectTribute:()=>void=()=>{},private selectExcavation:(id:number|undefined)=>void=()=>{}){super('mine')}
   preload(){
     this.load.image('first-shift-horizon',paintedHorizon)
     this.load.image('first-shift-strata',paintedStrata)
@@ -99,7 +99,7 @@ export class MineMap extends Phaser.Scene {
     this.actorLayer=this.add.container()
     this.workerActors=[]
     this.constructionLabels=[]
-    this.forgeBadge=undefined
+    this.forgeBadges.clear()
     this.altarHud=undefined
     this.warehouseFloorBadge=undefined
     this.sparks=this.add.graphics()
@@ -182,10 +182,9 @@ export class MineMap extends Phaser.Scene {
         if(this.mode==='pan'&&world.undergroundWarehouses?.some(site=>site.anchor===soilAt(point))){
           this.inspectWarehouse();this.tapStart=null;this.fingers.delete(p.id);return
         }
-        const forge=world.forge
-        if(this.mode==='pan'&&forge&&this.hitsSurface(point,forge.anchor,forgeSize(forge).width,forgeSize(forge).height)){
-          this.inspectForge();this.tapStart=null;this.fingers.delete(p.id);return
-        }
+        const foundry=this.mode==='pan'?forgeEntries(world).find(({forge})=>
+          this.hitsSurface(point,forge.anchor,forgeSize(forge).width,forgeSize(forge).height)):undefined
+        if(foundry){this.inspectForge(foundry.key);this.tapStart=null;this.fingers.delete(p.id);return}
         const housing=world.housing.slice().reverse().find(h=>{
           const type=housingTypes[h.kind]
           return h.surface?this.hitsSurface(point,h.anchor,type.width,type.height,h.level):housingCells(h.anchor,h.kind).includes(soilAt(point))
@@ -468,7 +467,7 @@ export class MineMap extends Phaser.Scene {
     const x=xAt(anchor)*size,base=ground-level*size
     return point.x>=x&&point.x<x+width*size&&point.y>=base-height*size-10&&point.y<=base
   }
-  private drawSurfaceBuilding(g:Phaser.GameObjects.Graphics,anchor:number,width:number,height:number,ready:boolean,forge=false,level=0,roof=true,preview=false){
+  private drawSurfaceBuilding(g:Phaser.GameObjects.Graphics,anchor:number,width:number,height:number,ready:boolean,forge=false,level=0,roof=true,preview=false,tint=0xffffff){
     const x=xAt(anchor)*size+3,base=ground-level*size,y=base-height*size,w=width*size-6
     if(!ready){
       g.lineStyle(2,0xd8ac70,.9).strokeRoundedRect(x,y+4,w,height*size-5,4)
@@ -485,7 +484,7 @@ export class MineMap extends Phaser.Scene {
       this.facilityArt.set(key,sprite)
     }
     if(sprite.texture.key!==art)sprite.setTexture(art)
-    sprite.setPosition(x+w/2,base).setDisplaySize(w+4,height*size+(forge?10:roof?7:0)).setAlpha(preview?.72:1)
+    sprite.setPosition(x+w/2,base).setDisplaySize(w+4,height*size+(forge?10:roof?7:0)).setAlpha(preview?.72:1).setTint(tint)
     if(forge){
       const crew=width===2?1:width===3?2:4
       for(let n=0;n<crew;n++){
@@ -497,23 +496,41 @@ export class MineMap extends Phaser.Scene {
     }
   }
   private drawForgeBadge(world:World){
-    const state=forgeMapActivity(world,this.paused()),forge=world.forge
-    if(!state||!forge){this.forgeBadge?.container.setVisible(false);return}
-    if(!this.forgeBadge){
+    for(const key of forgeKeys)this.drawOneForgeBadge(world,key)
+  }
+  private drawOneForgeBadge(world:World,foundry:ForgeKey){
+    const forge=forgeAt(world,foundry)
+    let badge=this.forgeBadges.get(foundry)
+    if(!forge||!forgeReady(forge)){badge?.container.setVisible(false);return}
+    const state=forgeMapActivity(world,this.paused(),forge)
+    if(!state&&foundry==='general'){badge?.container.setVisible(false);return}
+    if(!badge){
       const icon=this.add.graphics()
       const text=this.add.text(0,0,'',{fontFamily:'system-ui, sans-serif',fontSize:'12px',fontStyle:'bold',color:'#f9f1e4'}).setOrigin(0,.5)
-      this.forgeBadge={container:this.add.container(0,0,[icon,text]).setDepth(2),icon,text,key:''}
+      badge={container:this.add.container(0,0,[icon,text]).setDepth(2),icon,text,key:''}
+      this.forgeBadges.set(foundry,badge)
     }
-    const {container,icon,text}=this.forgeBadge,shape=forgeSize(forge)
+    const {container,icon,text}=badge,shape=forgeSize(forge)
     container.setPosition((xAt(forge.anchor)+shape.width/2)*size,ground-shape.height*size-9)
       .setScale(Math.max(.8,1/this.cameras.main.zoom)).setVisible(true)
+    if(!state){
+      if(badge.key!=='named'){
+        badge.key='named'
+        text.setText(forgeName(foundry))
+        const w=text.width+18
+        text.setPosition(-text.width/2,-12)
+        icon.clear().fillStyle(0x242533,.94).fillRoundedRect(-w/2,-22,w,20,4)
+          .lineStyle(1,typeof foundry==='number'?oreColors[foundry]:0xe4b47a,.8).strokeRoundedRect(-w/2,-22,w,20,4)
+      }
+      return
+    }
     const short={working:state.percent+'%',materials:'자재 대기',crew:'인부 대기',storage:'보관 가득',paused:'일시정지'}[state.state]
     const pick=state.material!==undefined
     const stone=!pick&&state.type===stoneRecipeType
     const caption=(pick?materials[state.material!].name+' 곡괭이':stone?'석재':ingotNames[state.type]??'주괴')+' '+short
     const key=state.type+':'+(state.material??'')+':'+state.state+':'+state.percent
-    if(this.forgeBadge.key===key)return
-    this.forgeBadge.key=key
+    if(badge.key===key)return
+    badge.key=key
     text.setText(caption)
     const color=pick?[0xc2bfb2,0xc6d2e6,0xe69368,0xf6c96f,0x80f2d0][state.material!]:stone?warehouseFillColors[stoneRecipeType]:warehouseIngotColors[state.type]??warehouseIngotColors[1]
     const width=Math.ceil(text.width)+31,left=-width/2
@@ -639,13 +656,13 @@ export class MineMap extends Phaser.Scene {
         g.lineStyle(1,0xf2bd84,.8).lineBetween(x+3,ground-3,x+size-3,ground-3)
       }
     }
-    if(world.forge){
-      const type=forgeSize(world.forge)
-      const ready=forgeReady(world.forge)
-      this.drawSurfaceBuilding(g,world.forge.anchor,type.width,type.height,ready,true)
+    for(const {key,forge} of forgeEntries(world)){
+      const type=forgeSize(forge),ready=forgeReady(forge)
+      const tint=key==='general'?0xffffff:[0xffde9d,0xc1dbff,0xffbea2][key]
+      this.drawSurfaceBuilding(g,forge.anchor,type.width,type.height,ready,true,0,true,false,tint)
       if(!ready){
-        const work=forgeConstructionWork(world.forge)
-        showProgress(world.forge.anchor,type.width,ground-type.height*size,work.progress,work.seconds)
+        const work=forgeConstructionWork(forge)
+        showProgress(forge.anchor,type.width,ground-type.height*size,work.progress,work.seconds)
       }
     }
     const completedLodgings=world.housing.filter(h=>h.surface&&housingReady(h))

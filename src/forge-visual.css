@@ -31,3 +31,17 @@
 /* Stone processing shares the same inventory row as ore and ingot recipes. */
 .forge-stock-grid.has-stone{grid-template-columns:repeat(4,minmax(0,1fr))}
 @media(max-width:430px){.forge-stock-grid.has-stone{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.forge-foundry-tabs{
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;
+  border:0;padding:0;background:transparent;z-index:auto;
+}
+.forge-foundry-tabs button{
+  display:flex;align-items:center;justify-content:center;gap:4px;flex-wrap:wrap;
+  min-height:40px;padding:4px;white-space:normal;font-size:12px;
+}
+.forge-foundry-tabs small{font-size:10px;color:#e1c8ac}
+.forge-foundry-tabs svg{width:13px;height:13px}
+.forge-foundry-tabs button[aria-pressed=true]{background:#304640;border-color:#9ce1cf}
+.forge-stock-grid.forge-stock-specialty{grid-template-columns:minmax(115px,1fr)}
+.forge-stock-specialty .forge-stock-actions{justify-content:center}

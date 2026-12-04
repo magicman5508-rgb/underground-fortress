@@ -1,15 +1,15 @@
 import {spendable} from './expedition.ts'
-import {forgeLevel,forgeReady,forgeSize,forgeSpeed,forgeUpgrade,upgradeForge} from './facilities.ts'
+import {forgeAt,forgeName,type ForgeKey,forgeLevel,forgeReady,forgeSize,forgeSpeed,forgeUpgrade,upgradeForge} from './facilities.ts'
 import {warehouseCombinedCapacity,warehouseLevel,warehouseUpgradeCost,upgradeWarehouse} from './warehouse.ts'
 import {soilResource,type World} from './world.ts'
 
 export type UpgradeKind='forge'|'warehouse'
 export type UpgradeQuote={
-  kind:UpgradeKind;key:string;label:string;effect:string;note?:string;soil:number;stone:number;
+  kind:UpgradeKind;key:string;foundry?:ForgeKey;label:string;effect:string;note?:string;soil:number;stone:number;
   soilShort:number;stoneShort:number
 }
 
-export function upgradeQuote(world:World,kind:UpgradeKind):UpgradeQuote|undefined{
+export function upgradeQuote(world:World,kind:UpgradeKind,foundry:ForgeKey='general'):UpgradeQuote|undefined{
   if(world.over)return
   const price=(cost:{soil:number;stone:number})=>({...cost,
     soilShort:Math.max(0,cost.soil-spendable(world,soilResource)),stoneShort:Math.max(0,cost.stone-world.stock[4]),
@@ -22,21 +22,21 @@ export function upgradeQuote(world:World,kind:UpgradeKind):UpgradeQuote|undefine
     return {kind,key:[next,cost.soil,cost.stone].join('/'),label:'창고 '+level+'층 → '+next+'층',
       effect:'총 저장 한도 '+before+'개 → '+after+'개',...price(cost)}
   }
-  const forge=world.forge,plan=forgeUpgrade(world)
+  const forge=forgeAt(world,foundry),plan=forgeUpgrade(world,foundry)
   if(!forge||!forgeReady(forge)||!plan||plan.anchor===undefined)return
   const before=forgeSpeed(forge),after=forgeSpeed({...forge,kind:plan.kind,level:plan.level})
   const effect=plan.level<=3?'최대 작업 인원 '+forgeSize(forge).crew+'명 → '+plan.next.crew+'명':
     '제작 속도 '+before.toFixed(2)+'배 → '+after.toFixed(2)+'배'
-  return {kind,key:[plan.level,forge.anchor,plan.anchor,plan.cost.soil,plan.cost.stone].join('/'),
-    label:'제련소 Lv.'+forgeLevel(forge)+' → Lv.'+plan.level,effect,
+  return {kind,foundry,key:[foundry,plan.level,forge.anchor,plan.anchor,plan.cost.soil,plan.cost.stone].join('/'),
+    label:(foundry==='general'?'제련소':forgeName(foundry))+' Lv.'+forgeLevel(forge)+' → Lv.'+plan.level,effect,
     note:(plan.relocates?'제련소를 전용 부지로 옮겨요. ':'')+'제작 대기열과 진행률은 그대로예요.',
     ...price(plan.cost)}
 }
 
 export function applyConfirmedUpgrade(world:World,quote:UpgradeQuote){
-  const fresh=upgradeQuote(world,quote.kind)
+  const fresh=upgradeQuote(world,quote.kind,quote.foundry)
   if(!fresh||fresh.key!==quote.key||fresh.soilShort||fresh.stoneShort)return false
-  return quote.kind==='forge'?upgradeForge(world):upgradeWarehouse(world)
+  return quote.kind==='forge'?upgradeForge(world,quote.foundry):upgradeWarehouse(world)
 }
 
 export function upgradeConfirmation(world:()=>World,resourceIcon:(id:number)=>SVGSVGElement){
@@ -81,7 +81,7 @@ export function upgradeConfirmation(world:()=>World,resourceIcon:(id:number)=>SV
   const set=(element:HTMLElement,text:string)=>{if(element.textContent!==text)element.textContent=text}
   const refresh=()=>{
     if(!dialog.open||!pending)return
-    const state=world(),expected=pending.quote,fresh=state===pending.world?upgradeQuote(state,expected.kind):undefined
+    const state=world(),expected=pending.quote,fresh=state===pending.world?upgradeQuote(state,expected.kind,expected.foundry):undefined
     const stale=!fresh||fresh.key!==expected.key
     soil.item.classList.toggle('is-short',!!fresh?.soilShort)
     stone.item.classList.toggle('is-short',!!fresh?.stoneShort)
@@ -98,9 +98,9 @@ export function upgradeConfirmation(world:()=>World,resourceIcon:(id:number)=>SV
     close()
     selected.done()
   }
-  return {close,refresh,open(kind:UpgradeKind,done:()=>void){
+  return {close,refresh,open(kind:UpgradeKind,done:()=>void,foundry:ForgeKey='general'){
     if(dialog.open)return
-    const state=world(),quote=upgradeQuote(state,kind)
+    const state=world(),quote=upgradeQuote(state,kind,foundry)
     if(!quote)return
     pending={quote,world:state,done}
     set(facility,quote.label);set(effect,quote.effect);set(note,quote.note??'')
