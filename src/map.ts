@@ -170,6 +170,10 @@ export class MineMap extends Phaser.Scene {
           this.fingers.delete(p.id)
           return
         }
+        // A floating altar badge may overlap a nearby facility. Prefer the building itself.
+        const foundry=this.mode==='pan'?forgeEntries(world).find(({forge})=>
+          this.hitsSurface(point,forge.anchor,forgeSize(forge).width,forgeSize(forge).height)):undefined
+        if(foundry){this.inspectForge(foundry.key);this.tapStart=null;this.fingers.delete(p.id);return}
         if(this.mode==='pan'&&world.specializedRoles&&this.hitsTribute(world,point)){
           this.inspectTribute();this.tapStart=null;this.fingers.delete(p.id);return
         }
@@ -182,9 +186,6 @@ export class MineMap extends Phaser.Scene {
         if(this.mode==='pan'&&world.undergroundWarehouses?.some(site=>site.anchor===soilAt(point))){
           this.inspectWarehouse();this.tapStart=null;this.fingers.delete(p.id);return
         }
-        const foundry=this.mode==='pan'?forgeEntries(world).find(({forge})=>
-          this.hitsSurface(point,forge.anchor,forgeSize(forge).width,forgeSize(forge).height)):undefined
-        if(foundry){this.inspectForge(foundry.key);this.tapStart=null;this.fingers.delete(p.id);return}
         const housing=world.housing.slice().reverse().find(h=>{
           const type=housingTypes[h.kind]
           return h.surface?this.hitsSurface(point,h.anchor,type.width,type.height,h.level):housingCells(h.anchor,h.kind).includes(soilAt(point))
