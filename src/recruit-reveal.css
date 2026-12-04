@@ -27,15 +27,13 @@
 .vault-round{font-size:11px;white-space:nowrap;color:#f6d6a9;border:1px solid #a98363;background:#191824;border-radius:4px;padding:3px 7px}
 .reveal-vault{
   isolation:isolate;height:clamp(142px,48dvh,292px);position:relative;overflow:hidden;
-  background:linear-gradient(90deg,#0b0e17a0,transparent 30%,transparent 70%,#0b0e17a0),url('./art/recruit-vault.svg') center/cover;
+  background:linear-gradient(90deg,#0b0e17a0,transparent 30%,transparent 70%,#0b0e17a0),#131019;
 }
 .reveal-vault::before{
   content:"";position:absolute;inset:0;pointer-events:none;z-index:0;
   background:radial-gradient(ellipse at 50% 63%,transparent 40%,#080914b5 100%);
 }
 .reveal-vault[hidden],.reveal-results[hidden],.vault-quick[hidden]{display:none}
-.vault-reliquary{position:absolute;z-index:3;inset:auto 0 0;display:grid;justify-items:center;pointer-events:none}
-.vault-chest{width:clamp(178px,36dvh + 60px,353px);height:auto;overflow:visible;filter:drop-shadow(0 10px 14px #050608c2)}
 .vault-aura{
   position:absolute;z-index:0;inset:2% 5% -18%;
   background:radial-gradient(ellipse at 50% 66%,color-mix(in srgb,var(--vault-ion) 52%,transparent),transparent 58%);
@@ -51,9 +49,6 @@
   background:radial-gradient(ellipse at 50% 88%,var(--vault-soft),transparent 66%),
     repeating-conic-gradient(from 260deg at 50% 99%,transparent 0deg 7deg,color-mix(in srgb,var(--vault-ion) 27%,transparent) 12deg,transparent 19deg);
 }
-.vault-lid-svg,.vault-seal{transform-box:fill-box;transform-origin:center}
-.vault-cavity{opacity:0}
-.vault-gem{opacity:.44}
 .vault-sparks{position:absolute;z-index:4;left:50%;top:63%;pointer-events:none}
 .vault-sparks i{
   display:block;position:absolute;width:var(--spark-size);aspect-ratio:1;border-radius:1px;
@@ -79,16 +74,10 @@
 .vault-feature-tier,.vault-feature-name{text-align:center;color:var(--vault-soft);font-size:clamp(10px,1.65dvh,16px);line-height:1.25;white-space:nowrap}
 .vault-feature-name{color:#fff5dc}
 
-.recruit-reveal:not([data-phase=results]) .vault-chest{animation:vault-arrival 1.1s cubic-bezier(.19,.62,.21,1) both}
 [data-phase=awaken] .vault-aura{animation:vault-charge 1.8s ease-in both}
-[data-phase=awaken] .vault-reliquary{animation:vault-tremor 1.8s ease-in-out both}
-[data-phase=awaken] .vault-gem{animation:vault-rune 1.7s ease-in-out both}
 [data-phase=awaken] .vault-rings i{animation:vault-ring-in 1.8s ease-out both}
 [data-phase=awaken] .vault-rings i:nth-child(2){animation-delay:140ms}
 [data-phase=awaken] .vault-rings i:nth-child(3){animation-delay:290ms}
-[data-phase=open] .vault-lid-svg,[data-phase=portrait] .vault-lid-svg{animation:vault-unseal .85s cubic-bezier(.18,.62,.19,1) both}
-[data-phase=open] .vault-seal,[data-phase=portrait] .vault-seal{animation:vault-break .72s ease-out both}
-[data-phase=open] .vault-cavity,[data-phase=portrait] .vault-cavity{opacity:1}
 [data-phase=open] .vault-aura,[data-phase=portrait] .vault-aura{opacity:.78;transform:scale(1.15);transition:opacity .35s}
 [data-phase=open] .vault-beam,[data-phase=portrait] .vault-beam{animation:vault-light 1.9s ease-out both}
 [data-phase=open] .vault-sparks i,[data-phase=portrait] .vault-sparks i{animation:vault-spark 1.45s var(--spark-delay) ease-out both}
@@ -126,15 +115,10 @@
 .reveal-repeat .recruit-payment{gap:4px}
 .reveal-repeat .recruit-payment button{padding-block:3px}
 .reveal-repeat .officer-draw-summary{min-height:17px}
-@keyframes vault-arrival{0%{opacity:0;transform:translateY(31px) scale(.82)}75%{opacity:1;transform:translateY(-3px) scale(1.01)}100%{transform:none}}
 @keyframes vault-charge{from{opacity:.13;transform:scale(.67)}to{opacity:.78;transform:scale(1.2)}}
-@keyframes vault-tremor{0%,46%{transform:none}61%{transform:translateY(-4px) rotate(-1deg)}72%{transform:translateY(-3px) rotate(1deg)}81%{transform:translateY(-6px) rotate(-1deg)}94%{transform:translateY(-8px)}100%{transform:none}}
-@keyframes vault-rune{0%{opacity:.44}53%{opacity:.71}100%{opacity:1;filter:drop-shadow(0 0 8px var(--vault-ion))}}
 @keyframes vault-ring-in{0%{opacity:0;transform:scale(.66) rotate(-5deg)}100%{opacity:.48;transform:scale(1) rotate(12deg)}}
 @keyframes vault-ring-out{0%{opacity:.64;transform:scale(.91)}100%{opacity:0;transform:scale(1.27) rotate(20deg)}}
 @keyframes vault-light{0%{opacity:0;transform:scaleX(.32)}24%{opacity:.87;transform:scaleX(1)}100%{opacity:.32;transform:scaleX(.86)}}
-@keyframes vault-unseal{0%{transform:none}100%{transform:translateY(-37px) rotate(-7deg) scaleY(.55);opacity:.78}}
-@keyframes vault-break{0%{transform:none;opacity:1}100%{transform:translateY(20px) rotate(38deg) scale(.4);opacity:0}}
 @keyframes vault-spark{0%{opacity:0;transform:scale(.4)}15%{opacity:1}100%{opacity:0;transform:translate(var(--x),var(--y)) rotate(95deg) scale(.82)}}
 @keyframes vault-rise{0%{opacity:0;transform:translate(-50%,9%) scale(.52)}32%{opacity:1}100%{opacity:1;transform:translate(-50%,-50%) scale(1)}}
 @keyframes vault-flip{to{transform:rotateY(180deg)}}
@@ -150,3 +134,62 @@
   .reveal-repeat{grid-column:2;grid-row:2/4;width:100%;max-width:none}
   .reveal-repeat .recruit-art-costs{gap:2px}
 }
+
+/* Cinematic view is edge-to-edge within the mobile safe area. Results revert
+   to the ordinary dialog; the current game's saved clock remains independent. */
+#panel[data-recruiting=true]{
+  inset:0;width:100%;height:100%;max-width:none;max-height:none;
+  margin:0;padding:0;border:0;border-radius:0;overflow:hidden;background:#09090d;
+}
+#panel[data-recruiting=true] .panel-head{
+  position:absolute;z-index:5;top:max(8px,env(safe-area-inset-top));
+  right:max(9px,env(safe-area-inset-right));padding:0;border:0;background:none;box-shadow:none;
+}
+#panel[data-recruiting=true] .panel-head h2,#panel[data-recruiting=true]>.update-notice{display:none}
+#panel[data-recruiting=true] .panel-head button{font-size:18px;background:#10131bc9;color:#f2dfb0;border:1px solid #a58b66;min-width:42px;min-height:42px}
+#panel[data-recruiting=true] #panel-body{display:block;padding:0;height:100%}
+#panel[data-recruiting=true] .recruit-reveal{width:100%;max-width:none;height:100%;margin:0;border:0;border-radius:0;background:#0b0b10}
+#panel[data-recruiting=true] .vault-reveal-header{
+  position:absolute;z-index:6;top:max(10px,env(safe-area-inset-top));left:max(15px,env(safe-area-inset-left));
+  right:max(61px,calc(env(safe-area-inset-right) + 60px));min-height:0;padding:4px 0;
+  background:none;box-shadow:none;border:0;justify-content:space-between;
+}
+#panel[data-recruiting=true] .reveal-status{
+  font-size:clamp(15px,2.4vw,25px);color:#fae8ba;text-shadow:0 2px 8px #09070b;font-weight:760;
+}
+#panel[data-recruiting=true] .reveal-vault{height:100%;background:#0d0b0e}
+#panel[data-recruiting=true] .reveal-vault::before{z-index:2;background:linear-gradient(#060609af,transparent 25% 72%,#08070cdd)}
+.vault-film,.vault-film-plate,.vault-film-player{position:absolute;inset:0;width:100%;height:100%}
+.vault-film{z-index:-1;overflow:hidden}
+.vault-film-plate,.vault-film-player{display:block;object-fit:cover;object-position:center}
+.vault-film-plate{opacity:0;transition:opacity .38s;transform:scale(1.025)}
+.vault-film-plate-0,.recruit-reveal[data-phase=awaken] .vault-film-plate-1,
+.recruit-reveal:is([data-phase=open],[data-phase=portrait]) .vault-film-plate-2{opacity:1}
+.vault-clock-started .vault-film-plate{animation:vault-lens 6.4s ease-out both}
+.vault-film-player{opacity:0;transition:opacity .36s ease-out}
+.recruit-reveal[data-film=playing]:not([data-phase=portrait]) .vault-film-player{opacity:1}
+#panel[data-recruiting=true] :is(.vault-aura,.vault-beam){opacity:0}
+#panel[data-recruiting=true] .vault-feature{
+  top:49%;width:clamp(130px,43dvh,292px);aspect-ratio:4/5;
+}
+#panel[data-recruiting=true] :is(.vault-feature-face,.vault-feature-back){
+  border:1px solid #f1cc91;border-radius:7px;box-shadow:0 0 0 3px #110e12,0 0 0 4px var(--vault-ion),0 6px 24px #090610e8,0 0 36px color-mix(in srgb,var(--vault-ion) 65%,transparent);
+}
+#panel[data-recruiting=true] .vault-feature-face{padding:5px;grid-template-rows:auto minmax(0,1fr) auto;gap:4px}
+#panel[data-recruiting=true] .vault-feature-face .guild-painted-portrait{
+  display:block;width:100%;height:100%;max-height:none;min-height:0;border-radius:3px;
+  box-shadow:inset 0 0 12px #120e16b2;border:1px solid #b3956f;
+}
+#panel[data-recruiting=true] .vault-feature-tier{font-size:clamp(12px,2.45dvh,21px);letter-spacing:.19em;text-transform:uppercase;text-shadow:0 1px 7px var(--vault-dark)}
+#panel[data-recruiting=true] .vault-feature-name{font-size:clamp(15px,4.7dvh,31px);font-family:var(--font-display);color:#fff1d7;line-height:1.1;padding-bottom:2px}
+#panel[data-recruiting=true] .vault-quick{
+  position:absolute;z-index:6;bottom:max(10px,env(safe-area-inset-bottom));left:max(15px,env(safe-area-inset-left));right:max(15px,env(safe-area-inset-right));
+  padding:0;border:0;background:none;
+}
+#panel[data-recruiting=true] .vault-progress{background:#493d38;height:2px}
+#panel[data-recruiting=true] .vault-progress i{animation:none;transform:scaleX(0)}
+#panel[data-recruiting=true] .vault-clock-started .vault-progress i{animation:vault-progress var(--reveal-duration) linear both}
+#panel[data-recruiting=true] .reveal-skip{background:#12131acb;color:#f5deb4;border:1px solid #9a805e}
+#panel[data-recruiting=true] .vault-rings i{border-color:color-mix(in srgb,var(--vault-soft) 50%,#6b584e)}
+@keyframes vault-lens{from{transform:scale(1.02)}to{transform:scale(1.105)}}
+.guild-painted-portrait{background-repeat:no-repeat!important}

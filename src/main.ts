@@ -21,7 +21,7 @@ import './org-chart.css'
 import './recruit-reveal.css'
 import './work-board.css'
 import './ore-discovery.css'
-import {miningTutorialCopy,miningTutorialVein,obstructedTutorialOrder,reenableTutorial} from './tutorial-mining.ts'
+import {miningTutorialCopy,miningTutorialVein,obstructedTutorialOrder,reenableTutorial,tutorialMineTeam} from './tutorial-mining.ts'
 import './tribute.css'
 import './warehouse.css'
 import {forgeQueueView,ingotIcon} from './forge-queue.ts'
@@ -114,7 +114,7 @@ const scene=new MineMap(()=>world,()=>{
     confirm.hidden=!show
     refreshFirstShift(tributeReport(world))
   }
-},selectDeposit,anchor=>manage.housing(anchor),openForge,anchor=>selectBuildingPlot(anchor),market,()=>paused,()=>toggleTributeDock(true),selectExcavation)
+},selectDepositOnMap,anchor=>manage.housing(anchor),openForge,anchor=>selectBuildingPlot(anchor),market,()=>paused,()=>toggleTributeDock(true),selectExcavation)
 new Phaser.Game({type:Phaser.AUTO,parent:'canvas',scene,scale:{mode:Phaser.Scale.RESIZE},render:{antialias:true,pixelArt:false},backgroundColor:'#9bb5bd',audio:{noAudio:true}})
 for(const mode of ['pan','dig','mine'] as const) el(mode==='mine'?'ore-mine':mode).onclick=()=>{
   toggleTributeDock(false);leaveBuildingPlacement();scene.mode=mode;scene.clearDraft()
@@ -124,7 +124,14 @@ for(const mode of ['pan','dig','mine'] as const) el(mode==='mine'?'ore-mine':mod
     tool.classList.toggle('active',mode===name)
     tool.setAttribute('aria-pressed',String(mode===name))
   }
-  if(mode==='mine')message('발견한 광맥을 누르고 담당 채굴팀을 고르세요.')
+  if(mode==='mine'){
+    const lesson=miningTutorialVein(world)
+    if(lesson!==undefined){
+      scene.focusTutorialDeposit(lesson)
+      clearOreDiscovery()
+      message('지도에서 빛나는 광맥을 눌러 채굴을 시작하세요.')
+    }else message('발견한 광맥을 누르고 담당 채굴팀을 고르세요.')
+  }
   else if(mode==='dig'&&el('first-shift').hidden)message('열린 곳에서 시작해 터널을 그리세요.')
   refreshFirstShift(tributeReport(world))
 }
@@ -1475,6 +1482,20 @@ function updateResourceBadges(values:readonly number[],views:ReturnType<typeof r
     item.setAttribute('aria-label',name+' '+text+'개')
   }
 }
+function selectDepositOnMap(id:number|null){
+  if(id!==null&&scene.mode==='mine'){
+    const team=tutorialMineTeam(world,id)
+    if(team&&assignMineOrder(world,id,'t'+team.id)){
+      selectDeposit(null)
+      clearOreDiscovery()
+      persist()
+      hud()
+      message(team.name+' · '+oreNames[world.veins[id].ore]+' 채굴 시작')
+      return
+    }
+  }
+  selectDeposit(id)
+}
 function selectDeposit(id:number|null){
   if(selectedDeposit!==id)el<HTMLSelectElement>('deposit-team').value=''
   selectedDeposit=id
@@ -1581,7 +1602,7 @@ function refreshMiningReminder(){
 }
 function openMiningLesson(id:number){
   el('ore-mine').click()
-  selectDeposit(id)
+  if(miningTutorialVein(world)!==id)selectDeposit(id)
   clearOreDiscovery()
 }
 function clearOreDiscovery(){
@@ -1600,7 +1621,8 @@ function refreshOreNotice(){
   const lesson=miningTutorialVein(world)
   const first=lesson!==undefined&&found.some(entry=>entry.veinId===lesson)
   shownVein=first?lesson:found[found.length-1].veinId
-  el('ore-discovery-text').textContent=names.join(' · ')+' 발견! '+(first?'지도에서 광맥을 누르거나 ‘광맥 보기’를 눌러요.':'부딪힌 굴착만 멈췄어요.')
+  setText(el('ore-discovery-open'),first?'광석 채굴':'광맥 보기')
+  el('ore-discovery-text').textContent=names.join(' · ')+' 발견! '+(first?'‘광석 채굴’을 누른 뒤, 지도에서 빛나는 광맥을 눌러요.':'부딪힌 굴착만 멈췄어요.')
   discoveryNotice.hidden=false
   refreshMiningReminder()
   persist()

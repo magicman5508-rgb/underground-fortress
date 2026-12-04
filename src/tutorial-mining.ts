@@ -1,4 +1,5 @@
-import type {World} from './world.ts'
+import {miningAccess,teamsForOrder,type World} from './world.ts'
+import {oreJobs,teamCanMine,teamJob} from './organization.ts'
 
 export type MiningTutorialProgress=number|'done'
 type TutorialWorld=Pick<World,'miningTutorial'|'tutorial'|'veins'|'orders'|'over'|'rulesVersion'>
@@ -22,6 +23,23 @@ export function miningTutorialVein(world:TutorialWorld){
   if(usableVein(world,recorded))return recorded
   // A vein that was exhausted by a bore cannot take a sustained order.
   return world.veins.find(vein=>vein.discovered&&vein.remaining>0)?.id
+}
+
+// A guided tap can pick a safe team, but never interrupts existing mining
+// assignments. If no such team exists the normal manual panel still works.
+export function tutorialMineTeam(world:World,id:number){
+  if(miningTutorialVein(world)!==id||world.orders.some(order=>order.kind==='mine'&&order.vein===id))return
+  const vein=world.veins[id]
+  const active=world.orders.filter(order=>order.kind==='mine')
+  return teamsForOrder(world,'mine',vein.ore).flatMap(team=>{
+    const workers=world.workers.filter(worker=>worker.team===team.id)
+    if(!workers.length||active.some(order=>order.target==='t'+team.id||workers.some(worker=>order.target==='w'+worker.id)||
+      order.target==='all'&&!order.excludedTeams?.includes(team.id)&&teamCanMine(world,team,world.veins[order.vein]?.ore)))return []
+    const access=miningAccess(world,id,'t'+team.id)
+    return access==='ready'||access==='full'?[{
+      team,ready:access==='ready',exact:oreJobs[teamJob(world,team)??'mixed']===vein.ore
+    }]:[]
+  }).sort((a,b)=>Number(b.ready)-Number(a.ready)||Number(b.exact)-Number(a.exact))[0]?.team
 }
 
 export function completeMiningTutorial(world:TutorialWorld){

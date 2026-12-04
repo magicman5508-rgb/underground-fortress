@@ -1,19 +1,19 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {addBoreOrder,addTunnel,assignMineOrder,cellCenter,createWorld,idAt,terrainFor,tick} from '../src/world.ts'
+import {addBoreOrder,addTunnel,assignMineOrder,cellCenter,createCampaignWorld,createWorld,idAt,terrainFor,tick} from '../src/world.ts'
 import {balanceOreReserves} from '../src/ore-ground.ts'
-import {miningTutorialCopy,miningTutorialVein,obstructedTutorialOrder,reenableTutorial} from '../src/tutorial-mining.ts'
+import {miningTutorialCopy,miningTutorialVein,obstructedTutorialOrder,reenableTutorial,tutorialMineTeam} from '../src/tutorial-mining.ts'
 import {readGame} from '../src/save.ts'
 
-function prepare(){
-  const world=structuredClone(createWorld(()=>.35,2))
+function prepare(specialized=false){
+  const world=structuredClone(specialized?createCampaignWorld(()=>.35):createWorld(()=>.35,2))
   for(const cell of world.cells)cell.vein=null
   const anchor=idAt(19,8)
   world.cells[anchor].vein=0
   world.veins=[{id:0,ore:1,size:1,initial:0,remaining:0,discovered:false,anchor}]
   world.oreBaseline=[1]
   balanceOreReserves(world,terrainFor(world))
-  assert.ok(addTunnel(world,[cellCenter(idAt(19,5)),cellCenter(idAt(19,12))],'w5'))
+  assert.ok(addTunnel(world,[cellCenter(idAt(19,5)),cellCenter(idAt(19,12))],specialized?'all':'w5'))
   return world
 }
 const reload=(w:ReturnType<typeof prepare>)=>readGame({getItem:()=>JSON.stringify(w)}).world!
@@ -67,4 +67,36 @@ test('contextual guidance distinguishes selecting teams, paths, sustained mining
   assert.match(miningTutorialCopy({access:'no-worker',chosen:false,tunnelBlocked:false}),/조직에서/)
   assert.match(miningTutorialCopy({access:'no-route',chosen:true,tunnelBlocked:true}),/관통 채굴/)
   assert.match(miningTutorialCopy({access:'ready',chosen:true,tunnelBlocked:true}),/명령이에요.+달라요/)
+})
+
+test('guided map tap chooses a reachable iron crew, while discovery and preview do not queue work',()=>{
+  const world=prepare(true)
+  assert.equal(tutorialMineTeam(world,0),undefined)
+  discover(world)
+  const iron=world.teams.find(team=>team.job==='iron')!
+  const orders=structuredClone(world.orders)
+  assert.equal(tutorialMineTeam(world,0)?.id,iron.id)
+  assert.deepEqual(world.orders,orders)
+  assert.ok(assignMineOrder(world,0,'t'+iron.id))
+  assert.equal(world.miningTutorial,'done')
+  assert.equal(tutorialMineTeam(world,0),undefined)
+  assert.equal(world.orders.filter(order=>order.kind==='mine').length,1)
+})
+
+test('guided tap is disabled when the lesson is skipped, the crew is busy, or there is no worker or path',()=>{
+  const world=prepare(true)
+  discover(world)
+  const iron=world.teams.find(team=>team.job==='iron')!
+  world.tutorial='skipped'
+  assert.equal(tutorialMineTeam(world,0),undefined)
+  delete world.tutorial
+  world.orders.push({id:99,vein:1,kind:'mine',target:'t'+iron.id})
+  assert.equal(tutorialMineTeam(world,0),undefined)
+  world.orders.pop()
+  const worker=world.workers.find(worker=>worker.team===iron.id)!
+  const original=worker.at
+  worker.at=terrainFor(world).id({x:2800,y:1000})
+  assert.equal(tutorialMineTeam(world,0),undefined)
+  worker.at=original;worker.team=null
+  assert.equal(tutorialMineTeam(world,0),undefined)
 })

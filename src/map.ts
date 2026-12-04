@@ -17,6 +17,7 @@ import {housingCells,housingPlot,housingReady,housingTypes} from './organization
 import Phaser from 'phaser'
 import {cellSize as size,columns,rows,surface,origin,depot,carriedTribute,idAt,xAt,yAt,oreColors,digPlanState,terrainFor,workerToolWork,gateX,gateHalfWidth,ground,sealedSurfaceY,singleGate,starterPassage,soilAt,type World} from './world.ts'
 import {depositHit,depositLayout} from './deposits.ts'
+import {miningTutorialVein} from './tutorial-mining.ts'
 import {drawDeposit} from './deposit-art.ts'
 import {oreGround,oreUnits} from './ore-ground.ts'
 import {createWorkerActor,forgeMotion,prepareWorkerArt,professionOf,updateWorkerActor,workerPose,type WorkerActor} from './worker-art.ts'
@@ -244,6 +245,14 @@ export class MineMap extends Phaser.Scene {
     const y=this.world().specializedRoles?Math.min(8.4*size,ground+(camera.height/2-119)/camera.zoom):8.4*size
     camera.centerOn(22*size,y);this.zoom(0)
   }
+  focusTutorialDeposit(id:number){
+    const camera=this.cameras.main
+    if(!camera?.height||!camera.width)return
+    const patch=depositLayout(this.world()).patches.find(item=>item.vein.id===id&&item.kind==='body')
+    if(!patch)return
+    camera.centerOn(patch.at.x,patch.at.y)
+    this.constrain()
+  }
   focusTributeVisit(){
     const camera=this.cameras.main
     if(!camera?.height||!camera.width||!this.world().specializedRoles)return
@@ -319,11 +328,20 @@ export class MineMap extends Phaser.Scene {
     const reduced=this.reducedMotion.matches
     const dragon=world.specializedRoles&&!world.over?tributeFlight(elapsed,reduced):undefined
     const layout=depositLayout(world)
-    const depositKey=layout.key+'|'+world.veins.map(v=>v.remaining).join(',')
+    const lesson=this.mode==='mine'?miningTutorialVein(world):undefined
+    const depositKey=layout.key+'|'+world.veins.map(v=>v.remaining).join(',')+'|'+lesson
     const key=terrainFor(world).revision+'|'+world.tunnels.map(t=>t.opened).join(',')
     if(world!==this.lastWorld||depositKey!==this.depositKey){
       const g=this.deposits.clear()
       for(const patch of layout.patches)drawDeposit(g,world,patch)
+      if(lesson!==undefined){
+        for(const patch of layout.patches){
+          if(patch.kind!=='body'||patch.vein.id!==lesson)continue
+          const {x,y}=patch.at
+          g.lineStyle(4,0xf1b364,.21).strokeEllipse(x,y,43,34,24)
+          g.lineStyle(1.5,0xffdc8c,.94).strokeEllipse(x,y,43,34,24)
+        }
+      }
       this.depositKey=depositKey
     }
     if(world!==this.lastWorld||key!==this.terrainKey){
