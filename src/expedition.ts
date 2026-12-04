@@ -1,3 +1,4 @@
+import {startOfficerTutorial} from './tutorial-officer.ts'
 import {warehouseIngotSpace} from './warehouse.ts'
 import {queuePickaxe,queueSmelting} from './facilities.ts'
 import type {Profile, Perk} from './recruit.ts'
@@ -146,7 +147,7 @@ export function payTribute(world:World){
   if(world.specializedRoles)world.tributeCollected={at:world.time,items:costs.map(({index,ingot,required})=>({index,ingot,count:required}))}
   delete world.tributeAltar
   world.tribute++
-  if(world.tribute===1)discoverRelic(world,0)
+  if(world.tribute===1){discoverRelic(world,0);startOfficerTutorial(world)}
   if(world.tribute===2)discoverRelic(world,1)
   return true
 }

@@ -1,8 +1,10 @@
+import type {OfficerTutorialState} from './tutorial-officer.ts'
 import type {TutorialState} from './first-shift.ts'
+import {completeMiningTutorial,recordTutorialDiscovery,type MiningTutorialProgress} from './tutorial-mining.ts'
 import {reserveAutoSmelting} from './auto-smelting.ts'
 import {undergroundWarehouseReady,undergroundWarehouseSeconds,warehouseCapacity,warehouseTarget,warehouseTotal,type UndergroundWarehouse} from './warehouse.ts'
 import {advanceSmelting,allocateForgeWorkstations,altarPlot,forgeAt,forgeBuildPace,forgeEntries,forgeName,forgeConstructionTarget,forgeOrderReady,forgeOutputFull,forgeReady,forgeSize,requiresForgeCrew,stoneRecipeType,forgeHaulInputs,forgeDeliveryRoom,forgeLocalModel,forgeProducts,forgeWarehouseSpace,teamFoundry,type Forge,type ForgeKey,type OreForgeKey,type ForgeCargo,type ForgeProduct} from './facilities.ts'
-import {crowdFactor,efficiency,ensureForgeSupplyOrganization,ensureSmeltingOrganization,haulCapacity,founder,teamPresets,housingReady,housingTypes,hireWorkers,oreJobs,teamCanDig,teamCanMine,teamJob,type Candidate,type Housing,type Job,type Officer,type WorkContext} from './organization.ts'
+import {crowdFactor,efficiency,ensureForgeSupplyOrganization,ensureSmeltingOrganization,haulCapacity,founder,teamPresets,housingReady,housingTypes,hireWorkers,oreJobs,teamCanDig,teamCanMine,teamJob,type Candidate,type Housing,type Job,type Officer,type WorkContext,type StarterExpansion} from './organization.ts'
 import {generateVeins,type OreDensity,type Vein} from './geology.ts'
 import {balanceOreReserves,oreAhead,oreGround,oreUnits,solidOre} from './ore-ground.ts'
 import {Terrain,gridStep} from './terrain.ts'
@@ -42,7 +44,7 @@ export function digPlanState(order:DigOrder,bore:undefined|Work){
 export const oreProductionSeconds=25
 export const orePileCapacity=8
 export type World={
-  version:7;tutorial?:TutorialState;tutorialIntro?:true;starterBeds?:10;digProfile?:'strata';warehouseLevel?:number;undergroundWarehouses?:UndergroundWarehouse[];rulesVersion?:2;specializedRoles?:true;staffedSmelting?:true;forgeSupply?:true;forgeLocalStorage?:true;forgeTeamSetup?:true;autoStone?:true;autoSmelt?:true;autoSmeltNext?:OreForgeKey;forge?:Forge;stoneForge?:Forge;oreForges?:Partial<Record<OreForgeKey,Forge>>;officers:Officer[];cards:Candidate[];housing:Housing[];oreMined:Record<number,number>;oreExcluded:number[];oreBaseline?:number[];oreRichness?:'lean';soilRemainder:number;stoneRemainder:number;cells:Cell[];veins:Vein[];workers:Worker[];parts:Part[];teams:Team[];orders:Order[];tunnels:Tunnel[]
+  version:7;starterExpansion?:StarterExpansion;officerTutorial?:OfficerTutorialState;tutorial?:TutorialState;miningTutorial?:MiningTutorialProgress;tutorialIntro?:true;starterBeds?:10;digProfile?:'strata';warehouseLevel?:number;undergroundWarehouses?:UndergroundWarehouse[];rulesVersion?:2;specializedRoles?:true;staffedSmelting?:true;forgeSupply?:true;forgeLocalStorage?:true;forgeTeamSetup?:true;autoStone?:true;autoSmelt?:true;autoSmeltNext?:OreForgeKey;forge?:Forge;stoneForge?:Forge;oreForges?:Partial<Record<OreForgeKey,Forge>>;officers:Officer[];cards:Candidate[];housing:Housing[];oreMined:Record<number,number>;oreExcluded:number[];oreBaseline?:number[];oreRichness?:'lean';soilRemainder:number;stoneRemainder:number;cells:Cell[];veins:Vein[];workers:Worker[];parts:Part[];teams:Team[];orders:Order[];tunnels:Tunnel[]
   stock:number[];ingots:number[];recruitTickets?:number;serial:number;time:number;tribute:number;tributeNoticeSeen?:number;tributeAltar?:TributeAltar;tributeCollected?:TributeCollection;over:boolean;tributeFailure?:TributeReport
   altar:boolean;revived:boolean;pickaxes:Pickaxe[];relics:number[];activeRelics:number[]
 }
@@ -365,6 +367,7 @@ function scout(world:World,terrain:Terrain,navs:number[],order:DigOrder){
     if(vein.discovered)continue
     vein.discovered=true
     if(manual){
+      recordTutorialDiscovery(world,id)
       const discovered=oreDiscoveries.get(world)??[]
       discovered.push({orderId:order.id,veinId:id})
       oreDiscoveries.set(world,discovered)
@@ -849,7 +852,9 @@ export function miningAccess(world:World,veinId:number,target='all',excludedTeam
 }
 export function assignMineOrder(world:World,veinId:number,target:string){
   const access=miningAccess(world,veinId,target)
-  return (access==='ready'||access==='full')&&addMineOrder(world,veinId,target)
+  const queued=(access==='ready'||access==='full')&&addMineOrder(world,veinId,target)
+  if(queued)completeMiningTutorial(world)
+  return queued
 }
 
 type MiningAction={worker:Worker;nav:number;vein:number}

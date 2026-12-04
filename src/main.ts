@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import {buildHousing,canAffordHousing,housingBuildCost,housingCapacity,ensureForgeSupplyOrganization,ensureSmeltingOrganization,initializeFoundryTeams,housingFits,housingSurfacePlots,housingTypes,releaseExcessSmeltingWorkers,teamSize} from './organization.ts'
+import {buildHousing,canAffordHousing,housingBuildCost,housingCapacity,ensureForgeSupplyOrganization,ensureSmeltingOrganization,initializeFoundryTeams,housingFits,housingSurfacePlots,housingTutorialStep,housingTypes,type HousingTutorialStep,releaseExcessSmeltingWorkers,teamSize} from './organization.ts'
 import Phaser from 'phaser'
 import {idleActivity,teamActivity,waitingTeamsFirst} from './team-activity.ts'
 import {fieldBuildText,fieldDigText,miningRateText,rateNumber,teamWalkingText,tunnelDigReading} from './production-rates.ts'
@@ -21,6 +21,7 @@ import './org-chart.css'
 import './recruit-reveal.css'
 import './work-board.css'
 import './ore-discovery.css'
+import {miningTutorialCopy,miningTutorialVein,obstructedTutorialOrder,reenableTutorial} from './tutorial-mining.ts'
 import './tribute.css'
 import './warehouse.css'
 import {forgeQueueView,ingotIcon} from './forge-queue.ts'
@@ -37,6 +38,7 @@ import './home-screen.css'
 import './first-shift.css'
 import './control-tour.css'
 import {controlTour,firstShiftTarget,shouldExplainControls} from './control-tour.ts'
+import {officerTutorialStep} from './tutorial-officer.ts'
 import {firstShift, type FirstShift} from './first-shift.ts'
 import {upgradeConfirmation} from './upgrade-confirm.ts'
 import './upgrade-confirm.css'
@@ -297,7 +299,7 @@ function refreshWarehouse(){
 }
 const buildSizes=['소형','중형','대형']
 type BuildCost={index:number;amount:number;ingot?:true}
-type BuildChoice={name:string;title?:string;tier:number;beds?:number;cost:BuildCost[];open:()=>void;available?:()=>boolean}
+type BuildChoice={name:string;title?:string;tier:number;beds?:number;tutorial?:boolean;cost:BuildCost[];open:()=>void;available?:()=>boolean}
 const soilAndStone=(soil:number,stone:number):BuildCost[]=>[{index:buildingSoilResource,amount:soil},{index:4,amount:stone}]
 const buildMaterials=(cost:{soil:number;stone:number;iron:number}):BuildCost[]=>[
   ...soilAndStone(cost.soil,cost.stone),{index:1,amount:cost.iron,ingot:true},
@@ -308,6 +310,10 @@ function buildChoiceGrid(kind:BuildingPicture,choices:BuildChoice[]){
     const card=button('',choice.open,'building-card building-size-card')
     const label=make('strong',choice.name)
     card.append(buildingPicture(kind,choice.tier),label)
+    if(choice.tutorial){
+      card.dataset.lessonButton='true'
+      card.append(make('small','튜토리얼 · 즉시 완공','starter-lesson-tag'))
+    }
     if(choice.beds){
       const badge=make('span',undefined,'building-beds')
       badge.append(housingCapacityIcon(),make('b','+'+choice.beds+'명'))
@@ -398,7 +404,7 @@ function housingConstruction(){
   const cards=buildChoiceGrid('housing',housingTypes.map((type,i)=>{
     const cost=housingBuildCost(world,i)
     return {
-      name:buildSizes[i],title:type.name,tier:i,beds:type.beds,
+      name:buildSizes[i],title:type.name,tier:i,beds:type.beds,tutorial:i===0&&housingTutorialStep(world)==='housing-build',
       cost:buildMaterials(cost),
       available:()=>isAvailable(i),open:()=>startHousingPlacement(i,housingConstruction),
     }
@@ -509,7 +515,9 @@ function refreshBuildingPlacement(){
   const ready=plan.affordable(),valid=plan.selected!==undefined&&plan.valid(plan.selected)
   el('forge-place-apply').toggleAttribute('disabled',world.over||!valid||!ready)
   const status=el('forge-place-status')
-  const label=!ready?'자재 부족':plan.selected===undefined?'지도에서 표시된 곳을 누르세요.':!valid?'설치할 수 없는 곳입니다.':''
+  const lesson=plan.name===housingTypes[0].name&&housingTutorialStep(world)==='housing-build'
+  const label=!ready?'자재 부족':plan.selected===undefined?'지도에서 표시된 곳을 누르세요.':!valid?'설치할 수 없는 곳입니다.':lesson?'이번 소형 숙소만 즉시 완공':''
+  el('forge-place-apply').toggleAttribute('data-lesson-button',lesson&&valid&&ready)
   if(status.textContent!==label)status.textContent=label
 }
 function selectBuildingPlot(anchor:number,center=false){
@@ -559,11 +567,12 @@ function startHousingPlacement(kind:number,returnTo=()=>manage.housing()){
 el('forge-place-cancel').onclick=()=>placement?.returnTo()
 el('forge-place-apply').onclick=()=>{
   const plan=placement
+  const instant=plan?.name===housingTypes[0].name&&housingTutorialStep(world)==='housing-build'
   if(plan?.selected!==undefined&&plan.build(plan.selected)){
     leaveBuildingPlacement()
     persist()
     hud()
-    message(plan.name+' 건설을 시작했습니다.')
+    message(instant?'소형 숙소 완공! 이제 인부 1명을 고용하세요.':plan.name+' 건설을 시작했습니다.')
   }else message('설치 위치와 건설 자재를 확인하세요.')
 }
 function forge(){
@@ -1303,6 +1312,7 @@ function backupCurrent(){
 
 function loadRound(round:World){
   world=round
+  if(world.starterBeds===10&&world.specializedRoles&&world.tribute<2&&!world.over)world.starterExpansion??={}
   selectedForge='general'
   el('shift-result').hidden=true
   ensureSmeltingOrganization(world)
@@ -1375,7 +1385,13 @@ el('saveMenu').onclick=()=>{
     if(persist(true)){panel.close();renderHome(true)}
     else feedback('저장하지 못했어요. 홈으로 돌아가기 전에 저장 공간을 확인하세요.')
   })
-  body.append(make('p',(el('build-label').textContent||'개발 빌드')+' · 저장 형식 v'+world.version+' · 최고 생존 '+formatTime(best)),current,backup,goHome)
+  const restoreTutorial=button('튜토리얼 다시 켜기',()=>{
+    if(!reenableTutorial(world))return
+    panel.close()
+    persist();hud()
+    message('튜토리얼을 다시 켰어요. 이미 마친 단계와 보상은 그대로예요.')
+  })
+  body.append(make('p',(el('build-label').textContent||'개발 빌드')+' · 저장 형식 v'+world.version+' · 최고 생존 '+formatTime(best)),current,backup,restoreTutorial,goHome)
   if(startup.notice)body.append(make('small',startup.notice))
 }
 // Match the silhouettes used in the warehouse cutaway. Shape and color
@@ -1468,6 +1484,7 @@ el('close-deposit').onclick=()=>selectDeposit(null)
 function depositInfo(){
   const vein=selectedDeposit===null?undefined:world.veins[selectedDeposit]
   el('deposit-card').hidden=!vein?.discovered
+  refreshMiningReminder()
   if(!vein?.discovered)return
   const name=el('deposit-name')
   name.className='ore-'+vein.ore
@@ -1526,6 +1543,12 @@ function depositInfo(){
     mine.disabled=world.over||vein.remaining===0||(!ordered&&(blocked||!staffed.some(team=>team.value===select.value)))
     const label=ordered?'채굴 현황 보기':blocked?'굴착 필요':switching()?'이 광맥으로 전환':'채굴 시작'
     if(mine.textContent!==label)mine.textContent=label
+    miningLesson.hidden=!canAssign||miningTutorialVein(world)!==vein.id
+    if(!miningLesson.hidden){
+      const lessonAccess=staffed.length?access:'no-worker'
+      const instruction=miningTutorialCopy({access:lessonAccess,chosen:!!select.value,tunnelBlocked:!!obstructedTutorialOrder(world,vein.id)})
+      setText(miningLesson,instruction)
+    }
   }
   updateAction()
   select.onchange=updateAction
@@ -1541,27 +1564,45 @@ function depositInfo(){
   }
 }
 const discoveryNotice=el('ore-discovery')
+const miningLesson=make('small',undefined,'mining-lesson')
+miningLesson.hidden=true
+el('deposit-card').insertBefore(miningLesson,el('deposit-assignment'))
+const miningReminder=button('첫 채굴 안내 ›',()=>{
+  const id=miningTutorialVein(world)
+  if(id!==undefined)openMiningLesson(id)
+})
+miningReminder.id='mining-tutorial-reminder'
+miningReminder.hidden=true
+el('activity').append(miningReminder)
 let shownVein:number|null=null
+function refreshMiningReminder(){
+  const id=miningTutorialVein(world)
+  miningReminder.hidden=id===undefined||id===selectedDeposit||!discoveryNotice.hidden
+}
+function openMiningLesson(id:number){
+  el('ore-mine').click()
+  selectDeposit(id)
+  clearOreDiscovery()
+}
 function clearOreDiscovery(){
   discoveryNotice.hidden=true
   shownVein=null
+  refreshMiningReminder()
 }
 el('ore-discovery-close').onclick=clearOreDiscovery
 el('ore-discovery-open').onclick=()=>{
-  if(shownVein!==null){
-    const id=shownVein
-    el('ore-mine').click()
-    selectDeposit(id)
-  }
-  clearOreDiscovery()
+  if(shownVein!==null)openMiningLesson(shownVein)
 }
 function refreshOreNotice(){
   const found=takeOreDiscoveries(world)
   if(!found.length||world.over)return
   const names=[...new Set(found.map(({veinId})=>oreNames[world.veins[veinId].ore]))]
-  shownVein=found[found.length-1].veinId
-  el('ore-discovery-text').textContent=names.join(' · ')+' 발견! 부딪힌 굴착만 멈췄어요.'
+  const lesson=miningTutorialVein(world)
+  const first=lesson!==undefined&&found.some(entry=>entry.veinId===lesson)
+  shownVein=first?lesson:found[found.length-1].veinId
+  el('ore-discovery-text').textContent=names.join(' · ')+' 발견! '+(first?'지도에서 광맥을 누르거나 ‘광맥 보기’를 눌러요.':'부딪힌 굴착만 멈췄어요.')
   discoveryNotice.hidden=false
+  refreshMiningReminder()
   persist()
 }
 let resultTimer=0
@@ -1598,7 +1639,7 @@ function toggleTributeDock(showDock:boolean,trigger=el('expedition')){
     selectDeposit(null)
     const report=tributeReport(world)
     const phase=firstShiftFor(report)
-    if(phase==='check'||phase==='offer'){
+    if(phase==='offer'){
       const need=report.resources.map(item=>item.name+' '+item.required+'개').join(' · ')
       const automatic=!world.specializedRoles?' 마감에 자동으로 납부해요.':' 마감에 자동으로 바쳐요.'
       setText(tip,report.day+'일 차까지 '+need+'. '+(world.specializedRoles?'운반팀이 준비하고':'재료가 모이면')+automatic)
@@ -1765,38 +1806,49 @@ function refreshFirstShift(report:TributeReport){
     return
   }
   delete app.dataset.introTour
-  const phase=homeOpen?undefined:firstShiftFor(report)
+  const shift=firstShiftFor(report)
+  const housing=housingTutorialStep(world)
+  const officer=officerTutorialStep(world)
+  type Journey=FirstShift|HousingTutorialStep|'officer-draw'|'officer-appoint'
+  const phase:Journey|undefined=homeOpen?undefined:
+    shift==='dig'||shift==='aim'?shift:
+    world.tribute===0&&housing?housing:officer??housing??shift
   guide.hidden=!phase
   if(phase)app.dataset.guide=phase
   else delete app.dataset.guide
   if(!phase){markGuideTarget(undefined);return}
-  const goal=report.resources[0]
-  const digActive=world.orders.some(o=>isDigOrder(o)&&!o.paused&&!o.waiting)
-  markGuideTarget(firstShiftTarget(phase,!el('confirm').hidden,digActive))
-  const copy:Record<FirstShift,[string,string,string,string]> = {
-    dig:['1 / 3','첫 터널을 파세요','아래 굴착 도구를 선택해요.','굴착 시작'],
-    aim:['1 / 3','입구에서 아래로 선을 그리세요','손을 떼고 명령 확인을 눌러요.','입구 보기'],
-    collect:['2 / 3','운반팀이 흙을 모아요','파낸 흙은 운반팀이 자동으로 가져가요.',digActive?'운반 확인':'터널 더 파기'],
-    check:['3 / 3','첫 공물을 확인하세요',goal?goal.name+' '+goal.available+' / '+goal.required+' · '+report.day+'일 차 마감':report.day+'일 차 마감','공물 보기'],
-    offer:['3 / 3','첫 공물이 준비됐어요',report.day+'일 차 마감 · 미리 낼 수도 있어요.','제단 열기'],
+  const liveTarget:Partial<Record<Journey,string>>={
+    'housing-build':placement?(placement.selected===undefined?undefined:'forge-place-apply'):'construction','housing-hire':'recruit','housing-assign':'org',
+    'officer-draw':'recruit','officer-appoint':'org',
+  }
+  markGuideTarget(phase==='dig'||phase==='aim'||phase==='offer'?firstShiftTarget(phase,!el('confirm').hidden):liveTarget[phase])
+  const copy:Record<Journey,[string,string,string,string]> = {
+    dig:['첫 굴착','첫 터널을 파세요','아래 굴착 도구를 선택해요.','굴착 시작'],
+    aim:['첫 굴착','입구에서 아래로 선을 그리세요','손을 떼고 명령 확인을 눌러요.','입구 보기'],
+    offer:['첫 공물','첫 공물이 준비됐어요',report.day+'일 차 전에 미리 내면 뽑기권을 받아요.','제단 열기'],
+    'housing-build':['우리 팀 늘리기 · 1 / 3','소형 숙소를 지으세요','공물 몫을 빼고 재료가 모였어요. 이 숙소만 즉시 완공돼요.','소형 숙소'],
+    'housing-hire':['우리 팀 늘리기 · 2 / 3','인부 1명을 고용하세요','모집에서 일반 인부 1명을 골라요.','인부 모집'],
+    'housing-assign':['우리 팀 늘리기 · 3 / 3','새 인부를 터널굴착팀에 배치하세요','조직도에서 터널굴착팀의 +를 눌러요.','팀 배치'],
+    'officer-draw':['첫 직책자 · 1 / 2','뽑기권으로 직책자를 뽑으세요','모집에서 직책자 카드 1장을 열어요.','직책자 모집'],
+    'officer-appoint':['첫 직책자 · 2 / 2','자동 임명으로 배치하세요','임명 전후 효과를 비교하고 적용해요.','자동 임명'],
   }
   const [step,title,tip,action]=copy[phase]
-  setText(el('first-shift-step'),'첫 교대 · '+step)
+  setText(el('first-shift-step'),step)
   setText(el('first-shift-title'),title)
   setText(el('first-shift-tip'),tip)
   const control=el('first-shift-action')
   setText(control,action)
-  control.classList.toggle('primary',phase==='dig'||phase==='offer'||phase==='check')
+  control.classList.toggle('primary',phase!=='aim')
   control.onclick=()=>{
     if(phase==='dig'||phase==='aim'){
       scene.resetView()
       if(phase==='dig')el('dig').click()
-    }else if(phase==='collect'&&!digActive){
-      if(scene.mode!=='dig')el('dig').click()
-      else message('열린 터널에서 옆으로 더 굴착하세요.')
-    }else if(phase==='collect'){
-      workOrders()
-    }else{
+    }else if(phase==='housing-build')housingConstruction()
+    else if(phase==='housing-hire')manage.recruitment()
+    else if(phase==='housing-assign')manage.org()
+    else if(phase==='officer-draw')manage.tutorialOfficerRecruitment()
+    else if(phase==='officer-appoint')manage.tutorialOfficerAppointment()
+    else{
       toggleTributeDock(true)
       el('tribute-dock-close').focus({preventScroll:true})
     }

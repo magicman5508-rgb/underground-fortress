@@ -32,6 +32,7 @@ test('a deadline payment awards no tickets even across a large clock step',()=>{
 test('minutes are rounded down, including either side of the first ticket boundary',()=>{
   for(const [seconds,tickets] of [[59.99,0],[60,1],[119.99,1],[120,2]]){
     const w=createCampaignWorld()
+    w.tutorial='skipped' // Isolate time-based rewards from the separate first-draw tutorial ticket.
     w.stock[soilResource]=30
     w.time=timeRemaining(w)-seconds
     assert.equal(payTribute(w),true)

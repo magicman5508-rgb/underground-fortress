@@ -11,18 +11,15 @@ const stage=(world:Round,digging=true)=>firstShift({
   hasTunnel:world.tunnels.length>0,digging,report:tributeReport(world),
 })
 
-test('the first shift walks through the first excavation and real hauling to tribute preparation',()=>{
+test('the first shaft ends the excavation hint, without interrupting hauling before the tribute is ready',()=>{
   for(const seed of [.11,.23,.37,.71,.9]){
     const world=createCampaignWorld(()=>seed)
     assert.equal(stage(world,false),'dig')
     assert.equal(stage(world),'aim')
     const a=starterPassage[0]
     for(const dir of [-1,1])assert(addTunnel(world,[a,{x:a.x,y:a.y+35},{x:a.x+dir*100,y:a.y+58}],'all'))
-    assert.equal(stage(world),'collect')
-    for(let i=0;i<1500&&stage(world)==='collect';i++)tick(world,.2)
-    assert.equal(stage(world),'check')
-    assert(tributeReport(world).resources[0].available>0)
-    for(let i=0;i<2500&&stage(world)==='check';i++)tick(world,.2)
+    assert.equal(stage(world),undefined)
+    for(let i=0;i<2500&&stage(world)===undefined;i++)tick(world,.2)
     assert.equal(stage(world),'offer')
     assert((tributeReport(world).resources[0].staged??0)>0)
     assert(payTribute(world))
