@@ -555,40 +555,33 @@ export function management(api:{
     const nav=node('div',undefined,'org-compare-actions')
     nav.append(action('돌아가기',back))
     if(preview){
-      const confirmAuto=action(plan.length+'명 자동 임명 확정',()=>{
+      const confirmAuto=action('재배치 확정',()=>{
         if(world()!==w||!applyAutoAppointment(w,plan)){
           automaticAppointment(back)
           feedback('조직이 바뀌었어요. 추천을 다시 확인해 주세요.')
           return
         }
-        commit(back);feedback('직책자 '+plan.length+'명 자동 임명 완료')
+        commit(back);feedback('직책자 '+plan.length+'명 배치 변경 완료')
       })
       confirmAuto.classList.add('primary')
       nav.append(confirmAuto)
     }
-    panel.append(node('small','빈자리에만 임명해요. 이미 임명되었거나 잠긴 직책자는 그대로 둡니다.'),nav)
+    panel.append(node('small','현재 임명자와 예비 직책자를 함께 비교해요. 잠긴 직책자는 그대로예요.'),nav)
     body.append(panel)
     body.closest('dialog')?.scrollTo(0,0)
     if(!preview){
-      const hasReserves=w.officers.some(o=>o.position===null&&!o.locked)
-      const hasVacancy=positions(w).some(slot=>!officerAt(w,slot.id))
-      panel.append(node('strong',w.over?'종료된 회차입니다.':!hasVacancy?'비어 있는 직책이 없어요.':
-        !hasReserves?'임명할 수 있는 예비 직책자가 없어요.':'현재 빈자리에서 성능이 오르는 조합이 없어요.'))
+      panel.append(node('strong',w.over?'종료된 회차입니다.':'지금보다 효율이 좋은 배치를 찾지 못했어요.'))
       return
     }
     const candidates=new Map(w.officers.map(o=>[o.id,o]))
     const names=new Map(positions(w).map(slot=>[slot.id,slot.name]))
+    const seatName=(slot:Position|null)=>slot?names.get(slot)??'미임명':'미임명'
     const seats=node('div',undefined,'org-auto-seats')
-    let staged=w
-    for(const {position,officerId} of plan){
+    for(const {position,officerId,from} of plan){
       const person=candidates.get(officerId)!
       const line=node('div',undefined,'org-auto-seat')
-      line.append(node('span',names.get(position)),node('strong',person.name+' · '+rarities[person.profile.rarity].name))
-      const stagedPerson=staged.officers.find(o=>o.id===officerId)!
-      const impacts=appointmentImpact(staged,stagedPerson,position)?.filter(effect=>effect.delta>0)??[]
-      const standOut=impacts.find(effect=>effect.context.kind!=='move')??impacts[0]
-      if(standOut)line.append(node('small',standOut.team.name+' · '+standOut.label+' +'+rateNumber(standOut.delta*100)+'%'))
-      staged=previewAutoAppointment(staged,[{position,officerId}])??staged
+      line.append(node('strong',person.name+' · '+rarities[person.profile.rarity].name),
+        node('small',seatName(from)+' → '+seatName(position)))
       seats.append(line)
     }
     panel.append(seats)
@@ -605,7 +598,7 @@ export function management(api:{
       for(const {label,before,after,delta,assumption} of live)
         effects.append(row(label,before,after,delta,assumption))
     }
-    effects.append(node('strong','모두 임명했을 때 · 전 → 후'),
+    effects.append(node('strong','배치 변경 효과 · 전 → 후'),
       node('small','채굴·제련은 1명 기준. 현장 인원·장비에 따라 달라질 수 있어요.','org-rate-context'))
     const all=autoAppointmentEffects(w,preview).map(({team,label,context,before,after,delta,load})=>{
       const display=(value:number)=>load?rateNumber(value)+'개/회':workMeasurement(w,context,value)||rateNumber(value*100)+'%'

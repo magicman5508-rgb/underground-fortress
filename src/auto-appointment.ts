@@ -4,7 +4,7 @@ import {
 } from './organization.ts'
 import type {Team,World} from './world.ts'
 
-export type AutoSeat={position:Position;officerId:number}
+export type AutoSeat={position:Position|null;officerId:number;from:Position|null}
 type Measure={team:Team;label:string;context:WorkContext;sample:number;multiplier:number}
 const visibleDelta=.0005
 const maxEfficiency=1+organizationCap
@@ -17,82 +17,116 @@ function contextMeasures(world:World){
   }))
 }
 
-/** Choose positive marginal gains, rather than ranking officers by rarity. */
+/** Improve the current lineup using replacements, moves and two-way swaps.
+ * Score the entire affected crew, including effects lost in the old seat. */
 export function planAutoAppointment(world:World):AutoSeat[]{
   if(world.over)return []
-  const occupied=new Set(world.officers.flatMap(o=>o.position?[o.position]:[]))
-  const slots=positions(world).filter(slot=>!occupied.has(slot.id))
-  const candidates=world.officers.filter(o=>o.position===null&&!o.locked).sort((a,b)=>a.id-b.id)
-  if(!slots.length||!candidates.length)return []
-  const sampleEfforts=candidates.map(officer=>samples.map(({context})=>officerWorkEffect(world,officer,context)))
-  const measures=contextMeasures(world)
-  const teamSizes=new Map<number,number>()
-  for(const worker of world.workers)if(worker.team!==null)teamSizes.set(worker.team,(teamSizes.get(worker.team)??0)+1)
-  const edges=slots.map(slot=>({
-    position:slot.id,weight:positionWeight(slot.id),
-    groups:measures.filter(({team})=>coversTeam(slot.id,team)).map(({team,measures:group})=>({
-      group,crew:Math.sqrt(Math.max(1,teamSizes.get(team.id)??0)),
-    })),
+  const people=world.officers.filter(o=>!o.locked).sort((a,b)=>a.id-b.id)
+  const locked=world.officers.filter(o=>o.locked&&o.position!==null)
+  const lockedSeats=new Set(locked.map(o=>o.position))
+  const slots=positions(world).map(slot=>slot.id).filter(id=>!lockedSeats.has(id))
+  if(!slots.length||!people.length)return []
+  const perks=(o:Officer)=>samples.map(({context})=>officerWorkEffect(world,o,context))
+  const bonuses=people.map(perks),fixed=locked.map(perks)
+  const sizes=new Map<number,number>()
+  for(const w of world.workers)if(w.team!==null)sizes.set(w.team,(sizes.get(w.team)??0)+1)
+  const groups=contextMeasures(world).map(({team,measures})=>({
+    measures,
+    crew:Math.sqrt(Math.max(1,sizes.get(team.id)??0)),
+    base:measures.map(m=>1+locked.reduce((sum,o,i)=>coversTeam(o.position,team)
+      ?sum+positionWeight(o.position)*fixed[i][m.sample]:sum,0)),
+    seats:slots.flatMap((p,i)=>coversTeam(p,team)?[i]:[]),
   }))
-  const picked=new Set<number>(),used=new Set<Position>()
-  const plan:AutoSeat[]=[]
-  while(plan.length<Math.min(slots.length,candidates.length)){
-    let bestScore=visibleDelta,bestEdge:typeof edges[number]|undefined,bestIndex=-1
-    for(const edge of edges){
-      if(used.has(edge.position))continue
-      for(let i=0;i<candidates.length;i++){
-        if(picked.has(i))continue
-        let score=0
-        for(const {group,crew} of edge.groups){
-          let primary=0,walking=0
-          for(const m of group){
-            const after=Math.min(maxEfficiency,m.multiplier+edge.weight*sampleEfforts[i][m.sample])
-            const before=m.multiplier
-            const delta=m.context.kind==='haul'?haulCapacity(world,after)/haulCapacity(world,before)-1:after/before-1
-            if(m.context.kind==='move')walking=Math.max(walking,delta)
-            else primary=Math.max(primary,delta)
-          }
-          // Several variations of a job describe conditions, not extra workers.
-          score+=(primary+.24*walking)*crew
-        }
-        if(score>bestScore+1e-10){bestScore=score;bestEdge=edge;bestIndex=i}
+  const weights=slots.map(positionWeight)
+  const affected=slots.map((_,i)=>groups.flatMap((g,k)=>g.seats.includes(i)?[k]:[]))
+  const assignments=slots.map(p=>people.findIndex(o=>o.position===p))
+  const calculate=(k:number,a=-1,nextA=-1,b=-1,nextB=-1)=>{
+    const {measures,crew,base,seats}=groups[k]
+    let primary=0,walking=0,n=0,moves=0
+    for(let j=0;j<measures.length;j++){
+      const {sample,context}=measures[j]
+      let value=base[j]
+      for(const seat of seats){
+        const person=seat===a?nextA:seat===b?nextB:assignments[seat]
+        if(person>=0)value+=weights[seat]*bonuses[person][sample]
+      }
+      value=Math.min(maxEfficiency,value)
+      if(context.kind==='move'){walking+=value-1;moves++}
+      else{
+        primary+=context.kind==='haul'?haulCapacity(world,value)/haulCapacity(world)-1:value-1
+        n++
       }
     }
-    if(!bestEdge)break
-    const {position,weight,groups}=bestEdge
-    used.add(position);picked.add(bestIndex)
-    plan.push({position,officerId:candidates[bestIndex].id})
-    for(const {group} of groups)for(const m of group)
-      m.multiplier=Math.min(maxEfficiency,m.multiplier+weight*sampleEfforts[bestIndex][m.sample])
+    return crew*(primary/Math.max(1,n)+.24*walking/Math.max(1,moves))
   }
-  return plan
+  const current=groups.map((_,i)=>calculate(i))
+  const shared=affected.map((list,a)=>affected.map((other,b)=>b>a?[...new Set([...list,...other])]:[]))
+  for(let pass=0;pass<slots.length*2;pass++){
+    const used=new Set(assignments)
+    const reserves=people.flatMap((_,i)=>used.has(i)?[]:[i])
+    let best=visibleDelta,a=-1,b=-1,next=-1
+    const consider=(i:number,person:number,j=-1)=>{
+      const indexes=j<0?affected[i]:shared[i][j]
+      let gain=0
+      for(const k of indexes)gain+=calculate(k,i,person,j,assignments[i])-current[k]
+      if(gain>best+1e-10){best=gain;a=i;b=j;next=person}
+    }
+    for(let i=0;i<slots.length;i++){
+      for(const person of reserves)consider(i,person)
+      for(let j=i+1;j<slots.length;j++)if(assignments[i]>=0||assignments[j]>=0)
+        consider(i,assignments[j],j)
+    }
+    if(a<0)break
+    if(b>=0)assignments[b]=assignments[a]
+    assignments[a]=next
+    for(const k of b<0?affected[a]:shared[a][b])current[k]=calculate(k)
+  }
+  const destinations=new Map(assignments.flatMap((i,seat)=>i<0?[]:[[i,slots[seat]] as const]))
+  return people.flatMap((officer,i)=>{
+    const position=destinations.get(i)??null
+    return position===officer.position?[]:[{officerId:officer.id,from:officer.position,position}]
+  })
 }
 
 function validated(world:World,plan:readonly AutoSeat[]){
   if(world.over||!plan.length)return
   const valid=new Set(positions(world).map(slot=>slot.id))
   const people=new Map(world.officers.map(o=>[o.id,o]))
-  const usedPeople=new Set<Officer>(),usedPositions=new Set(world.officers.flatMap(o=>o.position?[o.position]:[]))
-  const moves:{officer:Officer;position:Position}[]=[]
-  for(const {officerId,position} of plan){
+  const ids=new Set(plan.map(row=>row.officerId))
+  if(ids.size!==plan.length)return
+  const occupied=new Set(world.officers.flatMap(o=>!ids.has(o.id)&&o.position?[o.position]:[]))
+  const changes=new Map<number,Position|null>()
+  for(const {officerId,position,from} of plan){
     const officer=people.get(officerId)
-    if(!officer||officer.locked||officer.position!==null||usedPeople.has(officer)||usedPositions.has(position)||!valid.has(position))return
-    usedPeople.add(officer);usedPositions.add(position);moves.push({officer,position})
+    if(!officer||officer.locked||officer.position!==from||position===from)return
+    if(position){
+      if(!valid.has(position)||occupied.has(position))return
+      occupied.add(position)
+    }
+    changes.set(officerId,position)
   }
-  return moves
+  return changes
 }
 
 export function previewAutoAppointment(world:World,plan:readonly AutoSeat[]){
-  const moves=validated(world,plan)
-  if(!moves)return
-  const changes=new Map(moves.map(({officer,position})=>[officer.id,position]))
-  return {...world,officers:world.officers.map(officer=>changes.has(officer.id)?{...officer,position:changes.get(officer.id)!}:officer)}
+  const changes=validated(world,plan)
+  if(!changes)return
+  return {...world,officers:world.officers.map(officer=>{
+    if(!changes.has(officer.id))return officer
+    const position=changes.get(officer.id)!
+    return {...officer,position,pickaxe:position===null?null:officer.pickaxe}
+  })}
 }
 
 export function applyAutoAppointment(world:World,plan:readonly AutoSeat[]){
-  const moves=validated(world,plan)
-  if(!moves)return false
-  for(const {officer,position} of moves)officer.position=position
+  const fresh=planAutoAppointment(world)
+  if(JSON.stringify(fresh)!==JSON.stringify(plan))return false
+  const preview=previewAutoAppointment(world,plan)
+  if(!preview)return false
+  for(const [i,officer] of preview.officers.entries()){
+    world.officers[i].position=officer.position
+    world.officers[i].pickaxe=officer.pickaxe
+  }
   return true
 }
 

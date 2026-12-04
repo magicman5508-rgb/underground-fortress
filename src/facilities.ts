@@ -31,7 +31,7 @@ export const forgeEntries=(world:Pick<World,'forge'|'oreForges'>)=>forgeKeys.fla
   const forge=forgeAt(world,key)
   return forge?[{key,forge}]:[]
 })
-export const forgeCrewCapacity=(world:Pick<World,'forge'|'oreForges'>)=>forgeEntries(world).reduce((n,{forge})=>n+forgeSize(forge).crew,0)
+export const forgeCrewCapacity=(world:Pick<World,'forge'|'oreForges'>)=>forgeEntries(world).reduce((n,{forge})=>n+forgeCrewSlots(forge),0)
 
 export function requiresForgeCrew(world:World){
   return Boolean(world.staffedSmelting||world.specializedRoles||world.parts.some(part=>part.role==='smelt'))
@@ -54,8 +54,10 @@ export function allocateForgeWorkstations(world:World,terrain=terrainFor(world))
   ready.sort((a,b)=>ranks.get(b)!-ranks.get(a)!)
   const stations=ready.map(forge=>{
     const type=forgeSize(forge),center=cellCenter(forge.anchor)
-    const positions:Array<ForgeStation>=Array.from({length:type.crew},(_,index)=>({
-      at:terrain.id({x:center.x-cellSize/2+(index+.5)*type.width*cellSize/type.crew,y:center.y}),worker:undefined,
+    // Keep visible placeholders small even for a highly upgraded but empty forge.
+    const count=Math.min(forgeCrewSlots(forge),Math.max(4,workers.length))
+    const positions:Array<ForgeStation>=Array.from({length:count},(_,index)=>({
+      at:terrain.id({x:center.x-cellSize/2+(index+.5)*type.width*cellSize/count,y:center.y}),worker:undefined,
     }))
     result.set(forge,positions)
     return {positions,rank:ranks.get(forge)!}
@@ -63,7 +65,8 @@ export function allocateForgeWorkstations(world:World,terrain=terrainFor(world))
   let assigned=0
   // Give producing facilities one worker each before filling their remaining
   // stations. Idle facilities get only the crew that is truly left over.
-  for(const rank of [2,1,0])for(let seat=0;seat<4&&assigned<workers.length;seat++){
+  const maxSeats=Math.max(...stations.map(({positions})=>positions.length))
+  for(const rank of [2,1,0])for(let seat=0;seat<maxSeats&&assigned<workers.length;seat++){
     for(const {positions,rank:priority} of stations){
       if(priority!==rank||!positions[seat]||assigned>=workers.length)continue
       positions[seat].worker=workers[assigned++]
@@ -152,6 +155,7 @@ export function surfaceFits(world:World,anchor:number,width:number){
 }
 
 export const forgeLevel=(forge:Forge)=>Math.max((forge.kind??0)+1,Number.isSafeInteger(forge.level)?forge.level!:1)
+export const forgeCrewSlots=(forge:Forge)=>forgeSize(forge).crew+Math.max(0,forgeLevel(forge)-3)
 export const forgeSpeed=(forge:Forge)=>1+Math.max(0,forgeLevel(forge)-3)*.15
 export const forgeBuildPace=(world:World)=>world.specializedRoles?0.5:1
 const forgeProductionPace=(world:World)=>world.specializedRoles?0.5:1

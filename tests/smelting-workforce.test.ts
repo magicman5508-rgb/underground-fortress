@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {addPart,addTeam,ensureSmeltingOrganization,moveWorkers,releaseExcessSmeltingWorkers,removePart,teamSize,workerSlotsAvailable} from '../src/organization.ts'
-import {availableForgePlots,buildForge,forgeCrewCapacity,forgeLot,forgeReady,forgeSize,forgeSizes,forgeSupplyCounts,queueSmelting,requiresForgeCrew,smeltingWorkers,surfaceFits} from '../src/facilities.ts'
+import {addPart,addTeam,efficiency,ensureSmeltingOrganization,moveWorkers,releaseExcessSmeltingWorkers,removePart,teamSize,workerSlotsAvailable} from '../src/organization.ts'
+import {allocateForgeWorkstations,availableForgePlots,buildForge,forgeConstructionTarget,forgeCrewCapacity,forgeProductionTiming,forgeLot,forgeReady,forgeSize,forgeSizes,forgeSupplyCounts,queueSmelting,requiresForgeCrew,smeltingWorkers,surfaceFits} from '../src/facilities.ts'
+import {upgradeQuote} from '../src/upgrade-confirm.ts'
 import {readGame} from '../src/save.ts'
 import {addWorker,createCampaignWorld,createWorld,soilResource,tick,type World} from '../src/world.ts'
 
@@ -114,4 +115,31 @@ test('release of a legacy surplus keeps the workers, cargo, queue and stocks',()
   assert.deepEqual(w.stock,stocks)
   assert.deepEqual(w.forge,forge)
   assert.equal(releaseExcessSmeltingWorkers(w),0)
+})
+
+test('upgrades beyond large add real staffed workstations to common and dedicated foundries',()=>{
+  const w=createCampaignWorld(()=>.23)
+  w.tribute=2
+  const team=w.teams.find(t=>t.job==='smelt')!
+  const common=w.forge={anchor:forgeLot(w)!,kind:2,level:4,progress:35,queue:[{type:1,count:5}],work:0}
+  assert.equal(forgeCrewCapacity(w),5)
+  const quote=upgradeQuote(w,'forge')!
+  assert.match(quote.effect,/5명 → 6명/)
+  assert.match(quote.effect,/제작 속도/)
+  for(let i=0;i<6;i++)addWorker(w,null)
+  assert(moveWorkers(w,null,team.id,5))
+  assert(!moveWorkers(w,null,team.id,1))
+  const stations=allocateForgeWorkstations(w).get(common)!
+  assert.equal(stations.filter(s=>s.worker).length,5)
+  for(const {worker,at} of stations){worker!.at=at;worker!.next=null}
+  assert(Math.abs(forgeProductionTiming(w,false,common)!.secondsPerUnit-30/(5*1.15*efficiency(w,team.id,{kind:'smelt'})))<1e-9)
+  const iron={anchor:availableForgePlots(w,2,1)[0],kind:2,level:5,progress:0,queue:[{type:1,count:2}],work:0}
+  iron.progress=forgeConstructionTarget(iron)
+  w.oreForges={1:iron}
+  assert.equal(forgeCrewCapacity(w),11)
+  assert(moveWorkers(w,null,team.id,1))
+  const plan=allocateForgeWorkstations(w)
+  assert(plan.get(iron)!.some(s=>s.worker))
+  assert.equal(new Set([...plan.values()].flatMap(rows=>rows.flatMap(s=>s.worker?[s.worker.id]:[]))).size,6)
+  assert.equal(forgeCrewCapacity(readGame({getItem:()=>JSON.stringify(w)}).world!),11)
 })

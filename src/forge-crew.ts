@@ -1,4 +1,4 @@
-import {forgeOrderReady,forgeOutputFull,forgeWorkstations} from './facilities.ts'
+import {forgeCrewSlots,forgeOrderReady,forgeOutputFull,forgeWorkstations} from './facilities.ts'
 import type {World} from './world.ts'
 
 type CrewState='vacant'|'idle'|'working'|'materials'|'storage'|'paused'
@@ -60,11 +60,12 @@ export function forgeCrewView(){
   function update(world:World,paused=false,forge=world.forge){
     const slots=forgeCrewStatus(world,paused,forge)
     const occupied=slots.filter(slot=>slot.worker).length
-    const signature=JSON.stringify(slots)
+    const capacity=forge?forgeCrewSlots(forge):0
+    const signature=JSON.stringify([capacity,slots])
     if(rendered!==signature){
       rendered=signature
-      count.textContent=occupied+' / '+slots.length
-      count.setAttribute('aria-label','현장 '+occupied+'명, 정원 '+slots.length+'명')
+      count.textContent=occupied+' / '+capacity
+      count.setAttribute('aria-label','현장 '+occupied+'명, 정원 '+capacity+'명')
       list.replaceChildren(...slots.map(({state,worker},index)=>{
         const item=node('li','forge-crew-slot')
         item.dataset.state=state
