@@ -93,3 +93,7 @@ header .tribute-clock{
 #first-shift-dismiss{padding:0 7px;color:#d5c8b9;font-size:11px;white-space:nowrap}
 #first-shift > button{flex:none}
 #tribute-guide-tip:not([hidden]){display:block;padding:5px 0;color:#ffe0a9}
+
+#tribute-housing-lock:not([hidden]){
+  display:block;padding:5px 6px;color:#ffe0a9;background:#403129;border-radius:5px;font-size:11px;line-height:1.3
+}

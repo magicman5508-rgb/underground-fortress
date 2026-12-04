@@ -52,7 +52,7 @@ export function housingTutorialTeam(world:World){
 export function housingTutorialStep(world:World):HousingTutorialStep|undefined{
   const state=world.starterExpansion
   if(!state||world.over||world.tutorial==='skipped'||state.assigned)return
-  if(state.house){
+  if(state.house||world.housing.some(housingReady)){
     if(state.worker!==undefined)return housingTutorialTeam(world)?'housing-assign':undefined
     if(world.workers.length<housingCapacity(world)&&spendable(world,4)>=workerHireCost(world,1))return 'housing-hire'
     return
@@ -459,7 +459,10 @@ export function hireWorkers(world:World,count:BatchSize){
   const tutorial=world.starterExpansion
   for(let i=0;i<count;i++){
     const worker=addWorker(world,null)
-    if(tutorial?.house&&tutorial.worker===undefined)tutorial.worker=worker.id
+    if(tutorial&&tutorial.worker===undefined&&(tutorial.house||world.housing.some(housingReady))){
+      tutorial.house=true
+      tutorial.worker=worker.id
+    }
   }
   return true
 }

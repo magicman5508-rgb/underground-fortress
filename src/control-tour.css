@@ -14,7 +14,7 @@
 .control-tour-actions{display:flex;align-items:center;gap:4px}
 #control-tour button{min-height:42px;font-size:12px;color:#d7cbbd;border-color:#68606b;background:#2a2a34;padding-inline:8px}
 #control-tour-next{color:#f8e5c3!important}
-#app:is([data-intro-tour],[data-guide]) :is(header,main,#game-tools) button:not([data-guide-target]):not(#control-tour button):not(#first-shift-dismiss):not(#first-shift-action){
+#app:is([data-intro-tour],[data-guide]) :is(header,main,#game-tools) button:not([data-guide-target]):not(#control-tour button):not(#first-shift-dismiss):not(#first-shift-action):not([data-first-ore-highlight]){
   filter:brightness(.53) saturate(.45)
 }
 #app[data-intro-tour] #canvas{pointer-events:none}

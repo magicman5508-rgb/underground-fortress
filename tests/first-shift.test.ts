@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {firstShift} from '../src/first-shift.ts'
 import {currentDay,payTribute,roundDayLength,tributeReport} from '../src/expedition.ts'
-import {addTunnel,createCampaignWorld,starterPassage,tick} from '../src/world.ts'
+import {addTunnel,createCampaignWorld,soilResource,starterPassage,tick} from '../src/world.ts'
 import {readGame} from '../src/save.ts'
 
 type Round=ReturnType<typeof createCampaignWorld>
@@ -49,4 +49,14 @@ test('completion and skipping persist in that round, and finished rounds have no
   delete world.tutorial
   world.over=true
   assert.equal(stage(world),undefined)
+})
+
+test('the first offer is not taught before the housing lesson unlocks it',()=>{
+  const world=createCampaignWorld(()=>.35)
+  world.stock[soilResource]=42
+  const ready={
+    day:2,over:false,tribute:0,hasTunnel:true,digging:false,report:tributeReport(world),
+  }
+  assert.equal(firstShift({...ready,earlyOfferLocked:true}),undefined)
+  assert.equal(firstShift({...ready,earlyOfferLocked:false}),'offer')
 })

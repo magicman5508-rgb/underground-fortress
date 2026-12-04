@@ -17,3 +17,9 @@ main:has(#confirm:not([hidden])) #field-alerts{bottom:98px}
   display:block;margin:4px 0 2px;padding:4px 5px;color:#ffe3a5;
   border-left:2px solid #d5a063;background:#393042;font-size:11px;line-height:1.25
 }
+
+#app:not([data-intro-tour]) :is(#ore-mine,#ore-discovery-open)[data-first-ore-highlight]{
+  background:linear-gradient(#6f492d,#392826);color:#fff5ce;border-color:#ffc66d;
+  outline:2px solid #ffe1a0;outline-offset:-2px;
+  box-shadow:inset 0 0 0 1px #8e532a,0 0 10px #fbbf7580;
+}
