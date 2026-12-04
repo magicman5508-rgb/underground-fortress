@@ -9,6 +9,8 @@ import smithArtwork from './art/guild-smithy.svg?url'
 import dragonFlightArtwork from './art/tribute-dragon-flight.webp?url'
 import dragonRestArtwork from './art/tribute-dragon-perched.webp?url'
 import {DragonVisit,tributeFlight,type DragonPose} from './dragon-visit.ts'
+import {dragonMotion} from './dragon-motion.ts'
+import {createDragonSkin} from './dragon-skin.ts'
 import {altarBadge,drawAltarBadgeIcon,drawDragonGround,drawDragonOffering,drawTribute,tributeTop} from './tribute-art.ts'
 import {ingotNames,materials} from './expedition.ts'
 import {housingCells,housingPlot,housingReady,housingTypes} from './organization.ts'
@@ -62,8 +64,8 @@ export class MineMap extends Phaser.Scene {
   private readonly dragonVisit=new DragonVisit()
   private readonly reducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)')
   private dragonGround!:Phaser.GameObjects.Graphics
-  private dragonFlight!:Phaser.GameObjects.Image
-  private dragonRest!:Phaser.GameObjects.Image
+  private dragonFlight!:ReturnType<typeof createDragonSkin>
+  private dragonRest!:ReturnType<typeof createDragonSkin>
   private dragonOffering!:Phaser.GameObjects.Graphics
   private altarArt?:Phaser.GameObjects.Image
   private altarHud?:{container:Phaser.GameObjects.Container;ink:Phaser.GameObjects.Graphics;labels:Phaser.GameObjects.Text[];key:string;width:number}
@@ -103,12 +105,8 @@ export class MineMap extends Phaser.Scene {
     this.sparks=this.add.graphics()
     this.piles=this.add.graphics()
     this.dragonGround=this.add.graphics()
-    const dragon=(key:string,width:number)=>{
-      const art=this.add.image(0,0,key).setOrigin(1,1).setFlipX(true).setVisible(false)
-      return art.setDisplaySize(width,art.height*width/art.width)
-    }
-    this.dragonFlight=dragon('tribute-dragon-flight',482)
-    this.dragonRest=dragon('tribute-dragon-perched',422)
+    this.dragonFlight=createDragonSkin(this,'tribute-dragon-flight','flight',482)
+    this.dragonRest=createDragonSkin(this,'tribute-dragon-perched','perched',422)
     this.dragonOffering=this.add.graphics()
     prepareWorkerArt(this)
     this.cameras.main.setBackgroundColor(0x17263c)
@@ -234,7 +232,7 @@ export class MineMap extends Phaser.Scene {
     if(!camera?.height||!camera.width||!this.world().specializedRoles)return
     const {anchor,width}=altarSite(this.world()),x=(xAt(anchor)+width/2)*size
     camera.setZoom(Math.min(1,camera.width/474,camera.height/233))
-    camera.centerOn(x-123,ground-63)
+    camera.centerOn(x-123,ground-82)
     this.constrain()
   }
   focusWarehouse(){
@@ -593,17 +591,16 @@ export class MineMap extends Phaser.Scene {
     const collection=world.tributeCollected
     if(!collection||!pose){
       if(this.dragonRest.visible||this.dragonFlight.visible){
-        this.dragonRest.setVisible(false);this.dragonFlight.setVisible(false)
+        this.dragonRest.hide();this.dragonFlight.hide()
         this.dragonOffering.clear();this.dragonGround.clear()
       }
       return
     }
     const {anchor,width}=altarSite(world),x=(xAt(anchor)+width/2)*size
     const px=x+44+pose.x,py=ground+pose.y
-    // Cross-fade wing positions only while landing and lifting off.
-    this.dragonFlight.setVisible(pose.fold<1).setAlpha(1-pose.fold).setPosition(px,py)
-      .setAngle(pose.angle)
-    this.dragonRest.setVisible(pose.fold>0).setAlpha(pose.fold).setPosition(px,py).setAngle(pose.angle)
+    const motion=dragonMotion(elapsed,pose,reduced)
+    this.dragonFlight.show(px,py,pose.angle,1-pose.fold,motion)
+    this.dragonRest.show(px,py,pose.angle,pose.fold,motion)
     drawDragonGround(this.dragonGround.clear(),x,ground,pose,elapsed,reduced)
     drawDragonOffering(this.dragonOffering.clear(),collection.items,x,ground,pose,elapsed,reduced)
   }
