@@ -41,7 +41,7 @@ export function digPlanState(order:DigOrder,bore:undefined|Work){
 export const oreProductionSeconds=25
 export const orePileCapacity=8
 export type World={
-  version:7;starterBeds?:10;digProfile?:'strata';warehouseLevel?:number;undergroundWarehouses?:UndergroundWarehouse[];rulesVersion?:2;specializedRoles?:true;staffedSmelting?:true;forgeSupply?:true;forgeTeamSetup?:true;autoSmelt?:true;autoSmeltNext?:OreForgeKey;forge?:Forge;stoneForge?:Forge;oreForges?:Partial<Record<OreForgeKey,Forge>>;officers:Officer[];cards:Candidate[];housing:Housing[];oreMined:Record<number,number>;oreExcluded:number[];oreBaseline?:number[];oreRichness?:'lean';soilRemainder:number;stoneRemainder:number;cells:Cell[];veins:Vein[];workers:Worker[];parts:Part[];teams:Team[];orders:Order[];tunnels:Tunnel[]
+  version:7;starterBeds?:10;digProfile?:'strata';warehouseLevel?:number;undergroundWarehouses?:UndergroundWarehouse[];rulesVersion?:2;specializedRoles?:true;staffedSmelting?:true;forgeSupply?:true;forgeTeamSetup?:true;autoStone?:true;autoSmelt?:true;autoSmeltNext?:OreForgeKey;forge?:Forge;stoneForge?:Forge;oreForges?:Partial<Record<OreForgeKey,Forge>>;officers:Officer[];cards:Candidate[];housing:Housing[];oreMined:Record<number,number>;oreExcluded:number[];oreBaseline?:number[];oreRichness?:'lean';soilRemainder:number;stoneRemainder:number;cells:Cell[];veins:Vein[];workers:Worker[];parts:Part[];teams:Team[];orders:Order[];tunnels:Tunnel[]
   stock:number[];ingots:number[];recruitTickets?:number;serial:number;time:number;tribute:number;tributeNoticeSeen?:number;tributeAltar?:TributeAltar;tributeCollected?:TributeCollection;over:boolean;tributeFailure?:TributeReport
   altar:boolean;revived:boolean;pickaxes:Pickaxe[];relics:number[];activeRelics:number[]
 }
@@ -949,7 +949,7 @@ export function tick(world:World,dt:number){
   advanceClock(world,dt,elapsed=>simulateWork(world,elapsed))
 }
 function simulateWork(world:World,dt:number){
-  if(world.autoSmelt&&Math.floor(world.time+1e-8)>Math.floor(world.time-dt+1e-8))reserveAutoSmelting(world)
+  if((world.autoSmelt||world.autoStone)&&Math.floor(world.time+1e-8)>Math.floor(world.time-dt+1e-8))reserveAutoSmelting(world)
   const crewRequired=requiresForgeCrew(world),forges=forgeEntries(world).map(e=>e.forge)
   if(!crewRequired)for(const forge of forges)advanceSmelting(world,dt,forge)
   const terrain=terrainFor(world),ore=oreGround(world,terrain)

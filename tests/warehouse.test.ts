@@ -19,7 +19,7 @@ test('warehouse upgrades consume their cost only once, add usable floors, and co
   assert.equal(upgradeWarehouse(w),false)
   assert.equal(w.warehouseLevel,undefined)
   for(const [i,cost] of [{soil:18,stone:4},{soil:28,stone:7},{soil:40,stone:10}].entries()){
-    assert.deepEqual(warehouseUpgradeCost(w),cost)
+    assert.deepEqual(warehouseUpgradeCost(w),{...cost,iron:0})
     w.stock[soilResource]=cost.soil+30
     w.stock[4]=cost.stone
     w.stock[1]=12
@@ -33,6 +33,9 @@ test('warehouse upgrades consume their cost only once, add usable floors, and co
   for(let next=5;next<=20;next++){
     const cost=warehouseUpgradeCost(w)!
     assert.ok(cost.stone<=warehouseCapacity(w)[4])
+    assert.equal(cost.soil,0)
+    w.ingots[1]=cost.iron
+
     w.stock[soilResource]=cost.soil+30
     w.stock[4]=cost.stone
     assert.equal(upgradeWarehouse(w),true)

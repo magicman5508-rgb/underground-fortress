@@ -32,8 +32,8 @@ export const housingTypes=[
 ]
 const specialistHousingCosts=[
   {soil:12,stone:4,iron:0},
-  {soil:24,stone:8,iron:3},
-  {soil:42,stone:14,iron:7},
+  {soil:0,stone:12,iron:3},
+  {soil:0,stone:21,iron:7},
 ] as const
 export function housingBuildCost(world:Pick<World,'specializedRoles'>,kind:number){
   return world.specializedRoles?specialistHousingCosts[kind]:housingTypes[kind]

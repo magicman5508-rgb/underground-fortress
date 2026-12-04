@@ -6,12 +6,12 @@ import {soilResource,type World} from './world.ts'
 export type UpgradeKind='forge'|'warehouse'
 export type UpgradeQuote={
   kind:UpgradeKind;key:string;foundry?:ForgeKey;label:string;effect:string;note?:string;soil:number;stone:number;
-  soilShort:number;stoneShort:number
+  soilShort:number;stoneShort:number;iron:number;ironShort:number
 }
 
 export function upgradeQuote(world:World,kind:UpgradeKind,foundry:ForgeKey='general'):UpgradeQuote|undefined{
   if(world.over)return
-  const price=(cost:{soil:number;stone:number})=>({...cost,
+  const price=(cost:{soil:number;stone:number;iron?:number})=>({...cost,iron:cost.iron??0,ironShort:Math.max(0,(cost.iron??0)-spendable(world,1,true)),
     soilShort:Math.max(0,cost.soil-spendable(world,soilResource)),stoneShort:Math.max(0,cost.stone-world.stock[4]),
   })
   if(kind==='warehouse'){
@@ -19,7 +19,7 @@ export function upgradeQuote(world:World,kind:UpgradeKind,foundry:ForgeKey='gene
     if(!cost)return
     const level=warehouseLevel(world),next=level+1
     const before=warehouseCombinedCapacity(world),after=warehouseCombinedCapacity({...world,warehouseLevel:next})
-    return {kind,key:[next,cost.soil,cost.stone].join('/'),label:'창고 '+level+'층 → '+next+'층',
+    return {kind,key:[next,cost.soil,cost.stone,cost.iron].join('/'),label:'창고 '+level+'층 → '+next+'층',
       effect:'총 저장 한도 '+before+'개 → '+after+'개',...price(cost)}
   }
   const forge=forgeAt(world,foundry),plan=forgeUpgrade(world,foundry)
@@ -36,11 +36,11 @@ export function upgradeQuote(world:World,kind:UpgradeKind,foundry:ForgeKey='gene
 
 export function applyConfirmedUpgrade(world:World,quote:UpgradeQuote){
   const fresh=upgradeQuote(world,quote.kind,quote.foundry)
-  if(!fresh||fresh.key!==quote.key||fresh.soilShort||fresh.stoneShort)return false
+  if(!fresh||fresh.key!==quote.key||fresh.soilShort||fresh.stoneShort||fresh.ironShort)return false
   return quote.kind==='forge'?upgradeForge(world,quote.foundry):upgradeWarehouse(world)
 }
 
-export function upgradeConfirmation(world:()=>World,resourceIcon:(id:number)=>SVGSVGElement){
+export function upgradeConfirmation(world:()=>World,resourceIcon:(id:number)=>SVGSVGElement,ingotIcon:(id:number)=>SVGSVGElement){
   const make=<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string)=>{
     const element=document.createElement(tag)
     if(text!==undefined)element.textContent=text
@@ -54,14 +54,14 @@ export function upgradeConfirmation(world:()=>World,resourceIcon:(id:number)=>SV
   const facility=make('strong'),effect=make('p'),note=make('small')
   const materials=make('div')
   materials.className='upgrade-confirm-materials'
-  const chip=(id:number,label:string)=>{
+  const chip=(id:number,label:string,ingot=false)=>{
     const item=make('span'),value=make('b')
     item.className='building-material'
-    item.append(resourceIcon(id),make('span',label),value)
+    item.append(ingot?ingotIcon(id):resourceIcon(id),make('span',label),value)
     materials.append(item)
     return {item,value}
   }
-  const soil=chip(soilResource,'흙'),stone=chip(4,'석재')
+  const soil=chip(soilResource,'흙'),stone=chip(4,'석재'),iron=chip(1,'철괴',true)
   const status=make('p')
   status.className='upgrade-confirm-status'
   status.setAttribute('role','status')
@@ -86,10 +86,11 @@ export function upgradeConfirmation(world:()=>World,resourceIcon:(id:number)=>SV
     const stale=!fresh||fresh.key!==expected.key
     soil.item.classList.toggle('is-short',!!fresh?.soilShort)
     stone.item.classList.toggle('is-short',!!fresh?.stoneShort)
+    iron.item.classList.toggle('is-short',!!fresh?.ironShort)
     set(status,stale?'시설 상태가 바뀌었어요. 다시 선택해 주세요.':[
-      fresh.soilShort?'흙 '+fresh.soilShort+'개 부족':'',fresh.stoneShort?'석재 '+fresh.stoneShort+'개 부족':'',
+      fresh.soilShort?'흙 '+fresh.soilShort+'개 부족':'',fresh.stoneShort?'석재 '+fresh.stoneShort+'개 부족':'',fresh.ironShort?'철괴 '+fresh.ironShort+'개 부족':'',
     ].filter(Boolean).join(' · '))
-    apply.disabled=stale||!!fresh?.soilShort||!!fresh?.stoneShort
+    apply.disabled=stale||!!fresh?.soilShort||!!fresh?.stoneShort||!!fresh?.ironShort
   }
   cancel.onclick=close
   dialog.addEventListener('cancel',event=>{event.preventDefault();close()})
@@ -107,6 +108,11 @@ export function upgradeConfirmation(world:()=>World,resourceIcon:(id:number)=>SV
     set(facility,quote.label);set(effect,quote.effect);set(note,quote.note??'')
     note.hidden=!quote.note
     set(soil.value,String(quote.soil));set(stone.value,String(quote.stone))
+    set(iron.value,String(quote.iron))
+    // Inline display is needed because the material class defines its own display.
+    soil.item.style.display=quote.soil?'':'none'
+    stone.item.style.display=quote.stone?'':'none'
+    iron.item.style.display=quote.iron?'':'none'
     dialog.showModal()
     refresh()
   }}

@@ -11,7 +11,7 @@ const advance=(world:World,seconds:number,stop=()=>false)=>{
 }
 function readyForge(world:World,kind:number){
   world.stock[soilResource]=80
-  world.stock[4]=10
+  world.stock[4]=forgeSizes[kind].cost.stone
   assert.ok(buildForge(world,availableForgePlots(world,kind)[0],kind))
   const forge=world.forge!
   advance(world,110,()=>forgeReady(forge))

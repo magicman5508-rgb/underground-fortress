@@ -16,7 +16,7 @@ export const warehouseBaseHeight=112,warehouseFloorHeight=23,warehouseRoofHeight
 export const warehouseHeight=(level:number)=>warehouseBaseHeight+(Math.min(visibleWarehouseFloors,level)-1)*warehouseFloorHeight
 const costs=[{soil:18,stone:4},{soil:28,stone:7},{soil:40,stone:10}]
 export type UndergroundWarehouse={anchor:number;progress:number}
-export const undergroundWarehouseCost={soil:140,stone:24,iron:12}
+export const undergroundWarehouseCost={soil:0,stone:30,iron:12}
 export const undergroundWarehouseSeconds=90
 export const undergroundWarehouseReady=(site:UndergroundWarehouse)=>site.progress>=undergroundWarehouseSeconds
 export const undergroundWarehouseCount=(world:World)=>world.undergroundWarehouses?.filter(undergroundWarehouseReady).length??0
@@ -58,14 +58,20 @@ export const stockPercent=(amount:number,capacity:number)=>Math.floor(stockFract
 export function warehouseUpgradeCost(world:World){
   const level=warehouseLevel(world)
   if(!isWarehouseLevel(level+1))return undefined
-  return costs[level-1]??{soil:52+(level-4)*12,stone:14+(level-4)*4}
+  if(level<4)return {...costs[level-1],iron:0}
+  return {soil:0,stone:20+(level-4)*4,iron:3+(level-4)*2}
+}
+
+export function canAffordWarehouseUpgrade(world:World,cost=warehouseUpgradeCost(world)){
+  return !world.over&&!!cost&&spendable(world,soilResource)>=cost.soil&&world.stock[4]>=cost.stone&&spendable(world,1,true)>=cost.iron
 }
 
 export function upgradeWarehouse(world:World){
   const level=warehouseLevel(world),cost=warehouseUpgradeCost(world)
-  if(world.over||!cost||spendable(world,soilResource)<cost.soil||world.stock[4]<cost.stone)return false
+  if(!cost||!canAffordWarehouseUpgrade(world,cost))return false
   world.stock[soilResource]-=cost.soil
   world.stock[4]-=cost.stone
+  world.ingots[1]-=cost.iron
   world.warehouseLevel=level+1
   return true
 }

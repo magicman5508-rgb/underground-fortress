@@ -64,6 +64,7 @@ function currentWorld(raw:string|null):World|null{
   if(world.oreRichness!=='lean')delete world.oreRichness
   normalizeTeamNames(world)
   releaseFormerTeamOfficers(world)
+  if(world.autoStone!==true)delete world.autoStone
   if(world.autoSmelt!==true)delete world.autoSmelt
   if(!validAutoSmeltCursor(world.autoSmeltNext))delete world.autoSmeltNext
   if(!Number.isSafeInteger(world.recruitTickets)||(world.recruitTickets??0)<0)delete world.recruitTickets

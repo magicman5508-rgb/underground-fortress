@@ -86,3 +86,40 @@ test('automatic reservations can be delivered and smelted in all three dedicated
   assert.deepEqual(loads(w),[0,0,0])
   assert.equal(w.stock[3],0)
 })
+
+test('stone works auto can run alone without coal, survives saving, and delivers through existing workers',()=>{
+  let w=prepare()
+  assert(buildForge(w,availableForgePlots(w,0,'stone')[0],0,'stone'))
+  w.stoneForge!.progress=forgeSizes[0].seconds
+  w.stock[3]=0; w.stock[4]=0; w.stock[6]=46 // First tribute keeps 30; only two outputs available.
+  addWorker(w,w.teams.find(t=>t.foundry==='stone')!.id)
+  addWorker(w,w.teams.find(t=>t.job==='forgeSupply')!.id)
+  for(let i=0;i<12;i++)tick(w,.1)
+  assert.equal(forgeLoad(w.stoneForge!),0)
+  w.autoStone=true
+  w=readGame({getItem:()=>JSON.stringify(w)}).world!
+  assert.equal(w.autoStone,true)
+  for(let i=0;i<2500&&w.stock[4]<2;i++)tick(w,.05)
+  assert.equal(w.stock[4],2)
+  assert.deepEqual(loads(w),[0,0,0])
+  assert.equal(w.stock[3],0)
+  assert.equal(w.stock[6]+(w.tributeAltar?.items.find(item=>item.index===6)?.count??0),30)
+})
+
+test('auto stone stops at the shared storage reservation or queue limit; switching it off keeps orders',()=>{
+  const w=prepare()
+  assert(buildForge(w,availableForgePlots(w,0,'stone')[0],0,'stone'))
+  w.stoneForge!.progress=forgeSizes[0].seconds
+  w.stock[6]=100;w.stock[4]=13
+  w.autoStone=true
+  assert.equal(reserveAutoSmelting(w),1)
+  assert.equal(reserveAutoSmelting(w),1)
+  assert.equal(reserveAutoSmelting(w),0)
+  assert.equal(forgeLoad(w.stoneForge!),2)
+  w.stock[4]=0
+  assert.equal(reserveAutoSmelting(w),0)
+  const snapshot=structuredClone(w.stoneForge!.queue)
+  delete w.autoStone
+  assert.equal(reserveAutoSmelting(w),0)
+  assert.deepEqual(w.stoneForge!.queue,snapshot)
+})

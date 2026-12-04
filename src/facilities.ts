@@ -5,8 +5,8 @@ import {cellCenter,cellSize,columns,depot,idAt,origin,soilResource,surface,terra
 
 export const forgeSizes=[
   {name:'소형 제련소',width:2,height:1,crew:1,cost:{soil:8,stone:2},seconds:25},
-  {name:'중형 제련소',width:3,height:1,crew:2,cost:{soil:17,stone:5},seconds:42},
-  {name:'대형 제련소',width:4,height:2,crew:4,cost:{soil:30,stone:9},seconds:65},
+  {name:'중형 제련소',width:3,height:1,crew:2,cost:{soil:0,stone:7},seconds:42},
+  {name:'대형 제련소',width:4,height:2,crew:4,cost:{soil:0,stone:13},seconds:65},
 ] as const
 // The old surface forge counts as a small forge without migrating its queue or progress.
 export const forgeWidth=forgeSizes[0].width
@@ -273,8 +273,8 @@ export function forgeUpgrade(world:World,key:ForgeKey='general'){
   const level=forgeLevel(forge)+1,kind=Math.min(level-1,2),next=forgeSizes[kind]
   if(!Number.isSafeInteger(level))return undefined
   const old=forgeSize(forge),anchor=forgeLot(world,undefined,key)
-  const cost=level<=3?{soil:next.cost.soil-old.cost.soil,stone:next.cost.stone-old.cost.stone}:
-    {soil:32+(level-4)*10,stone:12+(level-4)*3}
+  const cost=level<=3?{soil:0,stone:next.cost.stone-old.cost.stone}:
+    {soil:0,stone:15+(level-4)*3}
   return {kind,level,next,anchor,cost,relocates:anchor!==undefined&&anchor!==forge.anchor}
 }
 export function upgradeForge(world:World,key:ForgeKey='general'){

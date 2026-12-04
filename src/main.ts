@@ -30,7 +30,7 @@ import {pickaxePicture} from './forge-visual.ts'
 import './forge-visual.css'
 import {buildingPicture,type BuildingPicture} from './building-art.ts'
 import './building-cards.css'
-import {stockPercent,warehouseIngotSpace,warehouseFillColors,warehouseCapacity,warehouseCombinedCapacity,warehouseIngotCapacity,warehouseLevel,warehouseStored,warehouseTarget,warehouseUpgradeCost,buildUndergroundWarehouse,canAffordUndergroundWarehouse,undergroundWarehouseCost,undergroundWarehouseCount,undergroundWarehousePlots} from './warehouse.ts'
+import {stockPercent,warehouseIngotSpace,warehouseFillColors,warehouseCapacity,warehouseCombinedCapacity,warehouseIngotCapacity,warehouseLevel,warehouseStored,warehouseTarget,warehouseUpgradeCost,canAffordWarehouseUpgrade,buildUndergroundWarehouse,canAffordUndergroundWarehouse,undergroundWarehouseCost,undergroundWarehouseCount,undergroundWarehousePlots} from './warehouse.ts'
 import './typography.css'
 import './guild-theme.css'
 import './first-shift.css'
@@ -273,8 +273,8 @@ function refreshWarehouse(){
   }
   const cost=warehouseUpgradeCost(world)
   const upgrade=body.querySelector<HTMLButtonElement>('.warehouse-upgrade button')!
-  const canAfford=Boolean(cost&&spendable(world,buildingSoilResource)>=cost.soil&&world.stock[4]>=cost.stone)
-  body.querySelector('.warehouse-cost')!.textContent=cost?'위층 추가 시 기본 저장 한도의 50%가 더해져요. 필요: 흙 '+cost.soil+'개 · 석재 '+cost.stone+'개'+(canAfford?'':' · 재료 부족'):'더 증축할 수 없어요.'
+  const canAfford=canAffordWarehouseUpgrade(world,cost)
+  body.querySelector('.warehouse-cost')!.textContent=cost?'필요: '+buildMaterials(cost).filter(item=>item.amount>0).map(item=>(item.ingot?ingotNames:resources)[item.index]+' '+item.amount+'개').join(' · ')+(canAfford?'':' · 재료 부족'):'더 증축할 수 없어요.'
   upgrade.textContent=cost?level+1+'층으로 증축':'최대 층수 도달'
   upgrade.disabled=world.over||!canAfford
 }
@@ -282,6 +282,9 @@ const buildSizes=['소형','중형','대형']
 type BuildCost={index:number;amount:number;ingot?:true}
 type BuildChoice={name:string;title?:string;tier:number;cost:BuildCost[];open:()=>void;available?:()=>boolean}
 const soilAndStone=(soil:number,stone:number):BuildCost[]=>[{index:buildingSoilResource,amount:soil},{index:4,amount:stone}]
+const buildMaterials=(cost:{soil:number;stone:number;iron:number}):BuildCost[]=>[
+  ...soilAndStone(cost.soil,cost.stone),{index:1,amount:cost.iron,ingot:true},
+]
 function buildChoiceGrid(kind:BuildingPicture,choices:BuildChoice[]){
   const grid=make('div',undefined,'building-card-grid')
   const updates=choices.map(choice=>{
@@ -374,7 +377,7 @@ function housingConstruction(){
     const cost=housingBuildCost(world,i)
     return {
       name:buildSizes[i],title:type.name,tier:i,
-      cost:[...soilAndStone(cost.soil,cost.stone),{index:1,amount:cost.iron,ingot:true}],
+      cost:buildMaterials(cost),
       available:()=>isAvailable(i),open:()=>startHousingPlacement(i,housingConstruction),
     }
   }))
@@ -445,11 +448,11 @@ function warehouseConstruction(){
   const underground=undergroundWarehouseCost
   const cards=buildChoiceGrid('warehouse',[
     ...(cost?[{
-      name:'지상 '+(level+1)+'층 증축',tier:Math.min(4,level),cost:soilAndStone(cost.soil,cost.stone),
+      name:'지상 '+(level+1)+'층 증축',tier:Math.min(4,level),cost:buildMaterials(cost),
       open:()=>upgradePrompt.open('warehouse',()=>commit(warehouseConstruction)),
     }]:[]),
     {
-      name:'지하 창고',tier:0,cost:[...soilAndStone(underground.soil,underground.stone),{index:1,amount:underground.iron,ingot:true}],
+      name:'지하 창고',tier:0,cost:buildMaterials(underground),
       available:()=>undergroundWarehousePlots(world).length>0,
       open:startUndergroundWarehouse,
     },
@@ -555,20 +558,21 @@ function forge(){
   const facility=forgeAt(world,key)
   if(surfaceForge){
     const controls=make('div',undefined,'forge-auto')
-    const enabled=world.autoSmelt===true
+    const setting=key==='stone'?'autoStone':'autoSmelt'
+    const enabled=world[setting]===true
     const toggle=button(enabled?'자동 생산 켜짐':'자동 생산 꺼짐',()=>{
       if(world.over)return
-      if(world.autoSmelt)delete world.autoSmelt
-      else world.autoSmelt=true
+      if(world[setting])delete world[setting]
+      else world[setting]=true
       commit(forge)
       body.querySelector<HTMLButtonElement>('.forge-auto button')?.focus({preventScroll:true})
     })
     toggle.disabled=world.over
-    toggle.setAttribute('aria-label','철·구리·금 자동 생산')
+    toggle.setAttribute('aria-label',key==='stone'?'석재 자동 생산':'철·구리·금 자동 생산')
     toggle.setAttribute('aria-pressed',String(enabled))
-    controls.append(make('small','철·구리·금 전용 · 순서대로 예약'),toggle)
+    controls.append(make('small',key==='stone'?'남는 흙으로 석재 예약':'철·구리·금 전용 · 순서대로 예약'),toggle)
     body.append(foundryTabs(forge))
-    if(key!=='stone')body.append(controls)
+    if(key!=='stone'||facility)body.append(controls)
   }
   const canSmelt=!surfaceForge||!!facility&&forgeReady(facility)
   const notice=make('small',undefined,'forge-queue-notice')
@@ -1700,7 +1704,7 @@ function hud(){
   if(tribute)refreshExpeditionTribute(tribute,warning)
   refreshIdleHud()
 }
-const upgradePrompt=upgradeConfirmation(()=>world,resourceIcon)
+const upgradePrompt=upgradeConfirmation(()=>world,resourceIcon,ingotIcon)
 hud()
 persist()
 let previous=performance.now()
