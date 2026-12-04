@@ -1,4 +1,4 @@
-import {forgeCrewCapacity,smeltingWorkers} from './facilities.ts'
+import {forgeAt,forgeCrewCapacity,forgeCrewSlots,forgeKeys,forgeName,teamFoundry,type ForgeKey,smeltingWorkers} from './facilities.ts'
 import {applyAutoAppointment,autoAppointmentEffects,planAutoAppointment,previewAutoAppointment} from './auto-appointment.ts'
 import {organizationArt} from './organization-art.ts'
 import {ingotIcon} from './forge-queue.ts'
@@ -7,7 +7,7 @@ import {officerPortrait} from './officer-portrait.ts'
 import {coreOption,optionName,rarities,train,trainingCost,trainingResource,resolveTraining,type Profile} from './recruit.ts'
 import {autoWorkerTools,equipmentOptions,equip,ingotNames,materials,spendable,snapshot,type Legacy,type Pickaxe} from './expedition.ts'
 import {activeMiningRates,resources,xAt,yAt,type World} from './world.ts'
-import {addTeam,changeTeamJob,applyStarterRoster,planStarterRoster,nextTeamName,shownTeamEffects,teamCategories,teamPresets,appoint,appointmentImpact,batchSizes,bulkDismiss,canBulkDismiss,buildHousing,cardsMissing,comparisons,discardCards,dismiss,hireWorkers,recruitToRoster,officerSlots,storePendingCards,
+import {addTeam,changeTeamFoundry,changeTeamJob,applyStarterRoster,planStarterRoster,nextTeamName,shownTeamEffects,teamCategories,teamPresets,appoint,appointmentImpact,batchSizes,bulkDismiss,canBulkDismiss,buildHousing,cardsMissing,comparisons,discardCards,dismiss,hireWorkers,recruitToRoster,officerSlots,storePendingCards,
   canAffordHousing,canRemoveHousing,housingBuildCost,housingCapacity,housingFits,housingOccupancy,housingPlot,housingReady,housingSurfacePlots,housingTypes,jobNames,jobsFor,keepCard,moveWorkers,
   officerAt,optionActive,positionName,positions,recommendPosition,removeHousing,removePart,removeTeam,reserveCount,
   officerLimit,sortOfficers,teamCanDig,teamCanMine,teamJob,teamLimit,teamSize,traitActive,workerHireCost,workerSlotsAvailable,type Officer,type Position,type Job,type RecruitPayment,type RosterSort} from './organization.ts'
@@ -37,7 +37,7 @@ export const pickTitle=(pick:Pickaxe)=>materials[pick.material].name+' 곡괭이
 export const pickDetail=(pick:Pickaxe)=>pick.perks.map(perk=>equipmentOptions[perk.id]+' +'+perk.value+'%').join(' · ')
 
 // Keep the visible rarity label: card borders and ranks are not color-only cues.
-function collectible(card:Pick<Officer,'id'|'name'|'profile'>,role:string,variant:'roster'|'candidate'|'detail',waiting=false,assigned=false){
+export function collectible(card:Pick<Officer,'id'|'name'|'profile'>,role:string,variant:'roster'|'candidate'|'detail',waiting=false,assigned=false){
   const tier=rarities[card.profile.rarity]
   const frame=node('span',undefined,'guild-card guild-card-'+variant)
   frame.style.setProperty('--guild-rarity',tier.color)
@@ -307,6 +307,9 @@ export function management(api:{
         if(title.bottom+94>viewport.bottom)dialog.scrollTop+=title.top-viewport.top-64
       })
     }
+    const foundryChoices:[string,string][]=[['','자동 배치'],...forgeKeys.map((key):[string,string]=>
+      [String(key),forgeName(key)+(forgeAt(w,key)?'':' · 미건설')])]
+    const parseFoundry=(value:string):ForgeKey|undefined=>forgeKeys.find(key=>String(key)===value)
     const smelters=smeltingWorkers(w).length,smithSeats=forgeCrewCapacity(w)
     for(const part of w.parts){
       const teams=w.teams.filter(t=>t.part===part.id)
@@ -371,6 +374,11 @@ export function management(api:{
       for(const {team,effects} of groups){
         const members=teamSize(w,team.id),jobId=teamJob(w,team)??jobsFor(part.role,w.specializedRoles)[0]
         const leader=officerAt(w,`team:${team.id}`)
+        const smithTeam=jobId==='smelt'
+        const foundry=teamFoundry(team)
+        const building=foundry===undefined?undefined:forgeAt(w,foundry)
+        const assigned=foundry===undefined?smelters:smeltingWorkers(w,foundry).length
+        const capacity=foundry===undefined?smithSeats:building?forgeCrewSlots(building):0
         const detail=node('section',undefined,'org-team')
         const teamOpen=!candidate&&openedTeams.has(team.id)
         const toggle=toolToggle('',settings.id,teamOpen,()=>{
@@ -385,7 +393,9 @@ export function management(api:{
         toggle.dataset.orgFocus='team-'+team.id
         const title=node('span',undefined,'org-team-title')
         title.append(organizationArt(jobId),node('strong',team.name))
-        toggle.append(title,organizationSlot('팀장',leader))
+        toggle.append(title)
+        if(smithTeam)toggle.append(node('small',(foundry===undefined?'자동 배치':forgeName(foundry))+' · '+assigned+'/'+capacity+'명','org-foundry-count'))
+        toggle.append(organizationSlot('팀장',leader))
         if(candidate){
           choosePosition(toggle,`team:${team.id}`)
           detail.append(toggle,staffIcons(members,team.name+' 인부 '+members+'명'))
@@ -396,7 +406,6 @@ export function management(api:{
         staff.setAttribute('role','group')
         staff.setAttribute('aria-label',team.name+' 인원')
         const freeSlots=workerSlotsAvailable(w,team.id)
-        const smithTeam=jobId==='smelt'
         const adjust=(adding:boolean)=>{
           const label=adding?'1명 배치':'1명 미배치'
           const key=(adding?'plus-':'minus-')+team.id
@@ -407,11 +416,11 @@ export function management(api:{
             }
           },w.over||(adding?!unassigned||!freeSlots:!members))
           button.setAttribute('aria-label',team.name+' '+label)
-          button.title=adding&&smithTeam&&!freeSlots?(smithSeats?'제련소 작업 자리 가득 참':'제련소를 먼저 건설하세요'):label
+          button.title=adding&&smithTeam&&!freeSlots?(capacity?'제련소 작업 자리 가득 참':'제련소를 먼저 건설하세요'):label
           button.dataset.orgFocus=key
           return button
         }
-        const teamInfo=staffIcons(members,team.name+' 인부 '+members+'명, '+(smithTeam?'제련소 전체 '+smelters+'명 / '+smithSeats+'자리':'정원 '+teamLimit+'명'))
+        const teamInfo=staffIcons(members,team.name+' 인부 '+members+'명, '+(smithTeam?'작업 자리 '+assigned+'명 / '+capacity+'자리':'정원 '+teamLimit+'명'))
         staff.append(teamInfo,adjust(false),adjust(true))
         detail.append(toggle,staff)
         group.append(detail)
@@ -440,6 +449,18 @@ export function management(api:{
 
         if(job.disabled)manage.append(node('small','고정 작업 · '+jobNames[jobId]))
         else manage.append(labeled('작업 종류',job))
+        if(smithTeam){
+          const selector=select('담당 제련소',foundryChoices,foundry===undefined?'':String(foundry))
+          selector.disabled=w.over
+          selector.onchange=()=>{
+            if(changeTeamFoundry(w,team,parseFoundry(selector.value)))commit(org)
+            else{
+              selector.value=foundry===undefined?'':String(foundry)
+              feedback('담당 제련소에 자리가 부족해요. 팀 인원을 먼저 조정해 주세요.')
+            }
+          }
+          manage.append(labeled('담당 제련소',selector))
+        }
         if(jobId==='forgeSupply')manage.append(node('small','창고에서 제련 예약 자재를 받아 제련소까지 운반합니다.'))
         if(jobId==='haul'){
           const priorities:[string,string][]=[['','자동 · 공물 → 부족 재고 → 거리'],...resources.map((name,index)=>[String(index),name] as [string,string])]
@@ -498,14 +519,19 @@ export function management(api:{
         const categories=teamCategories.filter(category=>category.jobs.some(job=>allowed.includes(job)))
         const category=select('팀 분야',categories.map((kind,index)=>[String(index),kind.label]))
         const specialty=select('세부 작업',[])
+        const assignedForge=select('새 팀 담당 제련소',foundryChoices)
+        const foundryField=labeled('담당 제련소',assignedForge)
         const add=action('',()=>{
-          const team=addTeam(w,part.id,specialty.value as Job)
+          const team=addTeam(w,part.id,specialty.value as Job,parseFoundry(assignedForge.value))
           if(team){
             addingTeam=undefined;openedPart=undefined;openedPartMenus.clear();openedTeams.clear();openedTeams.add(team.id)
             revealSettingsOnRender=true;commit(org)
           }
         },w.over)
-        const previewTeam=()=>{add.textContent=nextTeamName(w,specialty.value as Job)+' 추가'}
+        const previewTeam=()=>{
+          foundryField.hidden=specialty.value!=='smelt'
+          add.textContent=nextTeamName(w,specialty.value as Job,parseFoundry(assignedForge.value))+' 추가'
+        }
         const chooseSpecialty=()=>{
           const jobs=categories[Number(category.value)].jobs.filter(job=>allowed.includes(job))
           specialty.replaceChildren(...jobs.map(job=>new Option(teamPresets[job]+'팀',job)))
@@ -513,8 +539,9 @@ export function management(api:{
         }
         category.onchange=chooseSpecialty
         specialty.onchange=previewTeam
+        assignedForge.onchange=previewTeam
         chooseSpecialty()
-        form.append(labeled('팀 분야',category),labeled('세부 작업',specialty),add)
+        form.append(labeled('팀 분야',category),labeled('세부 작업',specialty),foundryField,add)
         footer.append(form)
       }
       card.append(footer)

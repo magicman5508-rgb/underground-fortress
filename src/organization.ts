@@ -1,6 +1,6 @@
 import {hasRelic,pickaxeBonus,spendable} from './expedition.ts'
 import {coreOption as core,coreOptionIds,recruit,type Profile} from './recruit.ts'
-import {forgeCrewCapacity,smeltingWorkers,surfaceCells,surfaceChoices,surfaceFits} from './facilities.ts'
+import {forgeAt,forgeCrewCapacity,forgeCrewSlots,forgeEntries,forgeName,teamFoundry,type ForgeKey,smeltingWorkers,surfaceCells,surfaceChoices,surfaceFits} from './facilities.ts'
 import {addWorker,cancelOrder,soilResource,xAt,yAt,idAt,columns,rows,surface,type World,type Worker,type Team,type Part,type Role} from './world.ts'
 
 export const teamLimit=20
@@ -177,8 +177,9 @@ export function nextPartName(world:World,role:Role){
   const prefix=partPresets[role]
   return availableName(world.parts.map(p=>p.name),index=>prefix+(index?' '+letter(index):'')+'파트')
 }
-export function nextTeamName(world:World,job:Job){
-  return availableName(world.teams.map(t=>t.name),index=>teamPresets[job]+' '+letter(index)+'팀')
+export function nextTeamName(world:World,job:Job,foundry?:ForgeKey,except?:Team){
+  const prefix=job==='smelt'&&foundry!==undefined?forgeName(foundry):teamPresets[job]
+  return availableName(world.teams.filter(t=>t!==except).map(t=>t.name),index=>prefix+' '+letter(index)+'팀')
 }
 export function addPart(world:World,role:Role){
   if(world.over||!Object.hasOwn(partPresets,role))return undefined
@@ -186,10 +187,12 @@ export function addPart(world:World,role:Role){
   world.parts.push(part)
   return part
 }
-export function addTeam(world:World,partId:number,job:Job){
+export function addTeam(world:World,partId:number,job:Job,foundry?:ForgeKey){
   const part=world.parts.find(p=>p.id===partId)
   if(world.over||!part||!jobsFor(part.role,world.specializedRoles).includes(job))return undefined
-  const team:Team={id:world.serial++,part:partId,name:nextTeamName(world,job),job}
+  if(job!=='smelt')foundry=undefined
+  const team:Team={id:world.serial++,part:partId,name:nextTeamName(world,job,foundry),job,
+    ...(foundry===undefined?{}:{foundry})}
   world.teams.push(team)
   return team
 }
@@ -200,6 +203,32 @@ export function ensureSmeltingOrganization(world:World){
   const part=addPart(world,'smelt')
   if(part)addTeam(world,part.id,'smelt')
 }
+export function ensureFoundryTeam(world:World,foundry:ForgeKey){
+  if(world.over||world.rulesVersion!==2||!forgeAt(world,foundry)
+    ||world.teams.some(t=>teamJob(world,t)==='smelt'&&teamFoundry(t)===foundry))return
+  const part=world.parts.find(p=>p.role==='smelt')
+  if(part)return addTeam(world,part.id,'smelt',foundry)
+}
+
+export function initializeFoundryTeams(world:World){
+  if(world.over||world.rulesVersion!==2||world.forgeTeamSetup)return false
+  world.forgeTeamSetup=true
+  for(const {key} of forgeEntries(world))ensureFoundryTeam(world,key)
+  return true
+}
+
+export function changeTeamFoundry(world:World,team:Team,foundry?:ForgeKey){
+  if(world.over||!world.teams.includes(team)||teamJob(world,team)!=='smelt'||teamFoundry(team)===foundry)return false
+  if(foundry!==undefined){
+    const forge=forgeAt(world,foundry)
+    const available=(forge?forgeCrewSlots(forge):0)-smeltingWorkers(world,foundry,team.id).length
+    if(teamSize(world,team.id)>Math.max(0,available))return false
+    team.foundry=foundry
+  }else delete team.foundry
+  team.name=nextTeamName(world,'smelt',foundry,team)
+  return true
+}
+
 export function ensureForgeSupplyOrganization(world:World){
   if(world.over||world.rulesVersion!==2||world.forgeSupply)return
   world.forgeSupply=true
@@ -211,6 +240,7 @@ export function changeTeamJob(world:World,team:Team,job:Job){
   const part=world.parts.find(p=>p.id===team.part)
   if(world.over||!world.teams.includes(team)||!part||!jobsFor(part.role,world.specializedRoles).includes(job)||teamJob(world,team)===job)return false
   team.name=nextTeamName(world,job)
+  if(job!=='smelt')delete team.foundry
   team.job=job
   return true
 }
@@ -233,13 +263,21 @@ export function teamCanMine(world:World,team:Team|undefined,ore?:number){
 export function teamSize(world:World,id:number|null){
   return world.workers.filter(w=>w.team===id).length
 }
-// All smelting teams share the one forge, even if they are in different parts.
+// Dedicated crews share their own building limit; flex crews use unclaimed seats.
 export function workerSlotsAvailable(world:World,to:number,from:number|null=null){
   const team=world.teams.find(t=>t.id===to)
   if(!team)return 0
-  const room=Math.max(0,teamLimit-teamSize(world,to))
-  if(teamJob(world,team)!=='smelt'||teamJob(world,world.teams.find(t=>t.id===from))==='smelt')return room
-  return Math.max(0,Math.min(room,forgeCrewCapacity(world)-smeltingWorkers(world).length))
+  let room=Math.max(0,teamLimit-teamSize(world,to))
+  if(teamJob(world,team)!=='smelt')return room
+  const origin=world.teams.find(t=>t.id===from)
+  const existingSmith=teamJob(world,origin)==='smelt'
+  const foundry=teamFoundry(team)
+  if(foundry!==undefined&&(!existingSmith||teamFoundry(origin)!==foundry)){
+    const forge=forgeAt(world,foundry)
+    room=Math.min(room,(forge?forgeCrewSlots(forge):0)-smeltingWorkers(world,foundry).length)
+  }
+  if(!existingSmith)room=Math.min(room,forgeCrewCapacity(world)-smeltingWorkers(world).length)
+  return Math.max(0,room)
 }
 
 export function releaseExcessSmeltingWorkers(world:World){

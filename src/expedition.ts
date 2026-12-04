@@ -154,12 +154,12 @@ export function smelt(world:World,type:number,count:number){
   return true
 }
 
-export type Legacy={name:string;profile:Profile}
+export type Legacy={name:string;profile:Profile;portraitId?:number}
 export const legacyKey='underground-fortress-legacy-v7'
 export function snapshot(worker:Officer):Legacy {
   const profile=structuredClone(worker.profile)
   profile.pending=null
-  return {name:worker.name,profile}
+  return {name:worker.name,profile,portraitId:worker.id}
 }
 export function buildAltar(world:World){
   if(world.over||world.altar||world.stock[4]<6||spendable(world,1,true)<2)return false

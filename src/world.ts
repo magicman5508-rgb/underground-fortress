@@ -1,5 +1,5 @@
 import {undergroundWarehouseReady,undergroundWarehouseSeconds,warehouseCapacity,warehouseTarget,warehouseTotal,type UndergroundWarehouse} from './warehouse.ts'
-import {advanceSmelting,allocateForgeWorkstations,altarPlot,forgeBuildPace,forgeEntries,forgeName,forgeConstructionTarget,forgeOrderReady,forgeOutputFull,forgeReady,forgeSize,requiresForgeCrew,stoneRecipeType,forgeHaulInputs,type Forge,type OreForgeKey,type ForgeCargo} from './facilities.ts'
+import {advanceSmelting,allocateForgeWorkstations,altarPlot,forgeAt,forgeBuildPace,forgeEntries,forgeName,forgeConstructionTarget,forgeOrderReady,forgeOutputFull,forgeReady,forgeSize,requiresForgeCrew,stoneRecipeType,forgeHaulInputs,teamFoundry,type Forge,type ForgeKey,type OreForgeKey,type ForgeCargo} from './facilities.ts'
 import {crowdFactor,efficiency,ensureForgeSupplyOrganization,ensureSmeltingOrganization,haulCapacity,founder,teamPresets,housingReady,housingTypes,hireWorkers,oreJobs,teamCanDig,teamCanMine,teamJob,type Candidate,type Housing,type Job,type Officer,type WorkContext} from './organization.ts'
 import {generateVeins,type OreDensity,type Vein} from './geology.ts'
 import {balanceOreReserves,oreAhead,oreGround,oreUnits,solidOre} from './ore-ground.ts'
@@ -23,7 +23,7 @@ export const stoneUnitsPerLoad=12
 export type Role='mine'|'dig'|'haul'|'build'|'smelt'
 export type Cell={room:boolean;vein:number|null;site:number|null;pile:number[];roomProgress:number}
 export type Part={id:number;name:string;role:Role}
-export type Team={id:number;name:string;part:number;job?:Job;haulPriority?:number}
+export type Team={id:number;name:string;part:number;job?:Job;haulPriority?:number;foundry?:ForgeKey}
 export type Worker={id:number;name:string;team:number|null;at:number;next:number|null;step:number;load:{type:number;count:number}|null;status:string;forgeCargo?:ForgeCargo;crowd?:{vein:number;serial:number};mining?:{order:number;nav:number;work:number}}
 type Work={id:number;target:string;paused?:boolean}
 export type DigOrder=Work&{kind:'room'|'tunnel';cells:number[];waiting?:boolean;blockedBy?:number[];blockedRoom?:number}
@@ -40,7 +40,7 @@ export function digPlanState(order:DigOrder,bore:undefined|Work){
 export const oreProductionSeconds=25
 export const orePileCapacity=8
 export type World={
-  version:7;starterBeds?:10;digProfile?:'strata';warehouseLevel?:number;undergroundWarehouses?:UndergroundWarehouse[];rulesVersion?:2;specializedRoles?:true;staffedSmelting?:true;forgeSupply?:true;forge?:Forge;oreForges?:Partial<Record<OreForgeKey,Forge>>;officers:Officer[];cards:Candidate[];housing:Housing[];oreMined:Record<number,number>;oreExcluded:number[];oreBaseline?:number[];soilRemainder:number;stoneRemainder:number;cells:Cell[];veins:Vein[];workers:Worker[];parts:Part[];teams:Team[];orders:Order[];tunnels:Tunnel[]
+  version:7;starterBeds?:10;digProfile?:'strata';warehouseLevel?:number;undergroundWarehouses?:UndergroundWarehouse[];rulesVersion?:2;specializedRoles?:true;staffedSmelting?:true;forgeSupply?:true;forgeTeamSetup?:true;forge?:Forge;oreForges?:Partial<Record<OreForgeKey,Forge>>;officers:Officer[];cards:Candidate[];housing:Housing[];oreMined:Record<number,number>;oreExcluded:number[];oreBaseline?:number[];soilRemainder:number;stoneRemainder:number;cells:Cell[];veins:Vein[];workers:Worker[];parts:Part[];teams:Team[];orders:Order[];tunnels:Tunnel[]
   stock:number[];ingots:number[];recruitTickets?:number;serial:number;time:number;tribute:number;tributeNoticeSeen?:number;tributeAltar?:TributeAltar;tributeCollected?:TributeCollection;over:boolean;tributeFailure?:TributeReport
   altar:boolean;revived:boolean;pickaxes:Pickaxe[];relics:number[];activeRelics:number[]
 }
@@ -1017,7 +1017,9 @@ function simulateWork(world:World,dt:number){
     }
     if(job==='smelt'){
       const station=forgeSlots.get(w.id),forge=station?.forge,at=station?.at
-      if(!forgeOperational)w.status='제련소 건설 대기'
+      const assigned=teamFoundry(team),building=assigned===undefined?undefined:forgeAt(world,assigned)
+      if(assigned!==undefined&&(!building||!forgeReady(building)))w.status=forgeName(assigned)+' 건설 대기'
+      else if(!forgeOperational)w.status='제련소 건설 대기'
       else if(at===undefined||!forge)w.status='제련소 작업 자리 대기'
       else if(w.at!==at){
         const routes=routesFor(terrain,w.at)
