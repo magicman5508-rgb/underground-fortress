@@ -18,7 +18,7 @@ export function tributeFlight(elapsed:number,reducedMotion=false):DragonPose|und
   if(elapsed<dragonArrival){
     const t=elapsed/dragonArrival
     const brake=(1-t)**1.7
-    return {phase:'arrival',x:-420*brake,y:-166*brake,angle:7*brake,fold:ease(Math.max(0,(t-.79)/.21)),picked}
+    return {phase:'arrival',x:-420*brake,y:-121*brake,angle:7*brake,fold:ease(Math.max(0,(t-.79)/.21)),picked}
   }
   const t=(elapsed-dragonDeparture)/(dragonVisitDuration-dragonDeparture)
   const rise=t**1.29

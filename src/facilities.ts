@@ -21,6 +21,17 @@ export type ForgeCargo={order:number;type:number;count:number}
 export type Forge={kind?:number;level?:number;anchor:number;progress:number;upgrading?:true;queue:ForgeOrder[];work:number}
 
 export const forgeSize=(forge:Forge)=>forgeSizes[forge.kind??0]??forgeSizes[0]
+export const oreForgeKeys=[0,1,2] as const
+export type OreForgeKey=typeof oreForgeKeys[number]
+export type ForgeKey='general'|OreForgeKey
+export const forgeKeys=['general',1,2,0] as const satisfies readonly ForgeKey[]
+export const forgeName=(key:ForgeKey)=>key==='general'?'공용 제련소':['금 제련소','철 제련소','구리 제련소'][key]
+export const forgeAt=(world:Pick<World,'forge'|'oreForges'>,key:ForgeKey='general')=>key==='general'?world.forge:world.oreForges?.[key]
+export const forgeEntries=(world:Pick<World,'forge'|'oreForges'>)=>forgeKeys.flatMap(key=>{
+  const forge=forgeAt(world,key)
+  return forge?[{key,forge}]:[]
+})
+export const forgeCrewCapacity=(world:Pick<World,'forge'|'oreForges'>)=>forgeEntries(world).reduce((n,{forge})=>n+forgeSize(forge).crew,0)
 
 export function requiresForgeCrew(world:World){
   return Boolean(world.staffedSmelting||world.specializedRoles||world.parts.some(part=>part.role==='smelt'))
@@ -31,15 +42,37 @@ export function smeltingWorkers(world:World){
   return world.workers.filter(worker=>worker.team!==null&&teamIds.has(worker.team))
 }
 
-export function forgeWorkstations(world:World,terrain=terrainFor(world)):{at:number;worker:Worker|undefined}[]{
-  const forge=world.forge
-  if(!forge||!forgeReady(forge)||!requiresForgeCrew(world))return []
-  const type=forgeSize(forge),center=cellCenter(forge.anchor)
+type ForgeStation={at:number;worker:Worker|undefined}
+export function allocateForgeWorkstations(world:World,terrain=terrainFor(world)){
+  const result=new Map<Forge,ForgeStation[]>()
+  if(!requiresForgeCrew(world))return result
+  const ready=forgeEntries(world).map(({forge})=>forge).filter(forgeReady)
+  if(!ready.length)return result
   const workers=smeltingWorkers(world).filter(worker=>worker.load===null&&!worker.forgeCargo)
-  return Array.from({length:type.crew},(_,index)=>({
-    at:terrain.id({x:center.x-cellSize/2+(index+.5)*type.width*cellSize/type.crew,y:center.y}),
-    worker:workers[index],
-  }))
+  const ranks=new Map(ready.map(forge=>[forge,forge.queue[0]?
+    (forgeOrderReady(forge.queue[0])&&!forgeOutputFull(world,forge.queue[0])?2:1):0]))
+  ready.sort((a,b)=>ranks.get(b)!-ranks.get(a)!)
+  const stations=ready.map(forge=>{
+    const type=forgeSize(forge),center=cellCenter(forge.anchor)
+    const positions:Array<ForgeStation>=Array.from({length:type.crew},(_,index)=>({
+      at:terrain.id({x:center.x-cellSize/2+(index+.5)*type.width*cellSize/type.crew,y:center.y}),worker:undefined,
+    }))
+    result.set(forge,positions)
+    return {positions,rank:ranks.get(forge)!}
+  })
+  let assigned=0
+  // Give producing facilities one worker each before filling their remaining
+  // stations. Idle facilities get only the crew that is truly left over.
+  for(const rank of [2,1,0])for(let seat=0;seat<4&&assigned<workers.length;seat++){
+    for(const {positions,rank:priority} of stations){
+      if(priority!==rank||!positions[seat]||assigned>=workers.length)continue
+      positions[seat].worker=workers[assigned++]
+    }
+  }
+  return result
+}
+export function forgeWorkstations(world:World,terrain=terrainFor(world),forge=world.forge):ForgeStation[]{
+  return forge?allocateForgeWorkstations(world,terrain).get(forge)??[]:[]
 }
 
 export function surfaceCells(anchor:number,width:number){
@@ -56,7 +89,7 @@ export function surfaceChoices(width:number){
 
 export function altarSite(world:World){
   const occupied=(anchor:number)=>world.housing.some(h=>h.surface&&surfaceCells(h.anchor,housingTypes[h.kind].width).includes(anchor))
-    ||!!world.forge&&surfaceCells(world.forge.anchor,forgeSize(world.forge).width).includes(anchor)
+    ||forgeEntries(world).some(({forge})=>surfaceCells(forge.anchor,forgeSize(forge).width).includes(anchor))
   const fits=(anchor:number,width:number)=>{
     const cells=surfaceCells(anchor,width)
     return cells.length>0&&cells.every(cell=>Math.abs(cell-depot)>1&&Math.abs(cell-origin)>1&&!occupied(cell))
@@ -81,12 +114,20 @@ function surfaceObstacles(world:World){
   return reserved
 }
 export const forgeLotWidth=forgeSizes[forgeSizes.length-1].width
-export function forgeLot(world:World,obstacles=surfaceObstacles(world)){
+export function forgeLot(world:World,obstacles=surfaceObstacles(world),key:ForgeKey='general'){
   if(world.rulesVersion!==2)return undefined
-  const preferred=world.forge?.anchor??depot+2
+  const blocked=new Set(obstacles)
+  for(const entry of forgeEntries(world))if(entry.key!==key){
+    for(const cell of surfaceCells(entry.forge.anchor,forgeLotWidth))blocked.add(cell)
+  }
+  if(key!=='general'){
+    const shared=forgeLot(world,obstacles)
+    if(shared!==undefined)for(const cell of surfaceCells(shared,forgeLotWidth))blocked.add(cell)
+  }
+  const preferred=forgeAt(world,key)?.anchor??(key==='general'?depot+2:origin+7+5*([1,2,0].indexOf(key)))
   const fits=(anchor:number)=>{
     const cells=surfaceCells(anchor,forgeLotWidth)
-    return cells.length>0&&cells.every(cell=>!obstacles.has(cell))
+    return cells.length>0&&cells.every(cell=>!blocked.has(cell))
   }
   if(fits(preferred))return preferred
   // A pre-reservation save may already have lodging next door. Find the
@@ -102,7 +143,11 @@ export function surfaceFits(world:World,anchor:number,width:number){
   const reserved=surfaceObstacles(world)
   const lot=forgeLot(world,reserved)
   if(lot!==undefined)for(const cell of surfaceCells(lot,forgeLotWidth))reserved.add(cell)
-  if(world.forge)for(const cell of surfaceCells(world.forge.anchor,forgeSize(world.forge).width))reserved.add(cell)
+  for(const {key,forge} of forgeEntries(world)){
+    const expansion=forgeLot(world,undefined,key)??forge.anchor
+    for(const cell of surfaceCells(expansion,forgeLotWidth))reserved.add(cell)
+    for(const cell of surfaceCells(forge.anchor,forgeSize(forge).width))reserved.add(cell)
+  }
   return cells.every(cell=>!reserved.has(cell))
 }
 
@@ -110,11 +155,11 @@ export const forgeLevel=(forge:Forge)=>Math.max((forge.kind??0)+1,Number.isSafeI
 export const forgeSpeed=(forge:Forge)=>1+Math.max(0,forgeLevel(forge)-3)*.15
 export const forgeBuildPace=(world:World)=>world.specializedRoles?0.5:1
 const forgeProductionPace=(world:World)=>world.specializedRoles?0.5:1
-export function forgeOutputWorkRate(world:World,effort:number){
-  return world.forge&&Number.isFinite(effort)&&effort>0?effort*forgeSpeed(world.forge)*forgeProductionPace(world):0
+export function forgeOutputWorkRate(world:World,effort:number,forge=world.forge){
+  return forge&&Number.isFinite(effort)&&effort>0?effort*forgeSpeed(forge)*forgeProductionPace(world):0
 }
-export function forgeUnitSeconds(world:World,effort:number){
-  const rate=forgeOutputWorkRate(world,effort)
+export function forgeUnitSeconds(world:World,effort:number,forge=world.forge){
+  const rate=forgeOutputWorkRate(world,effort,forge)
   return rate>0?ingotSeconds/rate:undefined
 }
 export const forgeConstructionTarget=(forge:Forge)=>forgeLevel(forge)<=3?forgeSize(forge).seconds:35+(forgeLevel(forge)-4)*5
@@ -135,30 +180,30 @@ export function stoneRecipeAvailability(world:World){
 export const forgeProgressPercent=(work:number)=>Math.min(99,Math.max(0,Math.floor(100*work/ingotSeconds)))
 type ForgeMapState='working'|'materials'|'crew'|'storage'|'paused'
 
-export function forgeProductionTiming(world:World,paused=false){
-  const forge=world.forge,order=forge?.queue[0]
+export function forgeProductionTiming(world:World,paused=false,forge=world.forge){
+  const order=forge?.queue[0]
   if(!forge||!order||paused||world.over||!forgeReady(forge)||!forgeOrderReady(order)||forgeOutputFull(world,order))return
-  const effort=requiresForgeCrew(world)?forgeWorkstations(world).reduce((sum,{worker,at})=>
+  const effort=requiresForgeCrew(world)?forgeWorkstations(world,undefined,forge).reduce((sum,{worker,at})=>
     sum+(worker?.next===null&&worker.at===at?efficiency(world,worker.team,{kind:'smelt'}):0),0):1
-  const secondsPerUnit=forgeUnitSeconds(world,effort)
+  const secondsPerUnit=forgeUnitSeconds(world,effort,forge)
   if(secondsPerUnit===undefined)return
   return {secondsPerUnit,nextSeconds:secondsPerUnit*Math.max(0,1-forge.work/ingotSeconds)}
 }
 
 /** Read the head of the actual queue; never infer production from inventory. */
-export function forgeMapActivity(world:World,paused=false):{type:number;percent:number;state:ForgeMapState;material?:number}|undefined{
-  const forge=world.forge,order=forge?.queue[0]
+export function forgeMapActivity(world:World,paused=false,forge=world.forge):{type:number;percent:number;state:ForgeMapState;material?:number}|undefined{
+  const order=forge?.queue[0]
   if(!forge||!order||world.over||!forgeReady(forge))return
   const percent=forgeProgressPercent(forge.work)
   const state=paused?'paused':forgeOutputFull(world,order)?'storage':!forgeOrderReady(order)?'materials':
-    requiresForgeCrew(world)&&!forgeWorkstations(world).some(({worker,at})=>worker?.next===null&&worker.at===at)?'crew':'working'
+    requiresForgeCrew(world)&&!forgeWorkstations(world,undefined,forge).some(({worker,at})=>worker?.next===null&&worker.at===at)?'crew':'working'
   return {type:order.type,percent,state,...(order.pickaxe?{material:order.pickaxe.material}:{})}
 }
 
-export function forgeSupplyCounts(world:World){
-  const forge=world.forge
+export function forgeSupplyCounts(world:World,forge=world.forge){
   const pending=forge?.queue.reduce((total,order)=>total+(order.pending??0),0)??0
-  const inTransit=world.workers.reduce((total,worker)=>total+(worker.forgeCargo?.count??0),0)
+  const orders=new Set(forge?.queue.map(order=>order.id)??[])
+  const inTransit=world.workers.reduce((total,worker)=>total+(worker.forgeCargo&&orders.has(worker.forgeCargo.order)?worker.forgeCargo.count:0),0)
   return {waiting:Math.max(0,pending-inTransit),inTransit,delivered:forge?forgeLoad(forge)-pending:0}
 }
 
@@ -166,35 +211,37 @@ export function supplyWorkers(world:World){
   const teamIds=new Set(world.teams.filter(team=>teamJob(world,team)==='forgeSupply').map(team=>team.id))
   return world.workers.filter(worker=>worker.team!==null&&teamIds.has(worker.team))
 }
-export function availableForgePlots(world:World,kind=0){
-  if(!forgeSizes[kind]||world.forge)return []
+export function availableForgePlots(world:World,kind=0,key:ForgeKey='general'){
+  if(!forgeSizes[kind]||forgeAt(world,key))return []
   if(world.rulesVersion!==2)return surfaceChoices(forgeSizes[kind].width).filter(anchor=>surfaceFits(world,anchor,forgeSizes[kind].width))
-  const lot=forgeLot(world)
+  const lot=forgeLot(world,undefined,key)
   return lot===undefined?[]:[lot]
 }
 
-export function buildForge(world:World,anchor:number,kind=0){
-  const type=forgeSizes[kind],lot=forgeLot(world)
-  if(world.over||world.rulesVersion!==2||world.forge||!type||lot===undefined||anchor!==lot
+export function buildForge(world:World,anchor:number,kind=0,key:ForgeKey='general'){
+  const type=forgeSizes[kind],lot=forgeLot(world,undefined,key)
+  if(world.over||world.rulesVersion!==2||forgeAt(world,key)||!type||lot===undefined||anchor!==lot
     ||spendable(world,soilResource)<type.cost.soil||world.stock[4]<type.cost.stone)return false
   world.stock[soilResource]-=type.cost.soil
   world.stock[4]-=type.cost.stone
-  world.forge={...(kind?{kind}:{}),anchor,progress:0,queue:[],work:0}
+  const forge:Forge={...(kind?{kind}:{}),anchor,progress:0,queue:[],work:0}
+  if(key==='general')world.forge=forge
+  else (world.oreForges??={})[key]=forge
   return true
 }
 
-export function forgeUpgrade(world:World){
-  const forge=world.forge
+export function forgeUpgrade(world:World,key:ForgeKey='general'){
+  const forge=forgeAt(world,key)
   if(!forge)return undefined
   const level=forgeLevel(forge)+1,kind=Math.min(level-1,2),next=forgeSizes[kind]
   if(!Number.isSafeInteger(level))return undefined
-  const old=forgeSize(forge),anchor=forgeLot(world)
+  const old=forgeSize(forge),anchor=forgeLot(world,undefined,key)
   const cost=level<=3?{soil:next.cost.soil-old.cost.soil,stone:next.cost.stone-old.cost.stone}:
     {soil:32+(level-4)*10,stone:12+(level-4)*3}
   return {kind,level,next,anchor,cost,relocates:anchor!==undefined&&anchor!==forge.anchor}
 }
-export function upgradeForge(world:World){
-  const forge=world.forge,upgrade=forgeUpgrade(world)
+export function upgradeForge(world:World,key:ForgeKey='general'){
+  const forge=forgeAt(world,key),upgrade=forgeUpgrade(world,key)
   if(world.over||!forge||!forgeReady(forge)||!upgrade||upgrade.anchor===undefined
     ||spendable(world,soilResource)<upgrade.cost.soil||world.stock[4]<upgrade.cost.stone)return false
   world.stock[soilResource]-=upgrade.cost.soil
@@ -211,9 +258,9 @@ export function forgeConstructionWork(forge:Forge){
   return {progress:forge.progress-baseline,seconds:forgeConstructionTarget(forge)-baseline}
 }
 
-export function queueSmelting(world:World,type:number,count:number){
-  const forge=world.forge
-  if(world.over||!forge||!forgeReady(forge)||!Number.isInteger(type)||type<0||type>2||!Number.isSafeInteger(count)||count<1
+export function queueSmelting(world:World,type:number,count:number,key:ForgeKey='general'){
+  const forge=forgeAt(world,key)
+  if(world.over||(key!=='general'&&key!==type)||!forge||!forgeReady(forge)||!Number.isInteger(type)||type<0||type>2||!Number.isSafeInteger(count)||count<1
     ||spendable(world,type)<count||spendable(world,3)<count||forgeLoad(forge)+count>queueLimit)return false
   world.stock[type]-=count
   world.stock[3]-=count
@@ -239,7 +286,7 @@ export function queuePickaxe(world:World,material:number,random=Math.random){
 }
 
 export function cancelForgeOrder(world:World,order:ForgeOrder){
-  const forge=world.forge
+  const forge=forgeEntries(world).find(({forge})=>forge.queue.includes(order))?.forge
   if(world.over||!forge)return false
   const index=forge.queue.indexOf(order)
   if(index<0)return false
@@ -281,10 +328,9 @@ function enqueueForgeOrder(world:World,forge:Forge,type:number,count:number){
   else forge.queue.push({type,count})
 }
 
-export function advanceSmelting(world:World,dt:number){
-  const forge=world.forge
+export function advanceSmelting(world:World,dt:number,forge=world.forge){
   if(world.over||!forge||!forgeReady(forge)||!forge.queue.length||!forgeOrderReady(forge.queue[0])||forgeOutputFull(world,forge.queue[0])||!Number.isFinite(dt)||dt<=0)return
-  forge.work+=forgeOutputWorkRate(world,dt)
+  forge.work+=forgeOutputWorkRate(world,dt,forge)
   while(forge.queue.length&&forgeOrderReady(forge.queue[0])&&forge.work+1e-8>=ingotSeconds){
     const order=forge.queue[0]
     if(forgeOutputFull(world,order)){

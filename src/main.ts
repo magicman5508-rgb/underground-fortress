@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import {buildHousing,canAffordHousing,housingBuildCost,housingCapacity,ensureForgeSupplyOrganization,ensureSmeltingOrganization,housingFits,housingSurfacePlots,housingTypes,teamSize} from './organization.ts'
+import {buildHousing,canAffordHousing,housingBuildCost,housingCapacity,ensureForgeSupplyOrganization,ensureSmeltingOrganization,housingFits,housingSurfacePlots,housingTypes,releaseExcessSmeltingWorkers,teamSize} from './organization.ts'
 import Phaser from 'phaser'
 import {idleActivity,teamActivity,waitingTeamsFirst} from './team-activity.ts'
 import {fieldBuildText,fieldDigText,miningRateText,rateNumber,teamWalkingText} from './production-rates.ts'
@@ -10,7 +10,7 @@ import {activeDigRates,activeMiningRates,addBoreOrder,cellSize,assignMineOrder,a
 import {optionName,rarities} from './recruit.ts'
 import {acknowledgeTributePopup,altarItems,autoWorkerTools,buildAltar,craft,currentDay,hasRelic,ingotNames,legacyKey,materials,earlyTributeTickets,payTribute,relics,resurrect,setRelic,smelt,snapshot,roundDayLength,showTributePopup,spendable,timeRemaining,tributeReport,tributeWarning,type Legacy,type TributeReport} from './expedition.ts'
 import {soilResource as buildingSoilResource} from './world.ts'
-import {availableForgePlots,buildForge,cancelForgeOrder,type ForgeOrder,forgeConstructionWork,forgeLevel,forgeProductionTiming,forgeSpeed,forgeUpgrade,forgeLoad,forgeOutputFull,queueStone,soilPerStone,stoneRecipeAvailability,forgeReady,forgeSize,forgeSizes,forgeSupplyCounts,queueLimit,requiresForgeCrew,smeltingWorkers,supplyWorkers} from './facilities.ts'
+import {availableForgePlots,buildForge,forgeAt,forgeEntries,forgeKeys,forgeName,type ForgeKey,forgeWorkstations,queueSmelting,cancelForgeOrder,type ForgeOrder,forgeConstructionWork,forgeLevel,forgeProductionTiming,forgeSpeed,forgeUpgrade,forgeLoad,forgeOutputFull,queueStone,soilPerStone,stoneRecipeAvailability,forgeReady,forgeSize,forgeSizes,forgeSupplyCounts,queueLimit,requiresForgeCrew,supplyWorkers} from './facilities.ts'
 import {backupKey,readBackup,readGame,writeRound} from './save.ts'
 import {management,pickDetail,pickTitle} from './management.ts'
 import './style.css'
@@ -47,6 +47,8 @@ const startup=readGame(localStorage)
 let world=startup.world??createCampaignWorld()
 ensureSmeltingOrganization(world)
 ensureForgeSupplyOrganization(world)
+const returnedSmelters=releaseExcessSmeltingWorkers(world)
+const smelterOverflow=(n:number)=>'제련소 정원을 넘은 인부 '+n+'명을 미배치로 돌렸어요.'
 let legacy=stored<Legacy>(legacyKey)
 let best=stored<number>(bestKey)??0
 function remember(entry:Legacy){
@@ -86,6 +88,8 @@ function persist(show=false){
 }
 window.addEventListener('fortress:before-update',event=>{if(!persist())event.preventDefault()})
 let selectedExcavation:number|undefined
+let selectedForge:ForgeKey='general'
+function openForge(key:ForgeKey){selectedForge=key;forge()}
 const scene=new MineMap(()=>world,()=>{
   const show=scene.hasDraft
   if(show&&el('confirm').hidden){
@@ -94,7 +98,7 @@ const scene=new MineMap(()=>world,()=>{
     for(const team of teamsForOrder(world,'tunnel')) select.add(new Option(team.name,'t'+team.id))
   }
   el('confirm').hidden=!show
-},selectDeposit,anchor=>manage.housing(anchor),forge,anchor=>selectBuildingPlot(anchor),market,()=>paused,()=>toggleTributeDock(true),selectExcavation)
+},selectDeposit,anchor=>manage.housing(anchor),openForge,anchor=>selectBuildingPlot(anchor),market,()=>paused,()=>toggleTributeDock(true),selectExcavation)
 new Phaser.Game({type:Phaser.AUTO,parent:'canvas',scene,scale:{mode:Phaser.Scale.RESIZE},render:{antialias:true,pixelArt:false},backgroundColor:'#9bb5bd',audio:{noAudio:true}})
 for(const mode of ['pan','dig','mine'] as const) el(mode==='mine'?'ore-mine':mode).onclick=()=>{
   toggleTributeDock(false);leaveBuildingPlacement();scene.mode=mode;scene.clearDraft()
@@ -354,7 +358,7 @@ function housingConstruction(){
   constructionActions({text:'숙소 관리',open:()=>manage.housing()})
   let plots:number[]=[],key=''
   const isAvailable=(i:number)=>{
-    const signature=world.housing.map(h=>h.id+'='+Number(h.progress>=housingTypes[h.kind].seconds)).join(',')+'|'+(world.forge?.anchor??'')+':'+(world.forge?.kind??'')
+    const signature=world.housing.map(h=>h.id+'='+Number(h.progress>=housingTypes[h.kind].seconds)).join(',')+'|'+forgeEntries(world).map(({forge})=>forge.anchor+':'+(forge.kind??0)).join(',')
     if(signature!==key){
       key=signature
       plots=housingTypes.map((_,kind)=>housingSurfacePlots(world,kind).length)
@@ -372,40 +376,54 @@ function housingConstruction(){
   body.append(cards.grid)
   watchBuildCards(cards)
 }
-function forgeBuildChoice(returnTo:()=>void){
+function forgeBuildChoice(returnTo:()=>void,key=selectedForge){
   let layout='',plots:number[]=[]
   const fits=(i:number)=>{
-    const signature=world.housing.map(h=>h.id).join(',')+'|'+(world.forge?.anchor??'')
+    const signature=world.housing.map(h=>h.id).join(',')+'|'+forgeEntries(world).map(({forge})=>forge.anchor).join(',')
     if(signature!==layout){
       layout=signature
-      plots=forgeSizes.map((_,kind)=>availableForgePlots(world,kind).length)
+      plots=forgeSizes.map((_,kind)=>availableForgePlots(world,kind,key).length)
     }
     return plots[i]>0
   }
   return buildChoiceGrid('forge',forgeSizes.map((type,i)=>({
     name:buildSizes[i],title:type.name,tier:i,cost:soilAndStone(type.cost.soil,type.cost.stone),
-    available:()=>!world.forge&&fits(i),open:()=>startForgePlacement(i,returnTo),
+    available:()=>!forgeAt(world,key)&&fits(i),open:()=>startForgePlacement(i,returnTo,key),
   })))
+}
+function foundryTabs(open:()=>void){
+  const tabs=make('nav',undefined,'forge-foundry-tabs')
+  tabs.setAttribute('aria-label','제련소 종류')
+  for(const key of forgeKeys){
+    const facility=forgeAt(world,key)
+    const b=button('',()=>{selectedForge=key;open()})
+    b.setAttribute('aria-pressed',String(key===selectedForge))
+    if(key!=='general')b.append(resourceIcon(key))
+    b.append(make('strong',forgeName(key)),make('small',facility?'Lv.'+forgeLevel(facility):'미건설'))
+    tabs.append(b)
+  }
+  return tabs
 }
 function forgeConstruction(){
   if(world.rulesVersion!==2){forge();return}
-  const facility=world.forge
+  const key=selectedForge,facility=forgeAt(world,key)
   if(facility&&!forgeReady(facility)){forge();return}
-  show(facility?'제련소 업그레이드':'제련소 건설')
+  show(forgeName(key)+(facility?' 업그레이드':' 건설'))
   constructionActions({text:'제련 재고',open:forge})
+  body.append(foundryTabs(forgeConstruction))
   if(!facility){
     const cards=forgeBuildChoice(forgeConstruction)
     body.append(cards.grid)
     watchBuildCards(cards)
     return
   }
-  const plan=forgeUpgrade(world),current=make('div',undefined,'building-card building-current-card')
+  const plan=forgeUpgrade(world,key),current=make('div',undefined,'building-card building-current-card')
   current.append(buildingPicture('forge',facility.kind??0),make('strong',forgeSize(facility).name+' Lv.'+forgeLevel(facility)))
   const cards=buildChoiceGrid('forge',plan?[{
     name:plan.level<=3?plan.next.name+'로 확장':'Lv.'+plan.level+'로 업그레이드',tier:plan.kind,
     cost:soilAndStone(plan.cost.soil,plan.cost.stone),
-    available:()=>forgeUpgrade(world)?.anchor!==undefined&&forgeReady(facility),
-    open:()=>upgradePrompt.open('forge',()=>commit(forge)),
+    available:()=>forgeUpgrade(world,key)?.anchor!==undefined&&forgeReady(facility),
+    open:()=>upgradePrompt.open('forge',()=>commit(forge),key),
   }]:[])
   cards.grid.prepend(current)
   body.append(cards.grid)
@@ -488,13 +506,13 @@ function startBuildingPlacement(plan:Omit<Placement,'selected'>){
   refreshBuildingPlacement()
   el('forge-place-status').focus({preventScroll:true})
 }
-function startForgePlacement(kind:number,returnTo=forge){
+function startForgePlacement(kind:number,returnTo=forge,key=selectedForge){
   const type=forgeSizes[kind]
   if(!type)return
   startBuildingPlacement({
-    name:type.name,width:type.width,height:type.height,isForge:true,plots:availableForgePlots(world,kind),returnTo,
+    name:buildSizes[kind]+' '+forgeName(key),width:type.width,height:type.height,isForge:true,plots:availableForgePlots(world,kind,key),returnTo,
     affordable:()=>spendable(world,buildingSoilResource)>=type.cost.soil&&world.stock[4]>=type.cost.stone,
-    valid:anchor=>availableForgePlots(world,kind).includes(anchor),build:anchor=>buildForge(world,anchor,kind),
+    valid:anchor=>availableForgePlots(world,kind,key).includes(anchor),build:anchor=>buildForge(world,anchor,kind,key),
   })
 }
 function startHousingPlacement(kind:number,returnTo=()=>manage.housing()){
@@ -519,6 +537,7 @@ el('forge-place-apply').onclick=()=>{
   }else message('설치 위치와 건설 자재를 확인하세요.')
 }
 function forge(){
+  const key=world.rulesVersion===2?selectedForge:'general'
   const cancel=(order:ForgeOrder,label:string)=>{
     if(!confirm(label+' '+order.count+'개 제작을 취소하고 남은 재료를 돌려받을까요?'))return
     if(cancelForgeOrder(world,order)){
@@ -526,9 +545,10 @@ function forge(){
       feedback('제작을 취소하고 예약 재료를 창고에 돌려놓았어요.')
     }
   }
-  show('제련소와 대장간')
+  show(key==='general'?'제련소와 대장간':forgeName(key))
   const surfaceForge=world.rulesVersion===2
-  const facility=world.forge
+  const facility=forgeAt(world,key)
+  if(surfaceForge)body.append(foundryTabs(forge))
   const canSmelt=!surfaceForge||!!facility&&forgeReady(facility)
   const notice=make('small',undefined,'forge-queue-notice')
   notice.setAttribute('role','status')
@@ -567,13 +587,14 @@ function forge(){
     return {card,quantity}
   }
   for(const [i,name] of ingotNames.entries()){
+    if(key!=='general'&&key!==i)continue
     const {card,quantity}=stockCard(warehouseFillColors[i])
     const oreCount=quantity(resources[i],resourceIcon(i)),ingotCount=quantity(name,ingotIcon(i))
     const controls=make('div',undefined,'forge-stock-actions')
     const reserve=(count:number)=>{
       const label=count+'개 '+(surfaceForge?'예약':'제련')
       const action=button('+'+count,()=>{
-        if(!smelt(world,i,count)){setText(notice,'광석·석탄 재고 또는 대기열을 확인하세요.');return}
+        if(!(surfaceForge?queueSmelting(world,i,count,key):smelt(world,i,count))){setText(notice,'광석·석탄 재고 또는 대기열을 확인하세요.');return}
         commit(updateForgeDisplay)
         if(surfaceForge)setText(notice,name+' '+count+'개 예약')
       })
@@ -591,7 +612,8 @@ function forge(){
       if(five)five.disabled=disabled(5)
     })
   }
-  if(surfaceForge){
+  if(key!=='general')grid.classList.add('forge-stock-specialty')
+  if(surfaceForge&&key==='general'){
     grid.classList.add('has-stone')
     const {card,quantity}=stockCard(warehouseFillColors[4],'forge-stock-stone')
     const soilCount=quantity('보유 흙',resourceIcon(buildingSoilResource))
@@ -609,14 +631,12 @@ function forge(){
       return action
     }
     const one=canSmelt?reserve(1):null,five=canSmelt?reserve(5):null
-    const recipe=make('small','흙 '+soilPerStone+'개 → 석재 1개','forge-stone-note')
-    if(canSmelt)card.append(controls,recipe)
+    if(canSmelt)card.append(controls)
     updates.push(()=>{
       setText(soilCount,String(world.stock[buildingSoilResource]))
       setText(stoneCount,String(world.stock[4]))
       if(one&&five){
-        const {availableSoil,due,max}=stoneRecipeAvailability(world)
-        recipe.title='사용 가능 흙 '+availableSoil+'개 · 공물 흙 '+due+'개 보존'
+        const {max}=stoneRecipeAvailability(world)
         one.disabled=world.over||max<1
         five.disabled=world.over||max<5
       }
@@ -629,7 +649,7 @@ function forge(){
   updateInventory()
   if(surfaceForge&&!facility){
     const builds=make('section',undefined,'forge-build-options')
-    builds.append(make('h3','제련소 건설'))
+    builds.append(make('h3',forgeName(key)+' 건설'))
     const cards=forgeBuildChoice(forge)
     builds.append(cards.grid)
     body.append(builds)
@@ -662,10 +682,10 @@ function forge(){
   }
   const smiths=surfaceForge&&facility&&requiresForgeCrew(world)?forgeCrewView():null
   if(smiths)body.append(smiths.section)
-  if(surfaceForge&&facility&&forgeUpgrade(world))
+  if(surfaceForge&&facility&&forgeUpgrade(world,key))
     body.append(button('제련소 Lv.'+forgeLevel(facility)+' 업그레이드',()=>{
-      if(forgeUpgrade(world)?.anchor===undefined){forgeConstruction();return}
-      upgradePrompt.open('forge',()=>commit(forge))
+      if(forgeUpgrade(world,key)?.anchor===undefined){forgeConstruction();return}
+      upgradePrompt.open('forge',()=>commit(forge),key)
     }))
   const queue=surfaceForge&&facility?forgeQueueView(cancel):null
   if(queue)body.append(queue.section)
@@ -675,7 +695,7 @@ function forge(){
   if(crew||supply){
     const staff=make('details',undefined,'forge-staff')
     staff.append(make('summary','인부·운반 현황'))
-    if(crew)staff.append(crew)
+    if(crew)staff.append(crew,make('small','대장장이는 생산 가능한 제련소에 우선 배치돼요.'))
     if(supply)staff.append(supply)
     staff.append(button('조직에서 인부 배치',manage.org))
     body.append(staff)
@@ -683,15 +703,15 @@ function forge(){
   function updateForgeDisplay(){
     updateInventory()
     if(queue&&facility){
-      const workers=crew?smeltingWorkers(world):[]
-      const onSite=smiths?.update(world,paused)??0
+      const workers=crew?forgeWorkstations(world,undefined,facility).filter(({worker})=>worker):[]
+      const onSite=smiths?.update(world,paused,facility)??0
       if(crew)setText(crew,'제련팀 배치 '+workers.length+'명 · 제작 '+Math.round(forgeSpeed(facility)*100)+'%')
       const couriers=supply?supplyWorkers(world).length:0
-      const cargo=forgeSupplyCounts(world)
+      const cargo=forgeSupplyCounts(world,facility)
       if(supply)setText(supply,'제련보급팀 '+couriers+'명 · 창고 대기 '+cargo.waiting+'묶음 · 운반 중 '+cargo.inTransit+'묶음 · 도착 '+cargo.delivered+'묶음')
       const active=facility.queue[0]
       const storageFull=!!active&&forgeOutputFull(world,active)
-      queue.update(facility,{workers:workers.length,onSite,couriers,inTransit:cargo.inTransit,staffed:!!crew,over:world.over,paused,storageFull,timing:forgeProductionTiming(world,paused)})
+      queue.update(facility,{workers:workers.length,onSite,couriers,inTransit:cargo.inTransit,staffed:!!crew,over:world.over,paused,storageFull,timing:forgeProductionTiming(world,paused,facility)})
     }
   }
   const refresh=()=>{
@@ -699,6 +719,7 @@ function forge(){
     updateForgeDisplay()
     setTimeout(refresh,300)
   }
+  if(key!=='general'){refresh();return}
   const tools=make('section',undefined,'forge-tools')
   const recipes=make('div',undefined,'forge-recipes')
   tools.append(make('h3','곡괭이 제작'),recipes)
@@ -1165,10 +1186,12 @@ function backupCurrent(){
 
 function loadRound(round:World){
   world=round
+  selectedForge='general'
   shiftDismissed=false
   el('shift-result').hidden=true
   ensureSmeltingOrganization(world)
   ensureForgeSupplyOrganization(world)
+  const released=releaseExcessSmeltingWorkers(world)
   clearOreDiscovery()
   manage.reset()
   selectDeposit(null)
@@ -1181,6 +1204,8 @@ function loadRound(round:World){
   hud()
   if(world.over)gameOver()
   else panel.close()
+  if(released)persist()
+  return released
 }
 
 function startNewRound(){
@@ -1209,8 +1234,8 @@ el('saveMenu').onclick=()=>{
   },'primary'),button('불러오기',()=>{
     const loaded=readGame(localStorage)
     if(!loaded.world){feedback(loaded.notice??'불러올 저장 데이터가 없습니다.');return}
-    loadRound(loaded.world)
-    message('저장 데이터를 불러왔습니다.')
+    const released=loadRound(loaded.world)
+    message(released?smelterOverflow(released):'저장 데이터를 불러왔습니다.')
   }))
   const backup=make('div',undefined,'row')
   backup.append(button('회차 백업',()=>{
@@ -1222,8 +1247,8 @@ el('saveMenu').onclick=()=>{
     if(!confirm('현재 회차를 백업 회차로 바꿀까요?'))return
     try{writeRound(localStorage,saved)}
     catch{feedback('백업 회차를 현재 저장에 쓸 수 없습니다.');return}
-    loadRound(saved)
-    message('백업 회차를 불러왔습니다.')
+    const released=loadRound(saved)
+    message(released?smelterOverflow(released):'백업 회차를 불러왔습니다.')
   }),button('새 회차 시작',()=>{
     if(confirm('현재 회차를 백업하고 새 지하 요새를 시작할까요?'))startNewRound()
   }))
@@ -1610,6 +1635,7 @@ function frame(now:number){
 }
 requestAnimationFrame(frame)
 if(world.over)gameOver()
+else if(returnedSmelters)message(smelterOverflow(returnedSmelters))
 else if(startup.notice)message(startup.notice)
 window.setInterval(hud,250)
 window.setInterval(()=>persist(),5000)

@@ -4,11 +4,11 @@ import type {World} from './world.ts'
 type CrewState='vacant'|'idle'|'working'|'materials'|'storage'|'paused'
 const labels:Record<CrewState,string>={vacant:'빈자리',idle:'대기',working:'작업 중',materials:'자재 대기',storage:'입고 대기',paused:'일시정지'}
 
-export function forgeCrewStatus(world:World,paused=false){
-  const forge=world.forge,order=forge?.queue[0]
+export function forgeCrewStatus(world:World,paused=false,forge=world.forge){
+  const order=forge?.queue[0]
   const state:CrewState=world.over||paused?'paused':!order?'idle':!forgeOrderReady(order)?'materials':
     forge&&forgeOutputFull(world,order)?'storage':'working'
-  return forgeWorkstations(world).map(({worker,at})=>{
+  return forgeWorkstations(world,undefined,forge).map(({worker,at})=>{
     if(!worker||worker.next!==null||worker.at!==at)return {state:'vacant' as const}
     return {state,worker:{id:worker.id,name:worker.name}}
   })
@@ -57,8 +57,8 @@ export function forgeCrewView(){
   heading.append(node('h3','','대장장이'),count)
   section.append(heading,list)
   let rendered=''
-  function update(world:World,paused=false){
-    const slots=forgeCrewStatus(world,paused)
+  function update(world:World,paused=false,forge=world.forge){
+    const slots=forgeCrewStatus(world,paused,forge)
     const occupied=slots.filter(slot=>slot.worker).length
     const signature=JSON.stringify(slots)
     if(rendered!==signature){

@@ -1,3 +1,4 @@
+import {forgeSize,surfaceCells} from './facilities.ts'
 import {isWarehouseLevel,validUndergroundWarehouseAnchor,undergroundWarehouseSeconds} from './warehouse.ts'
 import {columns,rows,type World} from './world.ts'
 
@@ -18,6 +19,30 @@ function validTributeItems(items:unknown){
   })
 }
 
+function validOreFoundries(world:World){
+  const stored=world.oreForges
+  if(stored===undefined)return true
+  if(!stored||Array.isArray(stored)||typeof stored!=='object')return false
+  const used=new Set(world.forge?surfaceCells(world.forge.anchor,forgeSize(world.forge).width):[])
+  const orders=new Set(world.forge?.queue?.flatMap(order=>order.id===undefined?[]:[order.id])??[])
+  for(const [key,forge] of Object.entries(stored)){
+    if(!['0','1','2'].includes(key)||!forge||!Number.isFinite(forge.progress)||forge.progress<0
+      ||!Number.isFinite(forge.work)||forge.work<0||!Array.isArray(forge.queue))return false
+    const cells=surfaceCells(forge.anchor,forgeSize(forge).width)
+    if(!cells.length||cells.some(cell=>used.has(cell)))return false
+    cells.forEach(cell=>used.add(cell))
+    for(const order of forge.queue){
+      if(!order||order.type!==+key||order.pickaxe||!Number.isSafeInteger(order.count)||order.count<=0)return false
+      if(order.id!==undefined){
+        if(!Number.isSafeInteger(order.id)||orders.has(order.id))return false
+        orders.add(order.id)
+      }
+      if(order.pending!==undefined&&(!Number.isSafeInteger(order.pending)||order.pending<0||order.pending>order.count))return false
+    }
+  }
+  return true
+}
+
 function currentWorld(raw:string|null):World|null{
   if(!raw)return null
   const world=JSON.parse(raw) as World & {coins?:number}
@@ -25,7 +50,7 @@ function currentWorld(raw:string|null):World|null{
   const current = [world.officers,world.cards,world.housing,world.workers,world.parts,world.teams,world.tunnels,world.orders,world.veins,world.stock,world.ingots].every(Array.isArray)
     &&world.oreMined&&Array.isArray(world.oreExcluded)&&Number.isInteger(world.soilRemainder)&&Number.isInteger(world.stoneRemainder)
     &&Number.isFinite(world.time)&&Number.isInteger(world.tribute)&&world.tribute>=0
-  if(!current)return null
+  if(!current||!validOreFoundries(world))return null
   // Old balances no longer have any in-game use. Keep the rest of the round intact.
   delete world.coins
   if(!Number.isSafeInteger(world.recruitTickets)||(world.recruitTickets??0)<0)delete world.recruitTickets

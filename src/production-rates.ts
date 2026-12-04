@@ -1,5 +1,5 @@
 import {autoWorkerTools,hasRelic} from './expedition.ts'
-import {forgeUnitSeconds,forgeWorkstations} from './facilities.ts'
+import {allocateForgeWorkstations,forgeEntries,forgeName,forgeUnitSeconds} from './facilities.ts'
 import {efficiency,housingTypes,previewAppointment,type Officer,type Position,type WorkContext} from './organization.ts'
 import {activeBuildRates,activeDigRates,activeMiningRates,cellSize,digRate,housingWorkPace,miningToolRate,oreProductionSeconds,walkingSpeed,walkRate,type MiningRate,type World} from './world.ts'
 
@@ -17,7 +17,7 @@ export function workMeasurement(world:World,context:WorkContext,multiplier:numbe
     return rateNumber(digRate(depth,world.digProfile)*multiplier*boosted/cellSize)+'칸/초'
   }
   if(kind==='mine')return secondsPerUnit(oreProductionSeconds/(multiplier*(hasRelic(world,3)?1.25:1)))
-  if(kind==='smelt')return secondsPerUnit(forgeUnitSeconds(world,multiplier)??0)
+  if(kind==='smelt')return secondsPerUnit(forgeUnitSeconds(world,multiplier,world.forge??forgeEntries(world)[0]?.forge)??0)
   if(kind==='build')return rateNumber(housingTypes[0].seconds/(multiplier*housingWorkPace(world)))+'초/소형'
   return ''
 }
@@ -64,13 +64,15 @@ export function compareProduction(world:World,preview:World){
         delta:after/before-1,assumption:'채굴 중 '+count+'명 기준'})
     }
   }
-  const smiths=forgeWorkstations(world).flatMap(({at,worker})=>worker?.next===null&&worker.at===at?[worker]:[])
-  if(smiths.length){
+  const stationMap=allocateForgeWorkstations(world)
+  for(const {key,forge} of forgeEntries(world)){
+    const smiths=stationMap.get(forge)?.flatMap(({at,worker})=>worker?.next===null&&worker.at===at?[worker]:[])??[]
+    if(!smiths.length)continue
     const context={kind:'smelt'} as const
     const effort=(w:World)=>smiths.reduce((sum,s)=>sum+efficiency(w,s.team,context),0)
-    const before=forgeUnitSeconds(world,effort(world)),after=forgeUnitSeconds(preview,effort(preview))
+    const before=forgeUnitSeconds(world,effort(world),forge),after=forgeUnitSeconds(preview,effort(preview),forge)
     if(before&&after&&Math.abs(before/after-1)>=.0005)
-      rows.push({label:'제련소 · 한 개 제작',before:secondsPerUnit(before),after:secondsPerUnit(after),
+      rows.push({label:(key==='general'?'제련소':forgeName(key))+' · 한 개 제작',before:secondsPerUnit(before),after:secondsPerUnit(after),
         delta:before/after-1,assumption:'현장 '+smiths.length+'명 · 자재 준비 기준'})
   }
   for(const site of activeBuildRates(world)){
