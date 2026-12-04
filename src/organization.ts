@@ -527,18 +527,20 @@ export function ancestors(world:World,worker:Pick<Worker,'team'>){
 }
 
 
+export function officerWorkEffect(world:World,officer:Officer,context:WorkContext){
+  const {kind,ore=-1,depth=7}=context
+  const gear=kind==='dig'||kind==='mine'
+    ?equipmentShare*(pickaxeBonus(world,officer,kind==='dig',ore,depth>9,depth>16)-1):0
+  return profileEffect(officer.profile,context)+gear
+}
+
 export function efficiency(world:World,team:number|null,context:WorkContext,replace?:{position:Position;officer:Officer}){
   let officers=ancestors(world,{team})
   if(replace){
     officers=officers.filter(o=>o.position!==replace.position)
     officers.push({...replace.officer,position:replace.position})
   }
-  const {kind,ore=-1,depth=7}=context
-  const work=officers.reduce((sum,officer)=>{
-    const gear=kind==='dig'||kind==='mine'
-      ?equipmentShare*(pickaxeBonus(world,officer,kind==='dig',ore,depth>9,depth>16)-1):0
-    return sum+positionWeight(officer.position)*(profileEffect(officer.profile,context)+gear)
-  },0)
+  const work=officers.reduce((sum,officer)=>sum+positionWeight(officer.position)*officerWorkEffect(world,officer,context),0)
   return 1+Math.min(organizationCap,work)
 }
 
@@ -562,7 +564,7 @@ export function shownTeamEffects(world:World,team:Team){
 }
 
 // Preview precisely the same move/swap as the live appointment, without editing the round.
-const coversTeam=(slot:Position|null,team:Team)=>slot==='leader'||slot===`part:${team.part}`||slot===`team:${team.id}`
+export const coversTeam=(slot:Position|null,team:Team)=>slot==='leader'||slot===`part:${team.part}`||slot===`team:${team.id}`
 export function previewAppointment(world:World,officer:Officer,target:Position){
   const preview={...world,officers:world.officers.map(item=>({...item}))}
   const candidate=preview.officers.find(item=>item.id===officer.id)

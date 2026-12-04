@@ -1,0 +1,112 @@
+import {spendable} from './expedition.ts'
+import {forgeLevel,forgeReady,forgeSize,forgeSpeed,forgeUpgrade,upgradeForge} from './facilities.ts'
+import {warehouseCombinedCapacity,warehouseLevel,warehouseUpgradeCost,upgradeWarehouse} from './warehouse.ts'
+import {soilResource,type World} from './world.ts'
+
+export type UpgradeKind='forge'|'warehouse'
+export type UpgradeQuote={
+  kind:UpgradeKind;key:string;label:string;effect:string;note?:string;soil:number;stone:number;
+  soilShort:number;stoneShort:number
+}
+
+export function upgradeQuote(world:World,kind:UpgradeKind):UpgradeQuote|undefined{
+  if(world.over)return
+  const price=(cost:{soil:number;stone:number})=>({...cost,
+    soilShort:Math.max(0,cost.soil-spendable(world,soilResource)),stoneShort:Math.max(0,cost.stone-world.stock[4]),
+  })
+  if(kind==='warehouse'){
+    const cost=warehouseUpgradeCost(world)
+    if(!cost)return
+    const level=warehouseLevel(world),next=level+1
+    const before=warehouseCombinedCapacity(world),after=warehouseCombinedCapacity({...world,warehouseLevel:next})
+    return {kind,key:[next,cost.soil,cost.stone].join('/'),label:'창고 '+level+'층 → '+next+'층',
+      effect:'총 저장 한도 '+before+'개 → '+after+'개',...price(cost)}
+  }
+  const forge=world.forge,plan=forgeUpgrade(world)
+  if(!forge||!forgeReady(forge)||!plan||plan.anchor===undefined)return
+  const before=forgeSpeed(forge),after=forgeSpeed({...forge,kind:plan.kind,level:plan.level})
+  const effect=plan.level<=3?'최대 작업 인원 '+forgeSize(forge).crew+'명 → '+plan.next.crew+'명':
+    '제작 속도 '+before.toFixed(2)+'배 → '+after.toFixed(2)+'배'
+  return {kind,key:[plan.level,forge.anchor,plan.anchor,plan.cost.soil,plan.cost.stone].join('/'),
+    label:'제련소 Lv.'+forgeLevel(forge)+' → Lv.'+plan.level,effect,
+    note:(plan.relocates?'제련소를 전용 부지로 옮겨요. ':'')+'제작 대기열과 진행률은 그대로예요.',
+    ...price(plan.cost)}
+}
+
+export function applyConfirmedUpgrade(world:World,quote:UpgradeQuote){
+  const fresh=upgradeQuote(world,quote.kind)
+  if(!fresh||fresh.key!==quote.key||fresh.soilShort||fresh.stoneShort)return false
+  return quote.kind==='forge'?upgradeForge(world):upgradeWarehouse(world)
+}
+
+export function upgradeConfirmation(world:()=>World,resourceIcon:(id:number)=>SVGSVGElement){
+  const make=<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string)=>{
+    const element=document.createElement(tag)
+    if(text!==undefined)element.textContent=text
+    return element
+  }
+  const dialog=make('dialog')
+  dialog.id='upgrade-confirm'
+  dialog.setAttribute('aria-labelledby','upgrade-confirm-title')
+  const heading=make('h2','업그레이드 확인')
+  heading.id='upgrade-confirm-title'
+  const facility=make('strong'),effect=make('p'),note=make('small')
+  const materials=make('div')
+  materials.className='upgrade-confirm-materials'
+  const chip=(id:number,label:string)=>{
+    const item=make('span'),value=make('b')
+    item.className='building-material'
+    item.append(resourceIcon(id),make('span',label),value)
+    materials.append(item)
+    return {item,value}
+  }
+  const soil=chip(soilResource,'흙'),stone=chip(4,'석재')
+  const status=make('p')
+  status.className='upgrade-confirm-status'
+  status.setAttribute('role','status')
+  const actions=make('div'),cancel=make('button','취소'),apply=make('button','업그레이드 확인')
+  cancel.type=apply.type='button'
+  cancel.autofocus=true
+  apply.className='primary'
+  actions.className='upgrade-confirm-actions'
+  actions.append(cancel,apply)
+  dialog.append(heading,facility,effect,note,materials,status,actions)
+  document.body.append(dialog)
+
+  let pending:{quote:UpgradeQuote;world:World;done:()=>void}|undefined
+  const close=()=>{
+    pending=undefined
+    if(dialog.open)dialog.close()
+  }
+  const set=(element:HTMLElement,text:string)=>{if(element.textContent!==text)element.textContent=text}
+  const refresh=()=>{
+    if(!dialog.open||!pending)return
+    const state=world(),expected=pending.quote,fresh=state===pending.world?upgradeQuote(state,expected.kind):undefined
+    const stale=!fresh||fresh.key!==expected.key
+    soil.item.classList.toggle('is-short',!!fresh?.soilShort)
+    stone.item.classList.toggle('is-short',!!fresh?.stoneShort)
+    set(status,stale?'시설 상태가 바뀌었어요. 다시 선택해 주세요.':[
+      fresh.soilShort?'흙 '+fresh.soilShort+'개 부족':'',fresh.stoneShort?'석재 '+fresh.stoneShort+'개 부족':'',
+    ].filter(Boolean).join(' · '))
+    apply.disabled=stale||!!fresh?.soilShort||!!fresh?.stoneShort
+  }
+  cancel.onclick=close
+  dialog.addEventListener('cancel',event=>{event.preventDefault();close()})
+  apply.onclick=()=>{
+    const selected=pending
+    if(!selected||!dialog.open||selected.world!==world()||!applyConfirmedUpgrade(selected.world,selected.quote)){refresh();return}
+    close()
+    selected.done()
+  }
+  return {close,refresh,open(kind:UpgradeKind,done:()=>void){
+    if(dialog.open)return
+    const state=world(),quote=upgradeQuote(state,kind)
+    if(!quote)return
+    pending={quote,world:state,done}
+    set(facility,quote.label);set(effect,quote.effect);set(note,quote.note??'')
+    note.hidden=!quote.note
+    set(soil.value,String(quote.soil));set(stone.value,String(quote.stone))
+    dialog.showModal()
+    refresh()
+  }}
+}

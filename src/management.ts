@@ -1,6 +1,7 @@
+import {applyAutoAppointment,autoAppointmentEffects,planAutoAppointment,previewAutoAppointment} from './auto-appointment.ts'
 import {organizationArt} from './organization-art.ts'
 import {ingotIcon} from './forge-queue.ts'
-import {appointmentProduction,miningRateText,workMeasurement} from './production-rates.ts'
+import {appointmentProduction,compareProduction,miningRateText,rateNumber,workMeasurement} from './production-rates.ts'
 import {officerPortrait} from './officer-portrait.ts'
 import {coreOption,optionName,rarities,train,trainingCost,trainingResource,resolveTraining,type Profile} from './recruit.ts'
 import {autoWorkerTools,equipmentOptions,equip,ingotNames,materials,spendable,snapshot,type Legacy,type Pickaxe} from './expedition.ts'
@@ -204,7 +205,9 @@ export function management(api:{
     const shortcuts=node('div',undefined,'org-chart-shortcuts')
     const roster=action('직책자 명부',()=>switchTo(officers))
     roster.classList.add('org-roster-shortcut')
-    shortcuts.append(roster,managementToggle)
+    const automatic=action('자동 임명',()=>switchTo(()=>automaticAppointment(org)),w.over)
+    automatic.classList.add('org-auto-appoint')
+    shortcuts.append(roster,automatic,managementToggle)
     toolbar.append(workforce,shortcuts)
     toolsPanel.append(navigation)
     if(candidate){
@@ -539,6 +542,79 @@ export function management(api:{
     dialog?.scrollTo(0,scrollTop)
   }
 
+  function automaticAppointment(back:()=>void){
+    const w=world(),plan=planAutoAppointment(w),preview=previewAutoAppointment(w,plan)
+    show('직책자 자동 임명')
+    const panel=node('section',undefined,'org-auto-preview stack')
+    panel.setAttribute('aria-label','직책자 자동 임명 미리보기')
+    const nav=node('div',undefined,'org-compare-actions')
+    nav.append(action('돌아가기',back))
+    if(preview){
+      const confirmAuto=action(plan.length+'명 자동 임명 확정',()=>{
+        if(world()!==w||!applyAutoAppointment(w,plan)){
+          automaticAppointment(back)
+          feedback('조직이 바뀌었어요. 추천을 다시 확인해 주세요.')
+          return
+        }
+        commit(back);feedback('직책자 '+plan.length+'명 자동 임명 완료')
+      })
+      confirmAuto.classList.add('primary')
+      nav.append(confirmAuto)
+    }
+    panel.append(node('small','빈자리에만 임명해요. 이미 임명되었거나 잠긴 직책자는 그대로 둡니다.'),nav)
+    body.append(panel)
+    body.closest('dialog')?.scrollTo(0,0)
+    if(!preview){
+      const hasReserves=w.officers.some(o=>o.position===null&&!o.locked)
+      const hasVacancy=positions(w).some(slot=>!officerAt(w,slot.id))
+      panel.append(node('strong',w.over?'종료된 회차입니다.':!hasVacancy?'비어 있는 직책이 없어요.':
+        !hasReserves?'임명할 수 있는 예비 직책자가 없어요.':'현재 빈자리에서 성능이 오르는 조합이 없어요.'))
+      return
+    }
+    const candidates=new Map(w.officers.map(o=>[o.id,o]))
+    const names=new Map(positions(w).map(slot=>[slot.id,slot.name]))
+    const seats=node('div',undefined,'org-auto-seats')
+    let staged=w
+    for(const {position,officerId} of plan){
+      const person=candidates.get(officerId)!
+      const line=node('div',undefined,'org-auto-seat')
+      line.append(node('span',names.get(position)),node('strong',person.name+' · '+rarities[person.profile.rarity].name))
+      const stagedPerson=staged.officers.find(o=>o.id===officerId)!
+      const impacts=appointmentImpact(staged,stagedPerson,position)?.filter(effect=>effect.delta>0)??[]
+      const standOut=impacts.find(effect=>effect.context.kind!=='move')??impacts[0]
+      if(standOut)line.append(node('small',standOut.team.name+' · '+standOut.label+' +'+rateNumber(standOut.delta*100)+'%'))
+      staged=previewAutoAppointment(staged,[{position,officerId}])??staged
+      seats.append(line)
+    }
+    panel.append(seats)
+    const effects=node('div',undefined,'org-compare-effects')
+    const row=(label:string,before:string,after:string,delta:number,caption?:string)=>{
+      const item=node('div',undefined,'org-compare-effect')
+      item.append(node('span',label),node('b',before+' → '+after),node('small',(delta>0?'+':'')+rateNumber(delta*100)+'%',delta<0?'loss':'gain'))
+      if(caption)item.title=caption
+      return item
+    }
+    const live=compareProduction(w,preview)
+    if(live.length){
+      effects.append(node('strong','현재 현장 기준'))
+      for(const {label,before,after,delta,assumption} of live)
+        effects.append(row(label,before,after,delta,assumption))
+    }
+    effects.append(node('strong','모두 임명했을 때 · 전 → 후'),
+      node('small','채굴·제련은 1명 기준. 현장 인원·장비에 따라 달라질 수 있어요.','org-rate-context'))
+    const all=autoAppointmentEffects(w,preview).map(({team,label,context,before,after,delta,load})=>{
+      const display=(value:number)=>load?rateNumber(value)+'개/회':workMeasurement(w,context,value)||rateNumber(value*100)+'%'
+      return row(team.name+' · '+label,display(before),display(after),delta)
+    })
+    effects.append(...all.slice(0,5))
+    if(all.length>5){
+      const more=node('details')
+      more.append(node('summary','다른 변화 '+(all.length-5)+'개'),...all.slice(5))
+      effects.append(more)
+    }
+    panel.append(effects)
+  }
+
   function appointmentPanel(w:World,candidate:Officer,target:Position,back:()=>void){
     const current=officerAt(w,target),title=positionName(w,target)
     const panel=node('section',undefined,'org-compare-panel')
@@ -664,7 +740,7 @@ export function management(api:{
     },w.over)
     toggleBulk.classList.add('roster-bulk-toggle')
     toggleBulk.setAttribute('aria-expanded',String(bulkMode))
-    filters.append(node('p','전체 '+w.officers.length+' / '+officerLimit+'명 · 임명 '+(w.officers.length-reserveCount(w))+'명 · 예비 '+reserveCount(w)+'명'),tier,assigned,order,toggleBulk)
+    filters.append(node('p','전체 '+w.officers.length+' / '+officerLimit+'명 · 임명 '+(w.officers.length-reserveCount(w))+'명 · 예비 '+reserveCount(w)+'명'),tier,assigned,order,action('자동 임명',()=>automaticAppointment(officers),w.over),toggleBulk)
     board.append(filters)
     const available=sortOfficers(w,rosterSort).filter(o=>(rarity==='all'||Number(rarity)===o.profile.rarity)
       &&(status==='all'||(status==='seated'?!!o.position:!o.position)))

@@ -6,7 +6,10 @@ import mineGate from './art/mine-gate.svg?url&no-inline'
 import altarArtwork from './art/dragon-altar.svg?url'
 import {apartmentArtKey,apartmentArtUrl,apartmentWidths} from './apartment-art.ts'
 import smithArtwork from './art/guild-smithy.svg?url'
-import {altarBadge,drawAltarBadgeIcon,drawTribute,tributeTop} from './tribute-art.ts'
+import dragonFlightArtwork from './art/tribute-dragon-flight.webp?url'
+import dragonRestArtwork from './art/tribute-dragon-perched.webp?url'
+import {DragonVisit,tributeFlight,type DragonPose} from './dragon-visit.ts'
+import {altarBadge,drawAltarBadgeIcon,drawDragonGround,drawDragonOffering,drawTribute,tributeTop} from './tribute-art.ts'
 import {ingotNames,materials} from './expedition.ts'
 import {housingCells,housingPlot,housingReady,housingTypes} from './organization.ts'
 import Phaser from 'phaser'
@@ -52,6 +55,12 @@ export class MineMap extends Phaser.Scene {
   private facilityArt=new Map<string,Phaser.GameObjects.Image>()
   private facilityLayer!:Phaser.GameObjects.Container
   private visibleFacilities=new Set<string>()
+  private readonly dragonVisit=new DragonVisit()
+  private readonly reducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)')
+  private dragonGround!:Phaser.GameObjects.Graphics
+  private dragonFlight!:Phaser.GameObjects.Image
+  private dragonRest!:Phaser.GameObjects.Image
+  private dragonOffering!:Phaser.GameObjects.Graphics
   private altarArt?:Phaser.GameObjects.Image
   private altarHud?:{container:Phaser.GameObjects.Container;ink:Phaser.GameObjects.Graphics;labels:Phaser.GameObjects.Text[];key:string;width:number}
   private forgeBadge?:{container:Phaser.GameObjects.Container;icon:Phaser.GameObjects.Graphics;text:Phaser.GameObjects.Text;key:string}
@@ -64,6 +73,8 @@ export class MineMap extends Phaser.Scene {
     this.load.image('first-shift-horizon',paintedHorizon)
     this.load.image('first-shift-strata',paintedStrata)
     this.load.svg('mine-gate',mineGate,{width:165,height:135})
+    this.load.image('tribute-dragon-flight',dragonFlightArtwork)
+    this.load.image('tribute-dragon-perched',dragonRestArtwork)
     this.load.svg('dragon-altar',altarArtwork,{width:288,height:216})
     for(const width of apartmentWidths)for(const groundFloor of [true,false])for(const roof of [true,false])
       this.load.image(apartmentArtKey(width,groundFloor,roof),apartmentArtUrl(width,groundFloor,roof))
@@ -86,6 +97,14 @@ export class MineMap extends Phaser.Scene {
     this.altarHud=undefined
     this.warehouseFloorBadge=undefined
     this.sparks=this.add.graphics()
+    this.dragonGround=this.add.graphics()
+    const dragon=(key:string,width:number)=>{
+      const art=this.add.image(0,0,key).setOrigin(1,1).setFlipX(true).setVisible(false)
+      return art.setDisplaySize(width,art.height*width/art.width)
+    }
+    this.dragonFlight=dragon('tribute-dragon-flight',482)
+    this.dragonRest=dragon('tribute-dragon-perched',422)
+    this.dragonOffering=this.add.graphics()
     prepareWorkerArt(this)
     this.cameras.main.setBackgroundColor(0x17263c)
     const center=()=>this.resetView()
@@ -205,6 +224,14 @@ export class MineMap extends Phaser.Scene {
     const y=this.world().specializedRoles?Math.min(8.4*size,ground+(camera.height/2-119)/camera.zoom):8.4*size
     camera.centerOn(22*size,y);this.zoom(0)
   }
+  focusTributeVisit(){
+    const camera=this.cameras.main
+    if(!camera?.height||!camera.width||!this.world().specializedRoles)return
+    const {anchor,width}=altarSite(this.world()),x=(xAt(anchor)+width/2)*size
+    camera.setZoom(Math.min(1,camera.width/474,camera.height/233))
+    camera.centerOn(x-123,ground-63)
+    this.constrain()
+  }
   focusWarehouse(){
     const camera=this.cameras.main
     if(!camera)return
@@ -266,8 +293,11 @@ export class MineMap extends Phaser.Scene {
     const y=c.scrollY+c.height/2+(p.y-c.height/2)/c.zoom
     return {x:Phaser.Math.Clamp(x,0,columns*size-.01),y:Phaser.Math.Clamp(y,this.mode==='dig'?starterPassage[0].y:0,rows*size-.01)}
   }
-  update(){
+  update(time:number){
     const world=this.world()
+    const elapsed=this.dragonVisit.sample(world,world.tributeCollected,time/1000)
+    const reduced=this.reducedMotion.matches
+    const dragon=world.specializedRoles&&!world.over?tributeFlight(elapsed,reduced):undefined
     const layout=depositLayout(world)
     const depositKey=layout.key+'|'+world.veins.map(v=>v.remaining).join(',')
     const key=terrainFor(world).revision+'|'+world.tunnels.map(t=>t.opened).join(',')
@@ -281,10 +311,12 @@ export class MineMap extends Phaser.Scene {
     }
     this.drawWarehouse(world)
     this.lastWorld=world
-    this.drawPlans(world)
+    this.drawPlans(world,dragon)
     this.drawWorkers(world)
+    this.drawDragon(world,elapsed,reduced,dragon)
     this.drawForgeBadge(world)
-    this.drawAltarHud(world)
+    if(dragon)this.altarHud?.container.setVisible(false)
+    else this.drawAltarHud(world)
   }
   private drawLandscape(){
     // Bake the whole illustration into four strips once, so pan and zoom use
@@ -546,13 +578,31 @@ export class MineMap extends Phaser.Scene {
     positions.forEach((p,i)=>drawAltarBadgeIcon(hud.ink,left+p,-13,badge.items[i].index,badge.items[i].ingot))
     pin()
   }
-  private drawPlans(world:World){
+  private drawDragon(world:World,elapsed:number,reduced:boolean,pose?:DragonPose){
+    const collection=world.tributeCollected
+    if(!collection||!pose){
+      if(this.dragonRest.visible||this.dragonFlight.visible){
+        this.dragonRest.setVisible(false);this.dragonFlight.setVisible(false)
+        this.dragonOffering.clear();this.dragonGround.clear()
+      }
+      return
+    }
+    const {anchor,width}=altarSite(world),x=(xAt(anchor)+width/2)*size
+    const px=x+44+pose.x,py=ground+pose.y
+    // Cross-fade wing positions only while landing and lifting off.
+    this.dragonFlight.setVisible(pose.fold<1).setAlpha(1-pose.fold).setPosition(px,py)
+      .setAngle(pose.angle)
+    this.dragonRest.setVisible(pose.fold>0).setAlpha(pose.fold).setPosition(px,py).setAngle(pose.angle)
+    drawDragonGround(this.dragonGround.clear(),x,ground,pose,elapsed,reduced)
+    drawDragonOffering(this.dragonOffering.clear(),collection.items,x,ground,pose,elapsed,reduced)
+  }
+  private drawPlans(world:World,dragon?:DragonPose){
     this.visibleFacilities.clear()
     const g=this.plans.clear()
     if(world.specializedRoles){
       const {anchor,width}=altarSite(world),x=(xAt(anchor)+width/2)*size
       this.altarArt?.setPosition(x,ground).setDisplaySize(width*size,tributeTop).setVisible(true)
-      drawTribute(g,world,x,ground,width*size)
+      drawTribute(g,world,x,ground,width*size,dragon)
     }else this.altarArt?.setVisible(false)
     let labelIndex=0
     const showProgress=(anchor:number,width:number,top:number,progress:number,seconds:number)=>{

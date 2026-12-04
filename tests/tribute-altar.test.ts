@@ -6,7 +6,8 @@ import {altarSite,queueSmelting,upgradeForge} from '../src/facilities.ts'
 import {upgradeWarehouse,warehouseStored} from '../src/warehouse.ts'
 import {readGame} from '../src/save.ts'
 import {carriedTribute,cellCenter,createCampaignWorld,depot,idAt,soilResource,surface,terrainFor,tick} from '../src/world.ts'
-import {altarBadge,tributeFlight} from '../src/tribute-art.ts'
+import {altarBadge} from '../src/tribute-art.ts'
+import {DragonVisit,dragonArrival,dragonCollects,dragonDeparture,dragonVisitDuration,tributeFlight} from '../src/dragon-visit.ts'
 
 test('reserved soil and metals stay unavailable to construction, recruitment and smelting',()=>{
   const w=createCampaignWorld(()=>.35)
@@ -58,9 +59,14 @@ test('haulers stage tribute ahead of a waiting pile and either ledger pays only 
   assert.equal(saved.tributeAltar,undefined)
   assert.deepEqual(saved.tributeCollected?.items,[{index:6,ingot:false,count:30}])
   assert.equal(payTribute(saved),false)
-  assert.equal(tributeFlight(.9)?.picked,false)
-  assert.equal(tributeFlight(2.5)?.picked,true)
-  assert.equal(tributeFlight(3.6),undefined)
+  assert.equal(tributeFlight(.9)?.phase,'arrival')
+  assert.equal(tributeFlight(dragonArrival)?.phase,'perched')
+  assert.deepEqual(tributeFlight(2.6),{phase:'perched',x:0,y:0,angle:0,fold:1,picked:false})
+  assert.equal(tributeFlight(dragonCollects)?.picked,true)
+  assert.equal(tributeFlight(4.3)?.phase,'perched')
+  assert.equal(tributeFlight(dragonDeparture)?.phase,'departure')
+  assert.ok(tributeFlight(5.6)!.y<0)
+  assert.equal(tributeFlight(dragonVisitDuration),undefined)
 })
 
 test('the deadline collects from both places and records exact missing amounts when short',()=>{
@@ -105,4 +111,22 @@ test('the altar badge distinguishes actual shortage, available delivery and stag
   assert.ok(stageTribute(w,{index:2,ingot:true,count:5}))
   assert.equal(warehouseStored(w),0)
   assert.equal(altarBadge(w).kind,'ready')
+})
+
+
+test('dragon visit is triggered only for new payments and uses elapsed real time',()=>{
+  const timer=new DragonVisit(),firstRound={},nextRound={}
+  const saved={at:340},payment={at:780}
+  assert.equal(timer.sample(firstRound,saved,1),Infinity)
+  assert.equal(timer.sample(firstRound,payment,2),0)
+  payment.at+=40 // Changing the simulation clock has no bearing on the pose.
+  assert.equal(tributeFlight(timer.sample(firstRound,payment,4.5))?.phase,'perched')
+  assert.equal(tributeFlight(timer.sample(firstRound,payment,6.5))?.phase,'departure')
+  assert.equal(timer.sample(nextRound,{at:423},9),Infinity)
+})
+
+test('reduced motion keeps the grounded pose without changing collection timing',()=>{
+  assert.deepEqual(tributeFlight(.2,true),{phase:'perched',x:0,y:0,angle:0,fold:1,picked:false})
+  assert.equal(tributeFlight(dragonCollects,true)?.picked,true)
+  assert.equal(tributeFlight(dragonVisitDuration,true),undefined)
 })
