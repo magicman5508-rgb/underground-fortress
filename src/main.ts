@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import {resourceIcon} from './resource-art.ts'
 import {buildHousing,canAffordHousing,housingBuildCost,housingCapacity,ensureForgeSupplyOrganization,ensureSmeltingOrganization,initializeFoundryTeams,housingFits,housingSurfacePlots,housingTutorialStep,housingTypes,type HousingTutorialStep,releaseExcessSmeltingWorkers,teamSize} from './organization.ts'
 import Phaser from 'phaser'
 import {idleActivity,teamActivity,waitingTeamsFirst} from './team-activity.ts'
@@ -1409,27 +1410,6 @@ el('saveMenu').onclick=()=>{
   })
   body.append(make('p',(el('build-label').textContent||'개발 빌드')+' · 저장 형식 v'+world.version+' · 최고 생존 '+formatTime(best)),current,backup,restoreTutorial,goHome)
   if(startup.notice)body.append(make('small',startup.notice))
-}
-// Match the silhouettes used in the warehouse cutaway. Shape and color
-// both distinguish each kind even when the on-screen names are removed.
-const resourceShapes=[
-  'M1 13 8 2 15 13Z',                              // gold
-  'M2 2h12v12H2Z',                                 // iron
-  'M14 8a6 6 0 1 1-12 0 6 6 0 0 1 12 0Z',          // copper
-  'M9 10a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM15 5a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z', // coal
-  'M1 13 5 4 9 5 15 13Z',                          // stone
-  'M8 0 15 8 8 16 1 8Z',                           // dream mineral
-  'M2 11h4v3H2ZM6 7h4v4H6ZM10 2h4v4h-4Z',          // soil
-]
-function resourceIcon(i:number){
-  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
-  svg.setAttribute('viewBox','0 0 16 16')
-  svg.setAttribute('aria-hidden','true')
-  const shape=document.createElementNS(svg.namespaceURI,'path')
-  shape.setAttribute('d',resourceShapes[i])
-  shape.setAttribute('fill','#'+warehouseFillColors[i].toString(16).padStart(6,'0'))
-  svg.append(shape)
-  return svg
 }
 function resourceGroup(label:string,kind:string,parent=el('resources')){
   const group=make('div',undefined,'resource-group resource-group-'+kind)
