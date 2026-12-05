@@ -25,6 +25,8 @@ import {distance,pointOn,portion,trace,tunnelRadius,type Point} from './tunnel.t
 import {excavationDotSpacing,excavationHit,tunnelPlans} from './excavation-hit.ts'
 import {PileFloor,drawFloorPile,floorPileMarks,visibleTunnelCore} from './pile-floor.ts'
 import {openingPainting,paintFrontier} from './scene-art.ts'
+import {excavationChips,excavationMotion,impactLimit,lampLimit} from './excavation-motion.ts'
+import {prepareWorkLamp,workLampKey} from './work-lamp.ts'
 export type Mode='pan'|'dig'|'mine'
 const landscapeTiles=24
 const landscapeHeight=rows*size
@@ -54,6 +56,8 @@ export class MineMap extends Phaser.Scene {
   private warehouseFloorBadge?:Phaser.GameObjects.Text
   private actorLayer!:Phaser.GameObjects.Container
   private workerActors:WorkerActor[]=[]
+  private lampLayer!:Phaser.GameObjects.Container
+  private lamps:Phaser.GameObjects.Image[]=[]
   private sparks!:Phaser.GameObjects.Graphics
   private piles!:Phaser.GameObjects.Graphics
   private pileFloor!:PileFloor
@@ -114,6 +118,9 @@ export class MineMap extends Phaser.Scene {
     this.plans=this.add.graphics()
     this.planKey=""
     this.lastPileTime=undefined
+    this.lampLayer=this.add.container()
+    this.lamps=[]
+    prepareWorkLamp(this)
     this.actorLayer=this.add.container()
     this.workerActors=[]
     this.constructionLabels=[]
@@ -350,7 +357,7 @@ export class MineMap extends Phaser.Scene {
     this.drawWarehouse(world)
     this.drawAltarEffects(world,dragon)
     this.updatePlans(world,key)
-    this.drawWorkers(world)
+    this.drawWorkers(world,reduced)
     this.drawPiles(world)
     this.lastWorld=world
     this.drawDragon(world,elapsed,reduced,dragon)
@@ -850,9 +857,10 @@ export class MineMap extends Phaser.Scene {
     const terrain=terrainFor(world)
     for(const mark of floorPileMarks(this.pileFloor,sites,id=>terrain.point(id)))drawFloorPile(g,mark)
   }
-  private drawWorkers(world:World){
+  private drawWorkers(world:World,reduced:boolean){
     const g=this.sparks.clear()
-    let actorCount=0
+    let actorCount=0,lights=0,impacts=0
+    const paused=this.paused()
     const terrain=terrainFor(world)
     const teams=new Map(world.teams.map(t=>[t.id,t]))
     const parts=new Map(world.parts.map(p=>[p.id,p]))
@@ -865,13 +873,25 @@ export class MineMap extends Phaser.Scene {
       const work=world.over?undefined:workerToolWork(worker)
       const team=worker.team===null?undefined:teams.get(worker.team)
       const role=professionOf(team?parts.get(team.part):undefined,team,worker,work?.kind==='mine')
-      const {stride,facing,swing}=workerPose(world.time,worker,at,to,work)
+      const {stride,facing,swing}=workerPose(world.time,worker,at,to,paused?undefined:work)
+      const face=work?.kind==='dig'||work?.kind==='mine'?work.aim:undefined
+      const axis=face?Math.atan2(face.y-(y-12),face.x-(x+facing*4)):0
+      const motion=face&&!paused?excavationMotion(world.time,worker.id,axis,facing,work?.kind==='mine'?'mine':'dig',reduced):undefined
+      if(face&&face.y>ground&&lights<lampLimit&&this.textures.exists(workLampKey)){
+        const index=lights++
+        const lamp=this.lamps[index]??(this.lamps[index]=this.add.image(0,0,workLampKey).setOrigin(.09,.5).setBlendMode(Phaser.BlendModes.ADD))
+        if(lamp.parentContainer!==this.lampLayer)this.lampLayer.add(lamp)
+        const lampX=x+facing*5,lampY=y-22
+        const length=Math.max(52,Math.min(90,Math.hypot(face.x-lampX,face.y-lampY)+42))
+        lamp.setVisible(true).setPosition(lampX,lampY).setRotation(Math.atan2(face.y-lampY,face.x-lampX))
+          .setDisplaySize(length,Math.max(27,length*.47)).setAlpha(work?.kind==='mine'?.86:.76)
+      }
       const tribute=carriedTribute(world,worker)
       const cargo=worker.forgeCargo??worker.forgeProduct??worker.load
       const actor=this.workerActors[actorCount]??(this.workerActors[actorCount]=createWorkerActor(this,this.actorLayer))
       actorCount++
-      updateWorkerActor(actor,role,x,y,stride,facing,swing,cargo?.type??tribute?.index,work?.kind==='smelt'&&work.recipe==='hammer')
-      if(work?.kind==='smelt'){
+      updateWorkerActor(actor,role,x+(motion?.lean??0),y,stride,facing,motion?.angle??swing,cargo?.type??tribute?.index,work?.kind==='smelt'&&work.recipe==='hammer')
+      if(!paused&&!reduced&&work?.kind==='smelt'){
         const motion=forgeMotion(world.time,worker.id,work.recipe)
         if(motion.flash!==undefined){
           const t=motion.flash,tipX=x+4+Math.cos(motion.angle)*15,tipY=y-12+Math.sin(motion.angle)*15
@@ -879,20 +899,25 @@ export class MineMap extends Phaser.Scene {
             tipX+(i-1)*(2+t*8),tipY-t*(6+i*3),1.5-t*.6)
         }
       }
-      if(work?.kind==='mine'){
-        const face=work.aim
-        const vein=world.veins[world.cells[work.cell].vein!]
-        const phase=(world.time*2.6+worker.id*.31)%1
-        if(phase<.45&&vein?.remaining>0){
-          const color=oreColors[vein.ore]
-          for(let i=0;i<3;i++){
-            const angle=i*2.3+worker.id
-            const span=3+phase*(13+i*8)
-            paintDot(g.fillStyle(color,1-phase*1.6),face.x+Math.cos(angle)*span,face.y+Math.sin(angle)*span,2.3-phase)
-          }
+      if(face&&motion?.impact!==undefined&&impacts<impactLimit){
+        impacts++
+        const t=motion.impact
+        const ore=work?.kind==='mine'?world.veins[world.cells[work.cell]?.vein??-1]?.ore:undefined
+        const color=ore===undefined?0xd39a67:oreColors[ore]
+        if(t<.36){
+          const flare=1-t/.36
+          g.fillStyle(ore===undefined?0xf5bf88:0xffe9b5,flare*.55).fillEllipse(face.x,face.y,8+t*19,6+t*13,12)
+        }
+        if(ore===undefined){
+          g.fillStyle(0xca946e,(1-t)*.25).fillEllipse(face.x-Math.cos(axis)*t*10,face.y-3-t*5,7+23*t,5+t*11,12)
+        }
+        for(const chip of excavationChips(t,worker.id,axis)){
+          const cx=face.x+chip.x,cy=face.y+chip.y,r=chip.size
+          g.fillStyle(color,chip.alpha).fillTriangle(cx-r,cy+r*.4,cx+r*.3,cy-r,cx+r,cy+r)
         }
       }
     }
+    for(let i=lights;i<this.lamps.length;i++)this.lamps[i].setVisible(false)
     for(let i=actorCount;i<this.workerActors.length;i++)this.workerActors[i].view.setVisible(false)
   }
 }
