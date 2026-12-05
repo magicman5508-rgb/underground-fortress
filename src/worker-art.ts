@@ -86,8 +86,8 @@ function drawWorkerBody(g:Phaser.GameObjects.Graphics,role:Profession,x:number,y
   g.fillStyle(0xffe2b8,.45).fillRoundedRect(x-5,y-25,8,1.4,1)
   g.fillStyle(0x372d3a,.66).fillRect(x-6,y-21,12,1)
   g.fillStyle(0xebc28f).fillCircle(x-facing*4,y-22,1)
-  if(role==='mine'){
-    g.fillStyle(0x34496a).fillCircle(x+facing*4,y-22,3.8)
+  if(role==='mine'||role==='dig'){
+    g.fillStyle(role==='mine'?0x34496a:0x664637).fillCircle(x+facing*4,y-22,3.8)
     g.fillStyle(0xfff5be).fillCircle(x+facing*4,y-22,2.4)
   }else if(role==='build'){
     g.fillStyle(0x47375d).fillRoundedRect(x-4,y-20,8,3,1)
