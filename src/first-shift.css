@@ -58,7 +58,6 @@ header .tribute-clock{
   .tribute-clock svg{width:21px;height:21px}
   header .tribute-clock{padding-inline:4px}
   #first-shift:not([hidden]){left:6px;bottom:6px}
-  #first-shift-action{padding-inline:6px}
 }
 @media (max-height:410px){
   #app{grid-template-rows:43px minmax(0,1fr) 45px}
