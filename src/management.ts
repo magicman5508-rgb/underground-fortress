@@ -220,7 +220,12 @@ export function management(api:{
     const unassigned=teamSize(w,null),tools=candidate?new Map<number,Pickaxe>():autoWorkerTools(w)
     const dashboard=node('section',undefined,'org-dashboard')
     const digTraineeTeam=!candidate&&housingTutorialStep(w)==='housing-assign'?housingTutorialTeam(w):undefined
-    if(digTraineeTeam)dashboard.append(node('p',digTraineeTeam.name+'의 +를 눌러 새 인부를 배치하세요.','starter-lesson-tag'))
+    if(digTraineeTeam){
+      const step=node('div',undefined,'starter-staff-result')
+      step.append(node('strong','새 인부 +1 · 미배치 '+unassigned+'명'),
+        node('small',digTraineeTeam.name+'의 빛나는 +를 누르면 '+teamSize(w,digTraineeTeam.id)+'명에서 '+(teamSize(w,digTraineeTeam.id)+1)+'명이 돼요.'))
+      dashboard.append(step)
+    }
     const stat=(label:string,value:string,kind='')=>{
       const item=node('div',undefined,'org-stat'+(kind?' '+kind:''))
       item.append(node('span',label),node('strong',value))
@@ -269,8 +274,10 @@ export function management(api:{
     const shortcuts=node('div',undefined,'org-chart-shortcuts')
     const roster=action('직책자 명부',()=>switchTo(officers))
     roster.classList.add('org-roster-shortcut')
-    const automatic=action('자동 임명',()=>switchTo(()=>automaticAppointment(org)),w.over)
+    const guidedAppointment=officerTutorialStep(w)==='officer-appoint'
+    const automatic=action('자동 임명',()=>switchTo(()=>automaticAppointment(org,guidedAppointment)),w.over)
     automatic.classList.add('org-auto-appoint')
+    if(guidedAppointment)automatic.dataset.lessonButton='true'
     shortcuts.append(roster,automatic,managementToggle)
     toolbar.append(workforce,shortcuts)
     toolsPanel.append(navigation)
@@ -467,6 +474,14 @@ export function management(api:{
             if(moveWorkers(w,adding?null:team.id,adding?team.id:null,1)){
               quickStaffFocus=key
               commit(org)
+              if(adding&&digTraineeTeam?.id===team.id){
+                const result=node('div',undefined,'starter-staff-result')
+                result.setAttribute('role','status')
+                result.append(node('strong',team.name+' '+members+'명 → '+teamSize(w,team.id)+'명'),
+                  node('small','배치 완료 · 미배치 '+unassigned+'명 → '+teamSize(w,null)+'명'))
+                body.querySelector('.org-dashboard')?.prepend(result)
+                result.scrollIntoView({block:'nearest'})
+              }
             }
           },w.over||(adding?!unassigned||!freeSlots:!members))
           button.setAttribute('aria-label',team.name+' '+label)
@@ -659,7 +674,10 @@ export function management(api:{
         })
       })
       confirmAuto.classList.add('primary')
-      if(recruit!==undefined)confirmAuto.dataset.officerTutorial='appoint'
+      if(recruit!==undefined){
+        confirmAuto.dataset.officerTutorial='appoint'
+        confirmAuto.dataset.lessonButton='true'
+      }
       nav.append(confirmAuto)
     }
     panel.append(intro,nav,automaticOrganizationChart(w,preview??w))
@@ -1099,9 +1117,10 @@ export function management(api:{
     const back=action('모집으로',()=>recruitment())
     actions.append(back,action('직책자 명부',()=>openRecruitRoster(featured)))
     if(officerTutorialStep(world())==='officer-appoint'){
-      const appointNow=action('자동 임명으로',tutorialOfficerAppointment)
-      appointNow.classList.add('primary')
-      actions.append(appointNow)
+      const tip=node('p','닫고 하단 조직의 자동 임명을 누르세요.','starter-lesson-tag')
+      actions.append(tip)
+      const close=body.closest('dialog')?.querySelector<HTMLElement>('#close')
+      if(close)close.dataset.lessonButton='true'
     }
     const repeat=node('section',undefined,'reveal-repeat')
     repeat.setAttribute('aria-label','연속 모집')
@@ -1264,7 +1283,7 @@ export function management(api:{
     return panel
   }
 
-  function recruitment(focusDetail=false){
+  function recruitment(focusDetail=false,hireResult?:{before:number;reserve:number}){
     const w=world(),firstTicket=officerTutorialStep(w)==='officer-draw'
     const pendingTicketCheck=firstTicket&&w.officerTutorial?.step==='draw'&&!w.officerTutorial.ticketEnsured
     if(pendingTicketCheck){
@@ -1288,20 +1307,36 @@ export function management(api:{
     laborStock.append(recruitChip(organizationArt('beds'),beds,'빈 숙소 '+beds+'칸'),
       recruitChip(organizationArt('stone'),w.stock[4],'보유 석재 '+w.stock[4]+'개'))
     labor.append(laborStock)
+    if(housingTutorialStep(w)==='housing-hire'){
+      labor.append(node('small','빛나는 ‘인부 모집 1명’을 누르세요.','starter-lesson-tag'))
+    }else if(housingTutorialStep(w)==='housing-assign'&&hireResult){
+      const result=node('div',undefined,'starter-staff-result')
+      result.setAttribute('role','status')
+      result.append(node('strong','인부 모집 +'+(w.workers.length-hireResult.before)+' · '+hireResult.before+'명 → '+w.workers.length+'명'),
+        node('small','미배치 '+hireResult.reserve+'명 → '+teamSize(w,null)+'명. 닫고 하단 조직을 누르세요.'))
+      labor.append(result)
+      const close=body.closest('dialog')?.querySelector<HTMLElement>('#close')
+      if(close)close.dataset.lessonButton='true'
+    }
     const crew=node('div',undefined,'recruit-art-actions')
     for(const count of batchSizes){
       const cost=workerHireCost(w,count),name=count+'명 · 석재 '+cost+'개'
       const add=action('',()=>{
+        const before=w.workers.length,reserve=teamSize(w,null)
         if(!hireWorkers(w,count)){feedback('숙소 정원이나 자원이 부족합니다.');return}
         if(housingTutorialStep(w)==='housing-assign'){
-          commit(org)
-          requestAnimationFrame(()=>body.querySelector<HTMLElement>('[data-lesson-button]')?.scrollIntoView({block:'center',inline:'nearest'}))
+          commit(()=>recruitment(false,{before,reserve}))
+          body.querySelector('.starter-staff-result')?.scrollIntoView({block:'nearest'})
         }else commit(recruitment)
       },w.over||beds<count||w.stock[4]<cost)
       add.setAttribute('aria-label',name)
       add.title=name+(beds<count?' · 숙소 부족':'')
-      if(count===1&&housingTutorialStep(w)==='housing-hire')add.dataset.lessonButton='true'
-      add.append(node('strong',count+'명'),recruitChip(organizationArt('stone'),cost,name,w.stock[4]<cost))
+      const guided=count===1&&housingTutorialStep(w)==='housing-hire'
+      if(guided){
+        add.dataset.lessonButton='true'
+        add.setAttribute('aria-label','인부 모집 1명 · 석재 '+cost+'개')
+      }
+      add.append(node('strong',guided?'인부 모집 1명':count+'명'),recruitChip(organizationArt('stone'),cost,name,w.stock[4]<cost))
       crew.append(add)
     }
     labor.append(crew)
@@ -1422,14 +1457,10 @@ export function management(api:{
       body.append(line)
     }
   }
-  function tutorialOfficerRecruitment(){recruitment()}
-  function tutorialOfficerAppointment(){
-    automaticAppointment(officers,true)
-  }
   function reset(){
     officerId=undefined;cardId=undefined;roomAnchor=undefined;rarity='all';status='all';markedCards.clear();bulkMode=false;bulkIds.clear();rosterSort='assignment'
     addingTeam=undefined;officerPage=0;trainingSlot=null;recruitPayment='ingots'
     openedTeams.clear();openedPartMenus.clear();openedPart=undefined;orgToolsOpen=orgLeaderOpen=false
   }
-  return {org,officers,retraining,recruitment,tutorialOfficerRecruitment,tutorialOfficerAppointment,housing,reset}
+  return {org,officers,retraining,recruitment,housing,reset}
 }
